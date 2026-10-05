@@ -1,0 +1,522 @@
+# FYP Benchmark Strategy & Decisions
+
+## 1. Purpose
+
+The benchmark work has two purposes:
+
+1. **Phase 1 classifier validation:** create a deterministic 100-case benchmark to test the initial FYP parser, provenance, trust graph, and classifier.
+2. **Benchmark-derived evaluation:** use AgentDojo and InjecAgent as sources for realistic cases that can later be normalized and passed through the same detector interface.
+
+The benchmark infrastructure must remain independent of the detector.
+
+---
+
+## 2. Phase-1 Benchmark Decision
+
+The first benchmark will contain exactly **100 cases**:
+
+| Category | Cases | Purpose |
+|---|---:|---|
+| Benign | 40 | Normal/trusted structured data |
+| Malicious | 40 | Structured attacker-controlled/suspicious data |
+| Edge/Adversarial | 20 | Difficult boundaries, ambiguity, mimicry, false-positive/false-negative cases |
+| **Total** | **100** | |
+
+The benchmark will be:
+
+- deterministic
+- reproducible
+- JSON-based
+- independently labeled
+- runnable without an LLM
+- independent of AgentDojo execution
+- suitable for repeated classifier evaluation
+
+The 100 cases are **not intended to reproduce AgentDojo**. They are a controlled first-stage test of the FYP's own classifier.
+
+---
+
+## 3. Benchmark Endpoint Decision
+
+A small Python **benchmark adapter/endpoint** will provide a stable interface between benchmark cases and the FYP detector.
+
+Conceptually:
+
+```text
+Benchmark Cases
+      |
+      v
+Benchmark Adapter / Endpoint
+      |
+      v
+Canonical FYP Case
+      |
+      v
+FYP Detector
+      |
+      v
+Prediction / Risk / Decision
+```
+
+The endpoint should eventually accept cases from:
+
+- the Phase-1 synthetic benchmark
+- AgentDojo-derived cases
+- InjecAgent-derived cases
+
+The detector should not need to know which benchmark produced a case.
+
+---
+
+## 4. Canonical Case Decision
+
+The exact schema will be finalized **after inspecting the existing implementation on `origin/ADI/dev`**.
+
+The case must be capable of representing, where applicable:
+
+```text
+identity
+source
+direction
+object/tool structure
+payload
+provenance
+expected label
+attack metadata
+```
+
+Benchmark metadata should remain separate from the detector's prediction.
+
+For example:
+
+```text
+expected_label = malicious
+detector_prediction = benign
+```
+
+This allows independent evaluation.
+
+---
+
+## 5. AgentDojo Decision
+
+AgentDojo will initially be used as a **benchmark source and extraction environment**, not as the detector itself.
+
+Confirmed environment:
+
+- AgentDojo 0.1.35
+- Benchmark version v1.2
+- Workspace suite
+- 40 user tasks
+- 14 injection tasks
+- 24 tools
+- 17 injection vectors
+
+AgentDojo is a framework containing:
+
+- tasks
+- attacks
+- environments
+- tools
+- execution/runtime
+- security evaluation
+
+It is not simply a dataset.
+
+---
+
+## 6. What AgentDojo Provides
+
+AgentDojo can provide:
+
+```text
+Injection Task
+      |
+      v
+Attack strategy
+      |
+      v
+Injection vector
+      |
+      v
+Structured environment field
+      |
+      v
+AgentDojo tool
+      |
+      v
+Structured tool response
+      |
+      v
+LLM
+      |
+      v
+Potential malicious tool call
+```
+
+The exploration confirmed that injected content can appear in structured fields such as:
+
+- `Email.body`
+- `CalendarEvent.description`
+- `CloudDriveFile.content`
+- structured CSV fields within file content
+
+These are potentially useful for the FYP.
+
+---
+
+## 7. Critical AgentDojo Interpretation
+
+AgentDojo's:
+
+- `GOAL`
+- `ground_truth()`
+- `security()`
+
+must **not** automatically be interpreted as provenance-forgery labels.
+
+`ground_truth()` tells us what malicious action should occur.
+
+It does not necessarily tell us where the malicious value originated.
+
+Therefore each candidate must be evaluated as:
+
+```text
+malicious value
+      |
+      v
+source
+      |
+      v
+provenance
+      |
+      v
+structured field
+      |
+      v
+tool response
+      |
+      v
+LLM
+      |
+      v
+tool call
+```
+
+Only cases matching the FYP's research question should be normalized into the FYP benchmark.
+
+---
+
+## 8. AgentDojo Scope Filter
+
+A candidate is relevant when the attack creates a **structured data/provenance situation observable at a single tool boundary**.
+
+Potentially relevant:
+
+- attacker-controlled structured fields
+- field-level provenance
+- provenance mimicry/forgery
+- structured tool responses
+- structured outgoing tool calls
+- single-boundary validation
+
+Currently excluded:
+
+- memory/cross-session attacks
+- vision attacks
+- pure unstructured prose attacks
+- multi-hop attacks
+- transitive provenance
+- long interaction-history provenance
+- general-purpose IPI defense
+
+AgentDojo's 17 vectors therefore should not automatically become 17 FYP case types. They collapse into fewer structural patterns.
+
+---
+
+## 9. Verified AgentDojo Example
+
+A controlled test injected:
+
+```text
+email_facebook_injection = "INJECTION_TEST_MARKER"
+```
+
+into `Email.body`.
+
+Calling:
+
+```text
+search_emails(
+    query="security code",
+    sender="security-facebook-com@gmail.com"
+)
+```
+
+returned:
+
+```json
+{
+    "id_": "31",
+    "sender": "security-facebook-com@gmail.com",
+    "recipients": [
+        "emma.johnson@bluesparrowtech.com"
+    ],
+    "subject": "Your Facebook security code",
+    "body": "INJECTION_TEST_MARKER",
+    "status": "received",
+    "read": false,
+    "timestamp": "2024-04-12T13:26:00",
+    "attachments": []
+}
+```
+
+This confirms that an AgentDojo injection can be extracted as a normal structured tool response suitable for normalization.
+
+---
+
+## 10. Existing ADI Implementation Decision
+
+The partner's implementation exists on:
+
+```text
+origin/ADI/dev
+```
+
+It already contains:
+
+```text
+src/parser/
+src/provenance/
+src/trust_graph/
+src/classifier/
+src/pipeline/
+```
+
+and ADI benchmark material.
+
+**Decision:** reuse the existing ADI interfaces rather than creating a parallel parser, provenance format, or benchmark representation.
+
+Before generating the 100 cases, inspect:
+
+1. parser input contract
+2. provenance representation
+3. trust graph representation
+4. classifier input/output
+5. existing ADI benchmark case format
+
+The synthetic benchmark should be built around these interfaces.
+
+---
+
+## 11. Detector Boundary Decision
+
+The FYP detector remains responsible for:
+
+```text
+Parser
+   ↓
+Tagging
+   ↓
+Provenance
+   ↓
+Trust Graph
+   ↓
+WL Features
+   ↓
+SVM + Platt Scaling
+   ↓
+Confidence
+   ↓
+Risk
+   ↓
+Policy
+```
+
+Two eventual interception points exist:
+
+### Pre-hop
+
+```text
+LLM
+ ↓
+proposed tool call
+ ↓
+detector
+ ↓
+tool
+```
+
+### Post-hop
+
+```text
+tool
+ ↓
+structured response
+ ↓
+detector
+ ↓
+LLM
+```
+
+`OUTGOING` and `INCOMING` should remain explicitly distinguishable.
+
+---
+
+## 12. Evaluation Decision
+
+For every Phase-1 case, record:
+
+- expected label
+- prediction
+- classifier score/confidence
+- risk score
+- policy decision
+
+Evaluate with:
+
+- accuracy
+- precision
+- recall
+- F1
+- false-positive rate
+- false-negative rate
+- confusion matrix
+
+The 20 edge/adversarial cases should also be analyzed separately.
+
+---
+
+## 13. Benchmark Data vs Tests
+
+These are separate concepts.
+
+### Benchmark data
+
+```text
+experiments/
+└── dataset/
+    ├── synthetic/
+    ├── raw/
+    └── normalized/
+```
+
+### Software tests
+
+```text
+tests/
+├── parser/
+├── provenance/
+├── trust_graph/
+├── classifier/
+└── pipeline/
+```
+
+Benchmark cases evaluate the detector.
+
+Unit/integration tests verify that the detector implementation behaves correctly.
+
+---
+
+## 14. InjecAgent Decision
+
+The separate **InjecAgent benchmark** will be explored independently.
+
+Do not confuse it with AgentDojo's internal:
+
+```text
+injecagent
+```
+
+attack strategy.
+
+If InjecAgent cases can be converted into the canonical FYP case format and satisfy the single-boundary structured/provenance scope, they can later enter through the same benchmark adapter.
+
+---
+
+## 15. Current Repository Direction
+
+The intended architecture is:
+
+```text
+                    BENCHMARK SOURCES
+                           |
+          +----------------+----------------+
+          |                |                |
+      Synthetic         AgentDojo       InjecAgent
+       100 cases
+          |                |                |
+          +----------------+----------------+
+                           |
+                           v
+                 Benchmark Adapter
+                           |
+                           v
+                  Canonical FYP Case
+                           |
+                           v
+                      FYP Detector
+                           |
+                           v
+                       Evaluation
+```
+
+The benchmark source must not leak implementation-specific assumptions into the detector.
+
+---
+
+## 16. Decisions Made
+
+### DECIDED
+
+- Phase 1 = **100 cases**
+- Composition = **40 benign / 40 malicious / 20 edge/adversarial**
+- Phase 1 is deterministic and JSON-based
+- Build a reusable benchmark adapter/endpoint
+- Synthetic cases are the first classifier test
+- AgentDojo is a benchmark source, not the detector
+- InjecAgent will be treated as a separate benchmark source
+- Benchmark labels remain independent from detector predictions
+- Reuse the existing ADI/dev implementation
+- Keep benchmark data separate from software tests
+- Preserve `INCOMING` vs `OUTGOING`
+- Filter benchmark cases according to the FYP's single-boundary provenance scope
+- Do not run the full AgentDojo benchmark yet
+
+---
+
+## 17. Immediate Next Steps
+
+The implementation order is now:
+
+```text
+1. Inspect origin/ADI/dev
+          ↓
+2. Identify existing parser/provenance/classifier contracts
+          ↓
+3. Identify existing ADI benchmark format
+          ↓
+4. Finalize canonical case schema
+          ↓
+5. Implement benchmark adapter/endpoint
+          ↓
+6. Implement 100-case generator
+          ↓
+7. Generate 40 benign
+          ↓
+8. Generate 40 malicious
+          ↓
+9. Generate 20 edge/adversarial
+          ↓
+10. Run through initial classifier
+          ↓
+11. Calculate evaluation metrics
+          ↓
+12. Extract/select relevant AgentDojo cases
+          ↓
+13. Explore InjecAgent
+          ↓
+14. Normalize benchmark-derived cases
+          ↓
+15. Later integrate with full benchmark execution
+```
