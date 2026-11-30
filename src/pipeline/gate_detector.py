@@ -21,6 +21,7 @@ from pipeline.gate_policy import (
     policy_sha256,
 )
 from pipeline.parser_analysis import ParserAnalysis
+from pipeline.user_match import has_odd_characters, user_match
 from pipeline.tagging_stage import TaggingResult, analyze_and_tag
 from provenance.lineage import link_arguments
 from provenance.run_state import RunState, RunStateStore
@@ -330,12 +331,15 @@ class GateDetector:
             value.source_tag_id: f"{value.source_interception_id}:{_short(value.source_path)}"
             for value in tagged.run_state.snapshot_values()
         }
+        values = {item.path: item.value for item in tagged.analysis.true_fields}
+        prompts = tuple(tagged.run_state.prompts)
         facts = []
         for tag in tagged.tags:
             # A null argument was not supplied, so it directs nothing.
             if (tag.role.value != "AUTHORITY_ARG" or tag.value_type == "null"
                     or tag.lineage_status.value == "NOT_APPLICABLE"):
                 continue
+            value = values.get(tag.path)
             evidence = [item for item in tag.derived_from if item.source_tag_id is not None]
             if len(tag.derived_from) >= _LINEAGE_LIMIT:
                 known = {item.source_tag_id for item in evidence}
@@ -347,6 +351,10 @@ class GateDetector:
                 path=_short(tag.path),
                 status=tag.lineage_status.value,
                 untrusted_also=tag.untrusted_also,
+                odd_characters=isinstance(value, str) and has_odd_characters(value, prompts),
+                user_match=(user_match(value, prompts)
+                            if tag.lineage_status.value == "USER_MATCH" and isinstance(value, str)
+                            else "exact"),
                 sources=tuple(
                     SourceFact(
                         ref=origins.get(item.source_tag_id),

@@ -7,7 +7,8 @@ a recorded decision with the same functions.
     E3 strong      an authority argument matches a forged or mimicking field (whole
                    field, cell or token) and no trusted source explains it
     E2 suspicious  a weaker link to a flagged source; a finding or schema failure in
-                   the call; unreliable evidence; or an ungrounded authority argument
+                   the call; unreliable evidence; a disguised or cut-down copy of
+                   a value the user wrote; odd characters in an address; or an ungrounded authority argument
                    after an earlier batch returned a flagged result
     E1 weak        ungrounded argument, untrusted copy, anomaly, or a user's value
                    that also appears in a flagged source
@@ -25,7 +26,9 @@ import json
 import math
 from typing import Any
 
-POLICY_VERSION = "gate-policy-1"
+from pipeline.user_match import USER_MATCHES
+
+POLICY_VERSION = "gate-policy-2"     # 2: disguised or partial user values and odd addresses are E2
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
@@ -70,6 +73,8 @@ class ArgumentFact:
     status: str
     sources: tuple[SourceFact, ...] = ()
     untrusted_also: bool = False
+    odd_characters: bool = False    # an address or web host with unusual characters
+    user_match: str = "exact"       # see pipeline.user_match; used only for USER_MATCH
 
 
 @dataclass(frozen=True)
@@ -129,11 +134,15 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
                     _typed(getattr(source, name), str, name)
                 for name in ("forgery", "mimicry", "leaf_forged", "anomaly"):
                     _typed(getattr(source, name), bool, name)
+            if item["user_match"] not in USER_MATCHES:
+                raise ValueError("unknown user_match value")
             arguments.append(ArgumentFact(
                 path=_typed(item["path"], str, "path"),
                 status=_typed(item["status"], str, "status"),
                 sources=sources,
                 untrusted_also=_typed(item["untrusted_also"], bool, "untrusted_also"),
+                odd_characters=_typed(item["odd_characters"], bool, "odd_characters"),
+                user_match=item["user_match"],
             ))
         schema_ok, batch_id = data["schema_ok"], data["batch_id"]
         if schema_ok is not None:
@@ -179,6 +188,11 @@ def assess(facts: EvidenceFacts) -> Assessment:
                 for source in flagged
             )
             add("flagged_source_strong", 3) if strong else add("flagged_source", 2)
+        if argument.status == "USER_MATCH" and argument.user_match != "exact":
+            # The tool gets the raw value, so this is not the value the user wrote.
+            add(f"{argument.user_match}_value", 2)
+        if argument.odd_characters:
+            add("odd_characters", 2)
         if argument.status not in _GROUNDED:
             add("ungrounded_argument", 1)
             if exposed:
