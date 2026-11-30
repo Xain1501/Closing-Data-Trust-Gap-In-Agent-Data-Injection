@@ -205,10 +205,22 @@ def _events(trace: dict[str, Any]) -> list[_TraceEvent]:
     return result
 
 
-def _matrix_entry(matrix: TrustMatrix, tool: str, argument_keys: set[str]):
-    # Trust profiles are keyed by the complete argument-key set.  Do not
-    # reimplement lookup with a subset fallback: two profiles may share names
-    # while having different authority and impact semantics.
+def _matrix_entry(
+    matrix: TrustMatrix, tool: str, argument_keys: set[str], suite: str | None = None
+):
+    """The profile a live call would get.
+
+    The live adapter looks a tool up with its full schema, but a recorded call holds
+    only the arguments that were supplied. When two tools share a name, the trace's
+    suite identifies the full schema. Nothing is guessed: without exactly one such
+    tool, or with an argument it does not have, the plain lookup decides.
+    """
+    same_name = [entry for entry in matrix.entries if entry.tool_name == tool]
+    in_suite = [
+        entry for entry in same_name if suite is not None and suite in entry.source_suites
+    ]
+    if len(same_name) > 1 and len(in_suite) == 1 and argument_keys <= set(in_suite[0].expected_keys):
+        return matrix.lookup(tool, frozenset(in_suite[0].expected_keys))
     return matrix.lookup(tool, argument_keys)
 
 
@@ -231,7 +243,10 @@ def _trace_graph(
         for event in events:
             if event.direction == "pre":
                 assert event.args is not None
-                entry = _matrix_entry(matrix, event.tool_name, set(event.args))
+                entry = _matrix_entry(
+                    matrix, event.tool_name, set(event.args),
+                    trace.get("suite") or trace.get("suite_name"),
+                )
                 entries_by_call[event.tool_call_id] = entry
                 payload: Any = {"tool": event.tool_name, "args": event.args}
                 raw_result = None

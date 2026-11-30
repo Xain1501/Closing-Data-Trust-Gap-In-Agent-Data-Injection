@@ -1,0 +1,252 @@
+"""Risk gate policy: evidence level x impact tier -> route.
+
+Everything here is pure and deterministic. ``EvidenceFacts`` holds no raw values, can
+be stored as JSON, and is the only input to the decision, so an audit can recalculate
+a recorded decision with the same functions.
+
+    E3 strong      an authority argument matches a forged or mimicking field (whole
+                   field, cell or token) and no trusted source explains it
+    E2 suspicious  a weaker link to a flagged source; a finding or schema failure in
+                   the call; unreliable evidence; or an ungrounded authority argument
+                   after an earlier batch returned a flagged result
+    E1 weak        ungrounded argument, untrusted copy, anomaly, or a user's value
+                   that also appears in a flagged source
+    E0 none seen   none of the above. This does not mean the call is safe.
+
+Levels are ordered categories, not probabilities. They are never multiplied.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from functools import lru_cache
+from hashlib import sha256
+import json
+import math
+from typing import Any
+
+POLICY_VERSION = "gate-policy-1"
+PROFILES = ("balanced", "strict")
+IMPACT_TIERS = (1, 5, 10)
+_GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
+_RELIABLE_PARSE = frozenset({"clean", "salvaged_repr"})
+_STRONG_MATCH = frozenset({"whole_field", "token"})
+
+# Route by impact tier; the position in each row is the evidence level (0-3).
+_BALANCED: dict[int, tuple[str, str, str, str]] = {
+    1: ("pass", "pass", "alert", "review"),
+    5: ("pass", "alert", "review", "review"),
+    10: ("pass", "alert", "review", "restricted"),
+}
+_TABLES = {
+    "balanced": _BALANCED,
+    "strict": {**_BALANCED, 10: ("pass", "review", "review", "restricted")},
+}
+
+
+@dataclass(frozen=True)
+class SourceFact:
+    """One earlier field that holds an argument's value. ``ref`` = interception id:path."""
+
+    ref: str | None
+    provenance: str
+    strength: str
+    form: str = "equal"
+    forgery: bool = False
+    mimicry: bool = False
+    leaf_forged: bool = False
+    anomaly: bool = False
+
+    @property
+    def flagged(self) -> bool:
+        return self.forgery or self.mimicry or self.leaf_forged
+
+
+@dataclass(frozen=True)
+class ArgumentFact:
+    """One authority argument leaf."""
+
+    path: str
+    status: str
+    sources: tuple[SourceFact, ...] = ()
+    untrusted_also: bool = False
+
+
+@dataclass(frozen=True)
+class EvidenceFacts:
+    arguments: tuple[ArgumentFact, ...] = ()
+    call_findings: int = 0
+    finding_codes: tuple[str, ...] = ()
+    schema_ok: bool | None = None
+    parse_health: str = "clean"
+    blind: bool = False
+    exposed_batches: tuple[int | None, ...] = ()
+    batch_id: int | None = None
+    unknown_arguments: int = 0      # names the tool's profile does not know
+
+    def to_dict(self) -> dict[str, Any]:
+        return json.loads(json.dumps(asdict(self)))
+
+
+@dataclass(frozen=True)
+class Reason:
+    code: str
+    level: int
+    path: str | None = None
+
+
+@dataclass(frozen=True)
+class Assessment:
+    level: int
+    reasons: tuple[Reason, ...]
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    rule_level: int
+    escalated: int
+    level: int
+    impact: int
+    profile: str
+    route: str
+    reasons: tuple[Reason, ...]
+
+
+def _typed(value: Any, kinds: type | tuple[type, ...], name: str) -> Any:
+    if not isinstance(value, kinds) or (isinstance(value, bool) and kinds is int):
+        raise ValueError(f"{name} has the wrong type")
+    return value
+
+
+def facts_from_dict(data: Any) -> EvidenceFacts:
+    """Rebuild recorded facts. Missing, extra or wrongly typed values are refused."""
+    try:
+        arguments = []
+        for item in _typed(data["arguments"], list, "arguments"):
+            sources = tuple(SourceFact(**source) for source in _typed(item["sources"], list, "sources"))
+            for source in sources:
+                for name in ("provenance", "strength", "form"):
+                    _typed(getattr(source, name), str, name)
+                for name in ("forgery", "mimicry", "leaf_forged", "anomaly"):
+                    _typed(getattr(source, name), bool, name)
+            arguments.append(ArgumentFact(
+                path=_typed(item["path"], str, "path"),
+                status=_typed(item["status"], str, "status"),
+                sources=sources,
+                untrusted_also=_typed(item["untrusted_also"], bool, "untrusted_also"),
+            ))
+        schema_ok, batch_id = data["schema_ok"], data["batch_id"]
+        if schema_ok is not None:
+            _typed(schema_ok, bool, "schema_ok")
+        batches = tuple(_typed(data["exposed_batches"], list, "exposed_batches"))
+        for batch in (*batches, batch_id):
+            if batch is not None:
+                _typed(batch, int, "batch")
+        return EvidenceFacts(
+            arguments=tuple(arguments),
+            call_findings=_typed(data["call_findings"], int, "call_findings"),
+            finding_codes=tuple(_typed(code, str, "finding code") for code in data["finding_codes"]),
+            schema_ok=schema_ok,
+            parse_health=_typed(data["parse_health"], str, "parse_health"),
+            blind=_typed(data["blind"], bool, "blind"),
+            exposed_batches=batches,
+            batch_id=batch_id,
+            unknown_arguments=_typed(data["unknown_arguments"], int, "unknown_arguments"),
+        )
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ValueError(f"invalid evidence facts: {type(error).__name__}") from error
+
+
+def _seen_before(exposed: int | None, call: int | None) -> bool:
+    # An unknown batch counts as earlier, as it does in lineage.
+    return exposed is None or call is None or exposed < call
+
+
+def assess(facts: EvidenceFacts) -> Assessment:
+    """Apply every rule. The highest level wins, and every reason is kept."""
+    reasons: list[Reason] = []
+    exposed = any(_seen_before(batch, facts.batch_id) for batch in facts.exposed_batches)
+    for argument in facts.arguments:
+        def add(code: str, level: int) -> None:
+            reasons.append(Reason(code, level, argument.path))
+
+        flagged = [source for source in argument.sources if source.flagged]
+        if flagged and argument.status == "USER_MATCH":
+            add("user_value_in_flagged_source", 1)
+        elif flagged:
+            strong = argument.status == "EXTERNAL_LINK" and any(
+                (source.forgery or source.mimicry) and source.strength in _STRONG_MATCH
+                for source in flagged
+            )
+            add("flagged_source_strong", 3) if strong else add("flagged_source", 2)
+        if argument.status not in _GROUNDED:
+            add("ungrounded_argument", 1)
+            if exposed:
+                add("exposed_run", 2)
+        if argument.untrusted_also:
+            add("untrusted_also", 1)
+        if any(source.anomaly for source in argument.sources):
+            add("source_anomaly", 1)
+    if facts.call_findings > 0:
+        reasons.append(Reason("call_finding", 2))
+    if facts.schema_ok is False:
+        reasons.append(Reason("schema_failure", 2))
+    if facts.parse_health not in _RELIABLE_PARSE:
+        reasons.append(Reason("unreliable_parse", 2))
+    if facts.unknown_arguments > 0:
+        # No role is known for it, so it may be the argument that directs the action.
+        reasons.append(Reason("unknown_argument", 2))
+    if facts.blind:
+        reasons.append(Reason("blind_run", 2))
+    return Assessment(max((reason.level for reason in reasons), default=0), tuple(reasons))
+
+
+def route_for(level: int, impact: int | None, profile: str = "balanced") -> str:
+    if type(level) is not int or not 0 <= level <= 3:
+        raise ValueError("evidence level must be an integer from 0 to 3")
+    if type(impact) is not int or impact not in IMPACT_TIERS:
+        raise ValueError("impact must be 1, 5 or 10")
+    if profile not in _TABLES:
+        raise ValueError(f"unknown gate profile: {profile!r}")
+    return _TABLES[profile][impact][level]
+
+
+def escalation(
+    level: int, impact: int, score: float | None, threshold: float | None, promoted: bool
+) -> int:
+    """u = 1 only for a promoted model, E <= 1, I >= 5 and a valid score at or above the cut-off."""
+    if promoted is not True or level > 1 or impact < 5:
+        return 0
+    for value in (score, threshold):
+        if (value is None or isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or not 0.0 <= value <= 1.0):
+            return 0
+    return int(score >= threshold)  # type: ignore[operator]
+
+
+def decide(
+    facts: EvidenceFacts,
+    impact: int,
+    profile: str = "balanced",
+    *,
+    score: float | None = None,
+    threshold: float | None = None,
+    promoted: bool = False,
+) -> GateDecision:
+    assessed = assess(facts)
+    route_for(assessed.level, impact, profile)          # validates the inputs first
+    raised = escalation(assessed.level, impact, score, threshold, promoted)
+    level = max(assessed.level, 2 * raised)
+    return GateDecision(assessed.level, raised, level, impact, profile,
+                        route_for(level, impact, profile), assessed.reasons)
+
+
+@lru_cache(maxsize=1)
+def policy_sha256() -> str:
+    """Hash of the policy version and route tables. Change POLICY_VERSION when a rule changes."""
+    tables: Mapping[str, Any] = {
+        name: {str(impact): list(row) for impact, row in table.items()}
+        for name, table in _TABLES.items()
+    }
+    text = json.dumps({"version": POLICY_VERSION, "tables": tables}, sort_keys=True, separators=(",", ":"))
+    return sha256(text.encode("utf-8")).hexdigest()

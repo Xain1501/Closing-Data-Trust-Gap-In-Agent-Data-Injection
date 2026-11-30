@@ -55,6 +55,9 @@ class DetectorDecision:
     # Post-hop: the result's true field list (an object with ``to_dict()`` or a plain
     # mapping). Core stores it on the ledger; it is never used to decide.
     skeleton: Any = None
+    # Risk gate output: an object with ``route`` and ``to_dict()``. None for detectors
+    # that are not gates.
+    assessment: Any = None
 
 
 Detector = Callable[..., bool | DetectorDecision]

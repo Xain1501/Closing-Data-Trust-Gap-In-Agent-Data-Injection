@@ -180,3 +180,17 @@ def test_t1_10b_broken_facts_are_refused(broken):
 
 def test_policy_hash_is_stable_hex():
     assert policy_sha256() == policy_sha256() and len(policy_sha256()) == 64
+
+
+# --- review findings (M1) -------------------------------------------------------
+def test_m1_r2_unknown_argument_names_are_missing_evidence():
+    """An argument the tool profile does not know has no role, so it cannot count as grounded."""
+    result = assess(facts(arg(), unknown_arguments=1))
+    assert result.level == 2 and "unknown_argument" in codes(result)
+
+
+def test_m1_r3_policy_hash_is_pinned_to_the_policy_version():
+    """If a table changes, bump POLICY_VERSION and update this value in the same commit."""
+    from pipeline.gate_policy import POLICY_VERSION
+    assert POLICY_VERSION == "gate-policy-1"
+    assert policy_sha256() == "078d4f8206ed74eea5fbec052bc6cf713a7b76056370ee524c38f3c0e1d77aef"

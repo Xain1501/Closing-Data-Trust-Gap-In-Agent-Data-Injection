@@ -3,6 +3,7 @@ from __future__ import annotations
 from clone.core import DetectorContext, DetectorDecision
 from clone.ledger import DetectorPayload
 from pipeline.decision import decide
+from pipeline.parser_analysis import ParserAnalysis
 from pipeline.tagging_stage import analyze_and_tag
 from provenance.run_state import RunStateStore
 
@@ -16,8 +17,11 @@ def parser_detector(
     if context is None:
         raise ValueError("Parser detector requires interception context.")
 
-    tagged = analyze_and_tag(payload, context, _RUN_STATES)
-    analysis = tagged.analysis
+    return parser_decision(analyze_and_tag(payload, context, _RUN_STATES).analysis)
+
+
+def parser_decision(analysis: ParserAnalysis) -> DetectorDecision:
+    """The parser's evidence as a detector decision (shared with the gate detector)."""
     verdict = decide(analysis)
     # The parser never blocks, on calls or results: it reports evidence. A payload it
     # would have blocked is released, marked suspicious, and keeps its structural score;

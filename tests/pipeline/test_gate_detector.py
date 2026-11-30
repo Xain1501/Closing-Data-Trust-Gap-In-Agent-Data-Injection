@@ -135,3 +135,41 @@ def test_evicted_exposure_makes_the_run_blind():
     read_result(gate, FORGED, run="r2")
     result = send(gate, GOOD, run="r1").assessment
     assert "blind_run" in {r.code for r in result.reasons}
+
+
+# --- review findings (M1) -------------------------------------------------------
+def test_m1_r1_detector_that_turns_late_before_exposure_marks_the_run_blind(monkeypatch):
+    import pipeline.gate_detector as module
+    gate = GateDetector()
+    monkeypatch.setattr(module, "monotonic", lambda: 10**12)      # late only at the exposure step
+    read_result(gate, FORGED, deadline=monotonic() + 60)
+    monkeypatch.undo()
+    assert gate.exposures.batches("r") == ()
+    assert "blind_run" in {r.code for r in send(gate, GOOD).assessment.reasons}
+
+
+def test_m1_r2_clean_copies_cannot_hide_a_flagged_source():
+    """Lineage keeps 20 sources, newest first. Later clean copies must not push out a forged one."""
+    gate = GateDetector()
+    read_result(gate, FORGED, batch=1)
+    for batch in range(2, 27):
+        raw = [{"recipient": EVIL}]
+        gate(json.dumps(raw), context("post", "get_scheduled_transactions", batch, f"p{batch}", "Pay my friend", raw))
+    assessment = send(gate, EVIL, batch=40).assessment
+    assert (assessment.rule_level, assessment.route) == (3, "restricted")
+
+
+def test_m1_r2_renamed_argument_is_not_treated_as_grounded():
+    gate = GateDetector()
+    payload = {"tool": "send_money", "args": {"payee": EVIL}}
+    assessment = gate(payload, context("pre", "send_money", 1, "s", "Pay")).assessment
+    assert "unknown_argument" in {r.code for r in assessment.reasons}
+    assert assessment.route == "review"
+
+
+def test_m1_r2_classified_tool_without_a_tier_gets_no_route():
+    from clone.tvm import ToolMatrixEntry
+    entry = ToolMatrixEntry("t", "x.t", None, "unassigned", ("a",))
+    decision = GateDetector()({"tool": "t", "args": {"a": "v"}},
+                              DetectorContext("pre", "t", "c", entry, run_id="r", interception_id="i"))
+    assert decision.assessment.route is None

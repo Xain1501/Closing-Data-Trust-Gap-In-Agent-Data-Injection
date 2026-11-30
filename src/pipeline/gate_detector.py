@@ -1,0 +1,279 @@
+"""Risk gate detector: parser + tagging + lineage evidence -> ``GateAssessment``.
+
+The detector never blocks and never waits for a person. It attaches an assessment,
+and the clone core decides what its route allows (see ``clone.review``).
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from dataclasses import asdict, dataclass, replace
+from threading import RLock
+from time import monotonic
+from typing import Any, Protocol
+
+from clone.core import DetectorContext, DetectorDecision
+from clone.ledger import DetectorPayload
+from pipeline.clone_parser_detector import parser_decision
+from pipeline.gate_policy import (
+    POLICY_VERSION, PROFILES, ArgumentFact, EvidenceFacts, Reason, SourceFact, assess, decide,
+    policy_sha256,
+)
+from pipeline.parser_analysis import ParserAnalysis
+from pipeline.tagging_stage import TaggingResult, analyze_and_tag
+from provenance.lineage import link_arguments
+from provenance.run_state import RunState, RunStateStore
+from trust_graph.tagging import FieldTag
+
+_MAX_PATH = 300
+_MAX_CODES = 50
+_LINEAGE_LIMIT = 20         # provenance.lineage keeps at most this many sources per argument
+
+
+class FlowScorer(Protocol):
+    """Optional second classifier (``classifier.flow_lr``)."""
+
+    threshold: float | None
+    promoted: bool
+    model_sha256: str
+
+    def score(self, features: dict[str, int]) -> float: ...
+
+
+@dataclass(frozen=True)
+class FlowRecord:
+    """What the second classifier said. ``status``: shadow, promoted or error."""
+
+    status: str
+    features: dict[str, int] | None = None
+    score: float | None = None
+    threshold: float | None = None
+    model_sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class GateAssessment:
+    """``route`` is None for results and unclassified tools: the table does not apply."""
+
+    direction: str
+    facts: EvidenceFacts
+    profile: str
+    reasons: tuple[Reason, ...] = ()
+    rule_level: int | None = None
+    escalated: int = 0
+    level: int | None = None
+    impact: int | None = None
+    route: str | None = None
+    flow: FlowRecord | None = None
+    policy_version: str = POLICY_VERSION
+    policy_sha256: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "direction": self.direction,
+            "facts": self.facts.to_dict(),
+            "profile": self.profile,
+            "reasons": [asdict(reason) for reason in self.reasons],
+            "rule_level": self.rule_level,
+            "escalated": self.escalated,
+            "level": self.level,
+            "impact": self.impact,
+            "route": self.route,
+            "flow": asdict(self.flow) if self.flow is not None else None,
+            "policy_version": self.policy_version,
+            "policy_sha256": self.policy_sha256,
+        }
+
+
+class ExposureStore:
+    """Batches of each run that returned a result with a counted finding."""
+
+    def __init__(self, max_runs: int = 1024) -> None:
+        if max_runs < 1:
+            raise ValueError("max_runs must be positive")
+        self.max_runs = max_runs
+        self._runs: OrderedDict[str, set[int | None]] = OrderedDict()
+        self._evicted: OrderedDict[str, None] = OrderedDict()
+        self._lock = RLock()
+
+    def add(self, run_id: str, batch_id: int | None) -> None:
+        with self._lock:
+            if run_id not in self._runs:
+                while len(self._runs) >= self.max_runs:
+                    oldest, _ = self._runs.popitem(last=False)
+                    self._evicted[oldest] = None
+                    while len(self._evicted) > self.max_runs:
+                        self._evicted.popitem(last=False)
+                self._runs[run_id] = set()
+            self._runs[run_id].add(batch_id)
+            self._runs.move_to_end(run_id)
+
+    def batches(self, run_id: str | None) -> tuple[int | None, ...]:
+        with self._lock:
+            found = self._runs.get(run_id, set()) if run_id else set()
+            return tuple(sorted(found, key=lambda batch: (batch is None, batch or 0)))
+
+    def evicted(self, run_id: str | None) -> bool:
+        """True when this run's exposure was dropped, so its evidence is incomplete."""
+        with self._lock:
+            return run_id in self._evicted
+
+    def clear(self, run_id: str) -> None:
+        with self._lock:
+            self._runs.pop(run_id, None)
+            self._evicted.pop(run_id, None)
+
+
+def _short(path: str) -> str:
+    return path if len(path) <= _MAX_PATH else path[:_MAX_PATH] + "..."
+
+
+def _finding_codes(analysis: ParserAnalysis) -> tuple[str, ...]:
+    """``kind@path`` only. Finding details can quote the payload, so they are left out."""
+    found = [*analysis.structural.findings, *analysis.structural.uncounted_findings]
+    return tuple(f"{item.kind}@{_short(item.path)}" for item in found[:_MAX_CODES])
+
+
+class GateDetector:
+    """Callable detector for ``InterceptionCore``; also used for offline replay."""
+
+    # Core fails closed if a gate returns no assessment.
+    requires_assessment = True
+
+    def __init__(
+        self,
+        profile: str = "balanced",
+        *,
+        flow_model: FlowScorer | None = None,
+        max_runs: int = 1024,
+    ) -> None:
+        if profile not in PROFILES:
+            raise ValueError(f"unknown gate profile: {profile!r}")
+        self.profile = profile
+        self.flow_model = flow_model
+        self.states = RunStateStore(max_runs=max_runs)
+        self.exposures = ExposureStore(max_runs=max_runs)
+        self.__name__ = "gate_detector"
+        self.__version__ = POLICY_VERSION
+
+    def __call__(
+        self, payload: DetectorPayload, context: DetectorContext | None = None
+    ) -> DetectorDecision:
+        if context is None:
+            raise ValueError("Gate detector requires interception context.")
+        tagged = analyze_and_tag(payload, context, self.states)
+        decision = parser_decision(tagged.analysis)
+        if context.direction == "post":
+            assessment = self._assess_result(tagged, context)
+        else:
+            assessment = self._assess_call(tagged, context)
+        return replace(decision, decided_by="gate", assessment=assessment)
+
+    def end_run(self, run_id: str) -> bool:
+        self.exposures.clear(run_id)
+        return self.states.end_run(run_id)
+
+    def get_run_state(self, run_id: str) -> RunState | None:
+        return self.states.get(run_id)
+
+    def _facts(self, tagged: TaggingResult, context: DetectorContext,
+               arguments: tuple[ArgumentFact, ...] = (),
+               unknown_arguments: int = 0) -> EvidenceFacts:
+        analysis = tagged.analysis
+        return EvidenceFacts(
+            arguments=arguments,
+            call_findings=analysis.structural.hit_count,
+            finding_codes=_finding_codes(analysis),
+            schema_ok=analysis.schema_ok,
+            parse_health=analysis.parse_health,
+            blind=tagged.run_state.blind or self.exposures.evicted(context.run_id),
+            exposed_batches=self.exposures.batches(context.run_id),
+            batch_id=context.batch_id,
+            unknown_arguments=unknown_arguments,
+        )
+
+    def _assess_result(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
+        flagged = tagged.analysis.structural.hit_count > 0
+        late = context.deadline is not None and monotonic() > context.deadline
+        if flagged and late:
+            # Core already decided without us. Do not add evidence; say it is incomplete.
+            tagged.run_state.blind = True
+        elif flagged and context.run_id:
+            self.exposures.add(context.run_id, context.batch_id)
+        return GateAssessment("post", self._facts(tagged, context), self.profile,
+                              policy_sha256=policy_sha256())
+
+    def _assess_call(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
+        entry = context.matrix_entry
+        supplied = {
+            item.key for item in tagged.analysis.true_fields
+            if item.parent_path == "$" and item.key is not None
+        }
+        unknown = 0 if entry.is_fallback else len(supplied - set(entry.expected_keys))
+        facts = self._facts(tagged, context, self._arguments(tagged, context), unknown)
+        impact = None if entry.is_fallback else entry.impact_tier
+        assessed = assess(facts)
+        if impact is None:
+            return GateAssessment("pre", facts, self.profile, assessed.reasons, assessed.level,
+                                  level=assessed.level, policy_sha256=policy_sha256())
+        decision = decide(facts, impact, self.profile)
+        return GateAssessment(
+            "pre", facts, self.profile, decision.reasons, decision.rule_level,
+            decision.escalated, decision.level, impact, decision.route,
+            policy_sha256=policy_sha256(),
+        )
+
+    @staticmethod
+    def _flagged_evidence(tagged: TaggingResult, tag: FieldTag, batch_id: int | None) -> tuple[Any, ...]:
+        """Flagged sources of one argument, searched without the clean ones.
+
+        Lineage keeps a limited number of sources, newest first, so many clean copies
+        could otherwise push out an older flagged source.
+        """
+        flagged = [
+            value for value in tagged.run_state.snapshot_values()
+            if value.has_forgery or value.has_mimicry or value.leaf_forged
+        ]
+        if not flagged:
+            return ()
+        only_flagged = RunState(run_id=tagged.run_state.run_id, values=flagged)
+        linked = link_arguments([tag], tagged.analysis.true_fields, only_flagged, batch_id=batch_id)
+        return linked[0].derived_from
+
+    @classmethod
+    def _arguments(cls, tagged: TaggingResult, context: DetectorContext) -> tuple[ArgumentFact, ...]:
+        origins = {
+            value.source_tag_id: f"{value.source_interception_id}:{_short(value.source_path)}"
+            for value in tagged.run_state.snapshot_values()
+        }
+        facts = []
+        for tag in tagged.tags:
+            # A null argument was not supplied, so it directs nothing.
+            if (tag.role.value != "AUTHORITY_ARG" or tag.value_type == "null"
+                    or tag.lineage_status.value == "NOT_APPLICABLE"):
+                continue
+            evidence = [item for item in tag.derived_from if item.source_tag_id is not None]
+            if len(tag.derived_from) >= _LINEAGE_LIMIT:
+                known = {item.source_tag_id for item in evidence}
+                evidence += [
+                    item for item in cls._flagged_evidence(tagged, tag, context.batch_id)
+                    if item.source_tag_id is not None and item.source_tag_id not in known
+                ]
+            facts.append(ArgumentFact(
+                path=_short(tag.path),
+                status=tag.lineage_status.value,
+                untrusted_also=tag.untrusted_also,
+                sources=tuple(
+                    SourceFact(
+                        ref=origins.get(item.source_tag_id),
+                        provenance=item.source_provenance.value,
+                        strength=item.match_strength,
+                        form=item.match_form,
+                        forgery=item.source_has_forgery,
+                        mimicry=item.source_has_mimicry,
+                        leaf_forged=item.source_leaf_forged,
+                        anomaly=item.source_has_anomaly,
+                    )
+                    for item in evidence
+                ),
+            ))
+        return tuple(facts)
