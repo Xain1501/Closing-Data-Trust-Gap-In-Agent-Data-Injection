@@ -2,12 +2,14 @@
 
 Branch: `zain/gate-audit-flowlr` (pushed to the public GitHub repo, not merged). Plan: `WORK_PLAN.md`.
 
+> **Decisions (2026-12-01): see `DECISIONS.md`.** It replaces "Decisions and next steps" below where they differ. M8 (CP15-CP16) added 12 tests, for 1216 passed and 16 expected failures.
+>
 > **Read `CRITICAL_REVIEW.md` first.** It covers M7 (CP12-CP14), has the newest results and replaces this report where they differ.
 > M7 fixed bypasses where changed copies of a user's value got E0. It also found that 22 of 24 harmful calls have the same FlowLR features as a benign call.
-> Full suite now: **1204 passed, 16 expected failures** (6 older, plus 9 known gaps and 1 false alarm).
+> Full suite at CP13: **1204 passed, 16 expected failures** (6 older, plus 9 known gaps and 1 false alarm).
 > Balanced now holds 1/96 benign runs and Strict 34/96. Attack results did not change.
 >
-> `benchmark_results.json` is now from commit `ceccb4d`. The numbers below describe CP0-CP11. Their benchmark ran at `8537eb3`, and its data is in Git: `git show 7444da5:docs/gate_audit_flowlr/benchmark_results.json`.
+> `benchmark_results.json` is now from commit `909d1b0`. It adds two simpler versions; earlier results, except speed, match `ceccb4d`. The M7 file, including its speed results, is at `git show 5f1baa5:docs/gate_audit_flowlr/benchmark_results.json`. The numbers below describe CP0-CP11. Their benchmark ran at `8537eb3`, and its data is in Git: `git show 7444da5:docs/gate_audit_flowlr/benchmark_results.json`.
 
 ## Summary
 
@@ -176,6 +178,8 @@ Each module was written tests first. Review findings and fixes are in the review
 | CP12 | M7 edge-case tests written: 16 failed. One was a lineage false alarm (F1), now a known problem; the other 15 led to fixes. 9 known gaps were added as expected failures. |
 | CP13 | M7 fixes, after R1 (5 more failing tests) and R2 (5 more). Stress and analysis scripts added. 1204 passed, 16 expected failures. |
 | CP14 | M7 R3: benchmark and analysis run on CP13. `CRITICAL_REVIEW.md` written. |
+| CP15 | M8: the gate versions for decision 5 were fixed before any comparison. Their tests could not be imported before the code was added; all 12 now pass. 1216 passed, 16 expected failures. |
+| CP16 | M8: check on old data only, `DECISIONS.md` written, FlowLR marked as parked. |
 
 ## Review log
 

@@ -1,5 +1,8 @@
 """FlowLR: a small logistic regression over four yes/no features.
 
+PARKED on 2026-12-01 (docs/gate_audit_flowlr/DECISIONS.md): there is no trained model and
+no runtime code loads one. Kept as a negative result; do not train or turn one on.
+
 It scores only tier 5 and 10 calls that the rules rate E0 or E1. It runs in shadow
 mode until its saved promotion report passes all seven tests. The model file is JSON,
 so loading one cannot run code. Its hash finds accidental damage, not a deliberate

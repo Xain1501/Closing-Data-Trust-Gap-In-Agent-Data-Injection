@@ -1,5 +1,7 @@
 # Critical review: is the approach right, and what still fails?
 
+> **Update, 2026-12-01:** `DECISIONS.md` says what goes ahead and what is **on hold**, and replaces the recommendations and order below where they differ. The permission form, trusted list, tool-level changes, new claims and live tests are on hold. FlowLR is parked.
+
 Code and benchmark: commit `ceccb4d`, policy `gate-policy-2`. Offline and scripted: no LLM, live model or paid API.
 These are not real-world attack success rates, and the payloads are not independent of parser development.
 **The system is not foolproof.** This file lists what is known to fail.

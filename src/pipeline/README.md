@@ -16,7 +16,7 @@ code.** In particular, the parser marks traffic as suspicious but never blocks i
 | `audit_trail.py` / `audit_verify.py` | Append-only record of each decision, and its verifier. |
 | `review_console.py` | Reviewer that answers held calls in a terminal. |
 | `../clone/review.py` | Choices for each route, the review time limit and safe text for reviewers. |
-| `../classifier/flow_*.py` | FlowLR features, model and promotion tests. |
+| `../classifier/flow_*.py` | **Parked:** FlowLR features, model and promotion tests. There is no trained model; do not turn one on. |
 
 ```python
 audit = AuditTrail("runs/current/audit.jsonl")            # must be a new file
@@ -37,7 +37,7 @@ Check it with `python scripts/run_audit.py --audit ... --ledger ... --anchor ...
 - Anything that calls the core directly must call `check_execution` just before running a tool.
 - The gate stays off unless you pass a `GateDetector`; `parser_detector` behaves as before.
 - If you change a rule or table, change `POLICY_VERSION` too.
-- Design, tests and results: `docs/gate_audit_flowlr/`. Known gaps and workarounds: `CRITICAL_REVIEW.md` there.
+- Design, tests and results: `docs/gate_audit_flowlr/`. Known gaps and workarounds: `CRITICAL_REVIEW.md`. Decisions: `DECISIONS.md`. Both are there.
 
 ## Clone -> Parser flow
 
