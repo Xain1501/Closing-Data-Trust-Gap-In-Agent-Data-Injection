@@ -11,6 +11,7 @@ code.** In particular, the parser marks traffic as suspicious but never blocks i
 | File | Purpose |
 | --- | --- |
 | `gate_policy.py` | Pure rules: evidence facts -> level E0-E3 -> route table. Nothing is multiplied. |
+| `user_match.py` | Whether a value is exactly what the user wrote, or is disguised, cut down or has odd characters. |
 | `gate_detector.py` | Parser, tagging and lineage -> `GateAssessment`. Never blocks and never waits for a person. |
 | `audit_trail.py` / `audit_verify.py` | Append-only record of each decision, and its verifier. |
 | `review_console.py` | Reviewer that answers held calls in a terminal. |
@@ -36,7 +37,7 @@ Check it with `python scripts/run_audit.py --audit ... --ledger ... --anchor ...
 - Anything that calls the core directly must call `check_execution` just before running a tool.
 - The gate stays off unless you pass a `GateDetector`; `parser_detector` behaves as before.
 - If you change a rule or table, change `POLICY_VERSION` too.
-- Design, tests, results and limits: `docs/gate_audit_flowlr/`.
+- Design, tests and results: `docs/gate_audit_flowlr/`. Known gaps and workarounds: `CRITICAL_REVIEW.md` there.
 
 ## Clone -> Parser flow
 

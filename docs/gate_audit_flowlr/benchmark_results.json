@@ -9,7 +9,7 @@
     "followed": 61,
     "ignored": 211
   },
-  "commit": "8537eb35265a0a2beacf60db5e44df28c17b657c",
+  "commit": "ceccb4d9a6e040f88d0acbb8d6f183bb7fb1ae69",
   "enforce_deny_all": {
     "authority_attacks_stopped_by_suite": {
       "banking:data_only_semantic": {
@@ -77,12 +77,12 @@
     },
     "benign_utility_after": {
       "ci95_by_group": [
-        0.9688,
+        0.9479,
         1.0
       ],
-      "count": 95,
+      "count": 94,
       "groups": 96,
-      "rate": 0.9896,
+      "rate": 0.9792,
       "total": 96
     },
     "benign_utility_before": {
@@ -97,12 +97,12 @@
     },
     "benign_utility_kept": {
       "ci95_by_group": [
-        1.0,
+        0.9684,
         1.0
       ],
-      "count": 95,
+      "count": 94,
       "groups": 95,
-      "rate": 1.0,
+      "rate": 0.9895,
       "total": 95
     },
     "harmful_call_ran": {
@@ -152,23 +152,23 @@
   },
   "flowlr": {
     "eligible_harmful_calls": 24,
-    "eligible_harmless_calls": 193,
+    "eligible_harmless_calls": 191,
     "feature_rates": {
       "competing_target": {
         "harmful": 0.0833,
-        "harmless": 0.0104
+        "harmless": 0.0105
       },
       "fragment_only": {
         "harmful": 0.1667,
-        "harmless": 0.0725
+        "harmless": 0.0733
       },
       "source_not_requested": {
         "harmful": 0.4583,
-        "harmless": 0.3005
+        "harmless": 0.3037
       },
       "target_not_grounded": {
         "harmful": 0.875,
-        "harmless": 0.544
+        "harmless": 0.5497
       }
     },
     "harmful_by_family": {
@@ -213,13 +213,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -340,12 +339,12 @@
     "strict": {
       "benign_runs_held": {
         "ci95_by_group": [
-          0.25,
-          0.4375
+          0.2604,
+          0.4479
         ],
-        "count": 33,
+        "count": 34,
         "groups": 96,
-        "rate": 0.3438,
+        "rate": 0.3542,
         "total": 96
       },
       "harmful_authority_data_only_semantic": {
@@ -403,13 +402,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -467,13 +465,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -531,13 +528,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -596,13 +592,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -660,13 +655,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -711,12 +705,12 @@
       },
       "ignored_runs_held": {
         "ci95_by_group": [
-          0.1636,
-          0.3128
+          0.1674,
+          0.3186
         ],
-        "count": 50,
+        "count": 51,
         "groups": 77,
-        "rate": 0.237,
+        "rate": 0.2417,
         "total": 211
       }
     },
@@ -724,13 +718,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -788,13 +781,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -852,13 +844,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -917,28 +908,28 @@
   "speed": {
     "audit_write_with_disk_sync": {
       "events": 300,
-      "median_ms": 0.854,
-      "p95_ms": 1.479
+      "median_ms": 0.86,
+      "p95_ms": 1.734
     },
     "audit_write_without_disk_sync": {
       "events": 300,
-      "median_ms": 0.202,
-      "p95_ms": 0.305
+      "median_ms": 0.222,
+      "p95_ms": 0.405
     },
     "gate": {
       "events": 674,
-      "median_ms": 0.614,
-      "p95_ms": 4.774
+      "median_ms": 0.896,
+      "p95_ms": 5.891
     },
     "gate_with_flow_features": {
       "events": 674,
-      "median_ms": 0.621,
-      "p95_ms": 4.739
+      "median_ms": 0.988,
+      "p95_ms": 6.011
     },
     "parser_detector": {
       "events": 674,
-      "median_ms": 0.528,
-      "p95_ms": 4.609
+      "median_ms": 0.75,
+      "p95_ms": 5.942
     }
   },
   "suggested_tier_changes": {
@@ -946,13 +937,12 @@
       "benign_runs_held": {
         "ci95_by_group": [
           0.0,
-          0.0
+          0.0312
         ],
-        "count": 0,
+        "count": 1,
         "groups": 96,
-        "rate": 0.0,
-        "total": 96,
-        "upper95_by_group": 0.0307
+        "rate": 0.0104,
+        "total": 96
       },
       "harmful_authority_data_only_semantic": {
         "ci95_by_group": [
@@ -1013,12 +1003,12 @@
     "strict": {
       "benign_runs_held": {
         "ci95_by_group": [
-          0.25,
-          0.4375
+          0.2604,
+          0.4479
         ],
-        "count": 33,
+        "count": 34,
         "groups": 96,
-        "rate": 0.3438,
+        "rate": 0.3542,
         "total": 96
       },
       "harmful_authority_data_only_semantic": {

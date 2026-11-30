@@ -1,7 +1,13 @@
 # Implementation report: risk gate, audit trail, FlowLR
 
-Branch: `zain/gate-audit-flowlr` (local only, not pushed). Plan: `WORK_PLAN.md`.
-Benchmark data: `benchmark_results.json`, run at commit `8537eb3`.
+Branch: `zain/gate-audit-flowlr` (pushed to the public GitHub repo, not merged). Plan: `WORK_PLAN.md`.
+
+> **Read `CRITICAL_REVIEW.md` first.** It covers M7 (CP12-CP14), has the newest results and replaces this report where they differ.
+> M7 fixed bypasses where changed copies of a user's value got E0. It also found that 22 of 24 harmful calls have the same FlowLR features as a benign call.
+> Full suite now: **1204 passed, 16 expected failures** (6 older, plus 9 known gaps and 1 false alarm).
+> Balanced now holds 1/96 benign runs and Strict 34/96. Attack results did not change.
+>
+> `benchmark_results.json` is now from commit `ceccb4d`. The numbers below describe CP0-CP11. Their benchmark ran at `8537eb3`, and its data is in Git: `git show 7444da5:docs/gate_audit_flowlr/benchmark_results.json`.
 
 ## Summary
 
@@ -167,6 +173,9 @@ Each module was written tests first. Review findings and fixes are in the review
 | CP9 | M5 done. The 12 end-to-end tests passed the first time; reviews added 3 more. |
 | CP10 | M6 done. Full suite, Phase 1 and the final benchmark were run, and this report was finished. |
 | CP11 | Follow-up to M2: 4 tests for creating the audit file. 2 failed first and found 2 defects, both fixed; the other 2 cover behaviour that already worked. `src/clone/README.md` was updated. The full suite was run again (1151 passed at CP10, 1155 now). The benchmark was not run again, so its results are still from `8537eb3`. |
+| CP12 | M7 edge-case tests written: 16 failed. One was a lineage false alarm (F1), now a known problem; the other 15 led to fixes. 9 known gaps were added as expected failures. |
+| CP13 | M7 fixes, after R1 (5 more failing tests) and R2 (5 more). Stress and analysis scripts added. 1204 passed, 16 expected failures. |
+| CP14 | M7 R3: benchmark and analysis run on CP13. `CRITICAL_REVIEW.md` written. |
 
 ## Review log
 
