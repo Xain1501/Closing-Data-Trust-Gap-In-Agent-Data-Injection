@@ -157,7 +157,7 @@ Each module was written tests first. Review findings and fixes are in the review
 |---|---|
 | CP0 | Plan written. Baseline at `bfcdd72`: 792 passed, 6 expected failures. |
 | CP1 | M0 and M1 tests written and seen to fail (the modules did not exist). |
-| CP2 | M0 and M1 done. 3 reviews found 4 defects in M1 and 0 in M0; all fixed. `tests/pipeline` + `tests/clone`: 352 passed. |
+| CP2 | M0 and M1 done. M1's 3 reviews found 4 defects, all fixed. M0 is a small fix that was tested and checked with M1; it did not get 3 reviews of its own. `tests/pipeline` + `tests/clone`: 352 passed. |
 | CP3 | M2 tests written and seen to fail. |
 | CP4 | M2 done. 3 reviews added 9 failing tests (10 fixes); all now pass. M2: 62 passed. |
 | CP5 | M3 tests written and seen to fail. |
