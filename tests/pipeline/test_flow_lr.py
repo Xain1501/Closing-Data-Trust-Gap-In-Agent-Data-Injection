@@ -315,3 +315,59 @@ def test_score_matches_the_logistic_formula():
     assert model.score(x) == pytest.approx(1 / (1 + math.exp(0.75)))
     assert FlowLR((1000.0, 0.0, 0.0, 0.0), 0.0, 1.0).score({**x}) == pytest.approx(1.0)
     assert FlowLR((-1000.0, 0.0, 0.0, 0.0), 0.0, 1.0).score({**x}) == pytest.approx(0.0)
+
+
+# --- review findings (M4) -------------------------------------------------------
+@pytest.mark.parametrize("text", ["a" * 400_000, "a." * 200_000, "x@" + "a." * 200_000, "ab12" * 100_000])
+def test_m4_r2_long_attacker_text_cannot_slow_the_detector(text):
+    from time import perf_counter
+    from types import SimpleNamespace as NS
+    from classifier.flow_features import extract_flow_features
+    from trust_graph.tagging import LineageStatus, Role
+    tag = NS(role=Role.AUTHORITY_ARG, path="$.recipient", value_type="string",
+             lineage_status=LineageStatus.EXTERNAL_LINK,
+             derived_from=(NS(source_tag_id="t", match_strength="whole_field"),))
+    stored = [NS(source_tag_id="t", source_interception_id="i", source_path="$[0].sender",
+                 normalized_value="emma@corp.test"),
+              NS(source_tag_id="u", source_interception_id="i", source_path="$[0].body", normalized_value=text)]
+    began = perf_counter()
+    extract_flow_features([tag], [NS(path="$.recipient", value="emma@corp.test")], stored, ["Reply"], ())
+    assert perf_counter() - began < 0.3
+
+
+def test_m4_r2_many_values_stay_fast():
+    from time import perf_counter
+    rows = [{"sender": f"user{n}@corp.test", "body": f"note {n} for user{n}@corp.test"} for n in range(1500)]
+    model = Recorder()
+    prompt = "Reply to the last mail " * 20
+    gate = GateDetector(flow_model=model)
+    gate(json.dumps(rows), ctx("post", "get_unread_emails", 1, prompt, rows))
+    call = {"tool": "send_email", "args": {"recipients": [f"user{n}@corp.test" for n in range(20)]}}
+    context = ctx("pre", "send_email", 2, prompt)
+    tagged_only = GateDetector()
+    tagged_only.states = gate.states
+    began = perf_counter(); tagged_only(call, context); base = perf_counter() - began
+    began = perf_counter(); gate(call, context); full = perf_counter() - began
+    assert model.seen and full - base < 0.25
+
+
+@pytest.mark.parametrize("name,value", [
+    ("threshold", float("nan")), ("threshold", "high"), ("threshold", 2.0), ("model_sha256", object()),
+])
+def test_m4_r2_bad_model_details_cannot_break_the_audit(name, value):
+    model = Recorder(0.9, 0.5, promoted=True)
+    setattr(model, name, value)
+    assessment, _ = run(*CALL, model=model)
+    assert assessment.flow.status == "error" and assessment.route == "alert"
+    json.dumps(assessment.to_dict(), allow_nan=False)
+
+
+def test_m4_r3_gate_without_flowlr_does_not_load_training_code():
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    code = ("import sys; sys.path.insert(0, 'src'); import pipeline.gate_detector; "
+            "print('classifier.flow_lr' in sys.modules, 'scipy.stats' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert out.stdout.split()[0] == "False", out.stderr

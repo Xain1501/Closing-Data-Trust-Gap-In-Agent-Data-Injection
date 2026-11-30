@@ -65,8 +65,10 @@ def make_anchor(trail: AuditTrail, ledger: InterceptionLedger) -> dict[str, Any]
 
 
 class _Verifier:
-    def __init__(self, events: list[dict[str, Any]], ledger: InterceptionLedger) -> None:
+    def __init__(self, events: list[dict[str, Any]], ledger: InterceptionLedger,
+                 approved_models: Sequence[str] = ()) -> None:
         self.events, self.ledger = events, ledger
+        self.approved_models = tuple(approved_models)
         self.report = AuditReport()
         self.by_id: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
         self.modes: dict[str, Any] = {}
@@ -218,6 +220,10 @@ class _Verifier:
                 reasons = assessed.reasons
             else:
                 flow = recorded.get("flow") or {}
+                if (flow.get("status") == "promoted"
+                        and flow.get("model_sha256") not in self.approved_models):
+                    self.add("high", "model_not_approved",
+                             "a model that is not on the approved list could affect this call", run, iid)
                 result = decide(
                     facts, recorded["impact"], recorded.get("profile"),  # type: ignore[arg-type]
                     score=flow.get("score"), threshold=flow.get("threshold"),
@@ -325,6 +331,7 @@ def verify_audit(
     expected_runs: Sequence[str] | None = None,
     allow_growth: bool = False,
     replay: Mapping[str, Mapping[str, Any]] | None = None,
+    approved_models: Sequence[str] = (),
     sample_size: int = 20,
     seed: int = 0,
 ) -> AuditReport:
@@ -333,7 +340,7 @@ def verify_audit(
     else:
         events = [event for event in audit if is_event(event)]
         problems = ["some values are not audit events"] if len(events) != len(audit) else []
-    verifier = _Verifier(events, ledger)
+    verifier = _Verifier(events, ledger, approved_models)
     for problem in problems:
         verifier.add("high", "audit_unreadable", problem)
     verifier.integrity()

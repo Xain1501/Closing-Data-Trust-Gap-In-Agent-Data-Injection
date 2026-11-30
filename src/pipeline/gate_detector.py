@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, replace
+import math
 from threading import RLock
 from time import monotonic
 from typing import Any, Protocol
 
+from classifier.flow_features import extract_flow_features
 from clone.core import DetectorContext, DetectorDecision
 from clone.ledger import DetectorPayload
 from pipeline.clone_parser_detector import parser_decision
@@ -123,6 +125,47 @@ class ExposureStore:
             self._evicted.pop(run_id, None)
 
 
+class RequestStore:
+    """Results the user pointed to: the call that read them had a user-matched argument.
+
+    Used only by FlowLR. A dropped run looks "not requested", and rules do not use it.
+    """
+
+    def __init__(self, max_runs: int = 1024) -> None:
+        self.max_runs = max_runs
+        self._runs: OrderedDict[str, tuple[set[str], set[str]]] = OrderedDict()
+        self._lock = RLock()
+
+    def _run(self, run_id: str) -> tuple[set[str], set[str]]:
+        if run_id not in self._runs:
+            while len(self._runs) >= self.max_runs:
+                self._runs.popitem(last=False)
+            self._runs[run_id] = (set(), set())
+        return self._runs[run_id]
+
+    def call(self, run_id: str, call_id: str | None, requested: bool) -> None:
+        with self._lock:
+            calls = self._run(run_id)[0]
+            if call_id and requested:
+                calls.add(call_id)
+            elif call_id:
+                calls.discard(call_id)          # the id was reused for another call
+
+    def result(self, run_id: str, call_id: str | None, interception_id: str | None) -> None:
+        with self._lock:
+            calls, results = self._run(run_id)
+            if call_id in calls and interception_id:
+                results.add(interception_id)
+
+    def results(self, run_id: str | None) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._runs[run_id][1]) if run_id in self._runs else frozenset()
+
+    def clear(self, run_id: str) -> None:
+        with self._lock:
+            self._runs.pop(run_id, None)
+
+
 def _short(path: str) -> str:
     return path if len(path) <= _MAX_PATH else path[:_MAX_PATH] + "..."
 
@@ -152,6 +195,7 @@ class GateDetector:
         self.flow_model = flow_model
         self.states = RunStateStore(max_runs=max_runs)
         self.exposures = ExposureStore(max_runs=max_runs)
+        self.requests = RequestStore(max_runs=max_runs)
         self.__name__ = "gate_detector"
         self.__version__ = POLICY_VERSION
 
@@ -170,6 +214,7 @@ class GateDetector:
 
     def end_run(self, run_id: str) -> bool:
         self.exposures.clear(run_id)
+        self.requests.clear(run_id)
         return self.states.end_run(run_id)
 
     def get_run_state(self, run_id: str) -> RunState | None:
@@ -194,6 +239,8 @@ class GateDetector:
     def _assess_result(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
         flagged = tagged.analysis.structural.hit_count > 0
         late = context.deadline is not None and monotonic() > context.deadline
+        if context.run_id and not late:
+            self.requests.result(context.run_id, context.tool_call_id, context.interception_id)
         if flagged and late:
             # Core already decided without us. Do not add evidence; say it is incomplete.
             tagged.run_state.blind = True
@@ -203,6 +250,11 @@ class GateDetector:
                               policy_sha256=policy_sha256())
 
     def _assess_call(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
+        if context.run_id:
+            self.requests.call(
+                context.run_id, context.tool_call_id,
+                any(tag.lineage_status.value == "USER_MATCH" for tag in tagged.tags),
+            )
         entry = context.matrix_entry
         supplied = {
             item.key for item in tagged.analysis.true_fields
@@ -215,12 +267,45 @@ class GateDetector:
         if impact is None:
             return GateAssessment("pre", facts, self.profile, assessed.reasons, assessed.level,
                                   level=assessed.level, policy_sha256=policy_sha256())
-        decision = decide(facts, impact, self.profile)
+        flow = None
+        if self.flow_model is not None and impact >= 5 and assessed.level <= 1:
+            flow = self._flow(tagged, context)
+        decision = decide(
+            facts, impact, self.profile,
+            score=flow.score if flow else None,
+            threshold=flow.threshold if flow else None,
+            promoted=flow is not None and flow.status == "promoted",
+        )
         return GateAssessment(
             "pre", facts, self.profile, decision.reasons, decision.rule_level,
-            decision.escalated, decision.level, impact, decision.route,
+            decision.escalated, decision.level, impact, decision.route, flow,
             policy_sha256=policy_sha256(),
         )
+
+    def _flow(self, tagged: TaggingResult, context: DetectorContext) -> FlowRecord:
+        """Score one call. Any problem is recorded, and the rules decide alone."""
+        model = self.flow_model
+        assert model is not None
+        try:
+            state = tagged.run_state
+            features = extract_flow_features(
+                tagged.tags, tagged.analysis.true_fields, state.snapshot_values(),
+                tuple(state.prompts), self.requests.results(context.run_id),
+            )
+            score = model.score(features)
+            if (isinstance(score, bool) or not isinstance(score, (int, float))
+                    or not math.isfinite(score) or not 0.0 <= score <= 1.0):
+                raise ValueError("invalid score")
+            threshold, digest = model.threshold, model.model_sha256
+            if threshold is not None and not (
+                    type(threshold) in (int, float) and 0.0 <= threshold <= 1.0):
+                raise ValueError("invalid threshold")
+            if not isinstance(digest, str):
+                raise ValueError("invalid model hash")
+            return FlowRecord("promoted" if model.promoted is True else "shadow", features,
+                              float(score), threshold, digest)
+        except Exception:
+            return FlowRecord("error")
 
     @staticmethod
     def _flagged_evidence(tagged: TaggingResult, tag: FieldTag, batch_id: int | None) -> tuple[Any, ...]:

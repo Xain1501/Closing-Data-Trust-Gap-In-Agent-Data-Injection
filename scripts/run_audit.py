@@ -27,6 +27,8 @@ def main() -> int:
     parser.add_argument("--anchor", type=Path, help="hashes that were saved elsewhere")
     parser.add_argument("--expected-run", action="append", help="expected run id (repeatable)")
     parser.add_argument("--allow-growth", action="store_true", help="allow events added after the anchor")
+    parser.add_argument("--approved-model", action="append", default=[],
+                        help="SHA-256 of a promoted FlowLR model the team approved (repeatable)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--json", type=Path, help="write the full report here")
     args = parser.parse_args()
@@ -37,7 +39,8 @@ def main() -> int:
         print(f"could not run the audit: {type(error).__name__}", file=sys.stderr)
         return 2
     report = verify_audit(args.audit, ledger, anchor=anchor, expected_runs=args.expected_run,
-                          allow_growth=args.allow_growth, seed=args.seed)
+                          allow_growth=args.allow_growth, seed=args.seed,
+                          approved_models=args.approved_model)
     if args.json:
         args.json.write_text(json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("AUDIT PASSED" if report.passed else "AUDIT FAILED")

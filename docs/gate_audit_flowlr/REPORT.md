@@ -11,6 +11,8 @@
 | CP4 | M2 done. 3 reviews added 9 failing tests (10 fixes); all now pass. M2: 62 passed. |
 | CP5 | M3 tests written and seen to fail. |
 | CP6 | M3 done. 3 reviews fixed 3 defects and added a terminal reviewer. `tests/clone` + `tests/pipeline`: 493 passed. |
+| CP7 | M4 tests written and seen to fail. |
+| CP8 | M4 done. Review fixes below. `tests/clone` + `tests/pipeline`: 563 passed. |
 
 ## Review log
 
@@ -48,3 +50,13 @@ The badly formed values test also found a second crash (an unhashable ledger lin
 | R3 | No reviewer was available for real use. | Added `ConsoleReviewer`. The person must type the call's short ID, so a late answer cannot approve the next call. |
 
 **Stricter than Revision 3:** after any failed audit write, including one for a tier 1 call, later tier 5 and 10 calls in that run stop. Held tier 1 calls stop too.
+
+### M4: FlowLR
+| Review | Finding | Fix |
+|---|---|---|
+| R1 | No correctness defects found. | - |
+| R2 | **Denial of service:** long attacker text made the email search extremely slow. The test run before the fix was stopped after 300 s. In enforce mode this would have caused detector timeouts, even with FlowLR only in shadow. | Search patterns and text length limited. The four long-text tests each finish in under 0.3 s. |
+| R2 | An invalid model cut-off or hash could make the audit write fail, so a model fault could stop calls the rules allowed. | Both are checked. Bad values are saved as `error`, and the rules decide alone. |
+| R3 | Checked that the gate does not load FlowLR's training code unless it is used. No defect found. | Test added. |
+
+The slow test stopped the run before the fix, so the second R2 problem was not seen failing on its own first. Its tests pass now.
