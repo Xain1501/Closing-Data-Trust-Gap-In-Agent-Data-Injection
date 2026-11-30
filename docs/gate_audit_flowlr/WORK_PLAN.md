@@ -44,6 +44,7 @@ Each checkpoint is a commit whose message starts with `CPn`. To resume: run
 | CP7 / CP8 | M4 tests (failing) / code and reviews |
 | CP9 | M5 integration |
 | CP10 | M6 regression, benchmarks and final report |
+| CP11 | Follow-up: audit file creation tests and fixes, clone README |
 
 ---
 

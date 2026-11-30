@@ -66,6 +66,14 @@ def _check_keys(value: Any) -> None:
             _check_keys(item)
 
 
+def _sync_folder(path: Path) -> None:
+    folder = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
 class AuditTrail:
     """Thread-safe. With ``path``, each event is on disk before ``record`` returns."""
 
@@ -85,17 +93,22 @@ class AuditTrail:
         self._file: Any = None
         if self.path is not None:
             try:
+                # The file's folder, plus the folder above each one that must be created.
+                folders = [self.path.parent]
+                while not folders[-1].exists():
+                    folders.append(folders[-1].parent)
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 # Owner-only: the file describes private activity even without raw values.
                 self._file = open(self.path, "xb", buffering=0,
                                   opener=lambda name, flags: os.open(name, flags, 0o600))
-                if fsync and os.name == "posix":    # make the new file name durable too
-                    folder = os.open(self.path.parent, os.O_RDONLY)
-                    try:
-                        os.fsync(folder)
-                    finally:
-                        os.close(folder)
+                if fsync and os.name == "posix":    # make the new names durable too
+                    for folder in folders:
+                        _sync_folder(folder)
             except OSError as error:
+                if self._file is not None:          # only set if this call created the file
+                    self._file.close()
+                    self._file = None
+                    self.path.unlink(missing_ok=True)
                 raise AuditError(f"cannot create a new audit file: {type(error).__name__}") from error
 
     @property

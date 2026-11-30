@@ -214,3 +214,58 @@ def test_m2_r2_very_deep_json_is_reported_not_fatal(tmp_path):
     path = tmp_path / "audit.jsonl"
     path.write_text("[" * 200_000 + "\n")
     assert load_events(path)[1]
+
+
+# --- follow-up: creating the file must survive a crash --------------------------
+def _record_folder_syncs(monkeypatch, fail=False):
+    import os
+    import stat
+    import pipeline.audit_trail as module
+    if os.name != "posix":
+        pytest.skip("folder sync is POSIX only")
+    real, synced = os.fsync, []
+
+    def fsync(fd):
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode):
+            if fail:
+                raise OSError("io error")
+            synced.append((info.st_dev, info.st_ino))
+        return real(fd)
+    monkeypatch.setattr(module.os, "fsync", fsync)
+    return synced
+
+
+def _folder_id(path):
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
+def test_new_file_syncs_its_folder(tmp_path, monkeypatch):
+    synced = _record_folder_syncs(monkeypatch)
+    AuditTrail(tmp_path / "audit.jsonl").close()
+    assert synced == [_folder_id(tmp_path)]
+
+
+def test_new_parent_folders_are_synced_too(tmp_path, monkeypatch):
+    synced = _record_folder_syncs(monkeypatch)
+    AuditTrail(tmp_path / "runs" / "current" / "audit.jsonl").close()
+    expected = {_folder_id(p) for p in (tmp_path, tmp_path / "runs", tmp_path / "runs" / "current")}
+    assert set(synced) == expected
+
+
+def test_no_folder_sync_when_sync_is_off(tmp_path, monkeypatch):
+    synced = _record_folder_syncs(monkeypatch)
+    AuditTrail(tmp_path / "new" / "audit.jsonl", fsync=False).close()
+    assert synced == []
+
+
+def test_failed_folder_sync_leaves_nothing_behind(tmp_path, monkeypatch):
+    path = tmp_path / "audit.jsonl"
+    with monkeypatch.context() as patch:
+        _record_folder_syncs(patch, fail=True)
+        with pytest.raises(AuditError):
+            AuditTrail(path)
+    assert not path.exists()
+    started(path).close()                       # a retry works
+    assert len(load_events(path)[0]) == 1

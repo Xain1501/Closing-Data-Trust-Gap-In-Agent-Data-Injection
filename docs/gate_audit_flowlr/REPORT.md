@@ -18,7 +18,7 @@ Benchmark data: `benchmark_results.json`, run at commit `8537eb3`.
 | Check | Result |
 |---|---|
 | Before this work | 792 passed, 6 expected failures |
-| **Full suite, old and new** | **1151 passed, 6 expected failures (359 new tests)** |
+| **Full suite, old and new** | **1155 passed, 6 expected failures (363 new tests)**, at CP11 |
 | Phase 1 parser cases | Status 100/100 and flags 100/100 match the parser design. This is not a detection rate. |
 | Parser, tagging, graph and lineage files | No changes |
 
@@ -166,6 +166,7 @@ Each module was written tests first. Review findings and fixes are in the review
 | CP8 | M4 done. Review fixes below. `tests/clone` + `tests/pipeline`: 563 passed. |
 | CP9 | M5 done. The 12 end-to-end tests passed the first time; reviews added 3 more. |
 | CP10 | M6 done. Full suite, Phase 1 and the final benchmark were run, and this report was finished. |
+| CP11 | Follow-up to M2: 4 tests for creating the audit file. 2 failed first and found 2 defects, both fixed; the other 2 cover behaviour that already worked. `src/clone/README.md` was updated. The full suite was run again (1151 passed at CP10, 1155 now). The benchmark was not run again, so its results are still from `8537eb3`. |
 
 ## Review log
 
@@ -190,7 +191,9 @@ M0's only change during development: the new lookup is limited to shared tool na
 | R2 | Very deeply nested JSON was not handled. | Reported as unreadable. |
 | R2 | A refused event did not mark its run incomplete. | It does now. |
 | R3 | Other users on the computer could read the file. | Created with owner-only permission (0600). |
-| R3 | A crash could lose a new file's directory entry. | The folder is synced too. This has no crash test. |
+| R3 | A crash could lose a new file's directory entry. | The folder is synced too. CP11 added a test that the sync happens; no test simulates a real power cut. |
+| CP11 | If folders above the file were also new, a crash could lose one of them. | The folder above each new folder is synced too. |
+| CP11 | If syncing the folder failed, the file stayed open and an empty file was left behind, so a retry was refused. | The file this call created is closed and deleted. Existing files are never deleted. |
 
 The badly formed values test also found a second crash (an unhashable ledger link) while the first was being fixed.
 
