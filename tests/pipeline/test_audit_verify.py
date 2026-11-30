@@ -298,3 +298,61 @@ def test_t2_14b_cli_exit_code_agrees_with_the_result(tmp_path):
     bad = World(tmp_path / "bad.jsonl"); bad.call("restricted", 10, action="deny", ran=True); bad.close()
     code, data, text = run(bad, "bad")
     assert code == 1 and data["passed"] is False and "FAILED" in text and "held_call_ran" in text
+
+
+# --- review findings (M2) -------------------------------------------------------
+def test_m2_r1_mode_cannot_be_relabelled_to_hide_a_hold():
+    w = World(); w.call("restricted", 10, mode="passthrough", ran=True); w.close()
+    assert found(w.verify())["mode_mismatch"] == "high"       # the run started in enforce mode
+
+
+def test_m2_r1_review_choices_must_match_the_route():
+    w = good(); events = copy.deepcopy(w.trail.events)
+    request = [e for e in events if e["type"] == "review_requested"][-1]
+    request["body"]["options"] = ["allow", "deny", "evidence_only"]
+    assert found(w.verify(rebuild(events)))["review_options"] == "high"
+
+
+@pytest.mark.parametrize("status", ["detector_error", "missing_assessment"])
+def test_m2_r1_enforced_call_without_a_decision_must_not_run(status):
+    w = World()
+    rec = w.ledger.capture("r", "pre", "c", {"tool": "t", "args": {}}, impact_tier=10)
+    w.trail.record("evidence_recorded", "r", rec.interception_id,
+                   {"payload_sha256": rec.sha256, "ledger_entry_sha256": w.link()})
+    w.trail.record("assessment_recorded", "r", rec.interception_id,
+                   {"status": status, "mode": "enforce", "assessment": None})
+    w.ledger.transition(rec, "executed", released=True)
+    w.trail.record("outcome_recorded", "r", rec.interception_id,
+                   {"result": "ran", "cause": "x", "ledger_entry_sha256": w.link()})
+    assert found(w.close().verify())["undecided_call_ran"] == "critical"
+
+
+def test_m2_r2_second_outcome_cannot_hide_behind_the_first():
+    w = good(); events = copy.deepcopy(w.trail.events)
+    extra = copy.deepcopy(next(e for e in events if e["type"] == "outcome_recorded"))
+    events.insert(len(events) - 1, extra)
+    assert found(w.verify(rebuild(events)))["duplicate_event"] == "high"
+
+
+WEIRD = [None, [], {}, "x", 1, True, [[]], {"a": []}]
+
+
+def test_m2_r2_malformed_values_are_findings_never_crashes():
+    w = good()
+    for index, event in enumerate(w.trail.events):
+        for value in WEIRD:
+            for key in event:
+                events = copy.deepcopy(w.trail.events)
+                events[index][key] = copy.deepcopy(value)
+                w.verify(events)
+            for key in event["body"]:
+                events = copy.deepcopy(w.trail.events)
+                events[index]["body"][key] = copy.deepcopy(value)
+                w.verify(events)
+            for key in (event["body"].get("assessment") or {}):
+                events = copy.deepcopy(w.trail.events)
+                events[index]["body"]["assessment"][key] = copy.deepcopy(value)
+                w.verify(events)
+    assert not w.verify([{}]).passed and not w.verify([{"type": []}]).passed
+    for anchor in ({}, {"audit": 1}, {"audit": {"events": -1, "sha256": "x"}}, {"audit": {"events": True}}):
+        assert not w.verify(anchor=anchor).passed

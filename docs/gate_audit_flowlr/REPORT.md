@@ -7,6 +7,8 @@
 | CP0 | Plan written. Baseline at `bfcdd72`: 792 passed, 6 expected failures. |
 | CP1 | M0 and M1 tests written and seen to fail (the modules did not exist). |
 | CP2 | M0 and M1 done. 3 reviews found 4 defects in M1 and 0 in M0; all fixed. `tests/pipeline` + `tests/clone`: 352 passed. |
+| CP3 | M2 tests written and seen to fail. |
+| CP4 | M2 done. 3 reviews added 9 failing tests (10 fixes); all now pass. M2: 62 passed. |
 
 ## Review log
 
@@ -19,3 +21,18 @@
 | R3 | The policy hash was recalculated on every call, and nothing linked a table change to a new version. | Hash cached. A pinned-value test now fails if a table changes. It does not detect rule-code changes, which need a manual version change and the recorded commit. |
 
 M0's only change during development: the new lookup is limited to shared tool names, because T0.3 showed it also changed `keys_match` for unique tools.
+
+### M2: audit trail and verifier
+| Review | Finding | Fix (failing test written first) |
+|---|---|---|
+| R1 | Relabelling one call as passthrough hid a hold. | Each call's mode must match its run's mode. |
+| R1 | The verifier did not check which choices the reviewer was offered. | They must match the route. |
+| R1 | An enforced call could run after a detector error or missing assessment without a finding. | Critical `undecided_call_ran`. |
+| R2 | A second outcome could hide behind the first. | `duplicate_event` finding. |
+| R2 | Badly formed values crashed the verifier, so one bad line could stop an audit. | Values are checked first. A test now changes every field of every event and expects no crash. |
+| R2 | Very deeply nested JSON was not handled. | Reported as unreadable. |
+| R2 | A refused event did not mark its run incomplete. | It does now. |
+| R3 | Other users on the computer could read the file. | Created with owner-only permission (0600). |
+| R3 | A crash could lose a new file's directory entry. | The folder is synced too. This has no crash test. |
+
+The badly formed values test also found a second crash (an unhashable ledger link) while the first was being fixed.

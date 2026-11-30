@@ -188,3 +188,29 @@ def test_load_reports_torn_or_invalid_lines(tmp_path):
     assert len(events) == 1 and problems
     path.write_text("[1]\n")
     assert load_events(path)[1]
+
+
+# --- review findings (M2) -------------------------------------------------------
+def test_m2_r2_rejected_events_mark_the_run_incomplete():
+    trail = started()
+    trail.record("outcome_recorded", "r", "i1", {})
+    with pytest.raises(AuditError):
+        trail.record("outcome_recorded", "r", "i1", {})
+    trail.close_run("r")
+    assert trail.events[-1]["body"]["complete"] is False
+
+
+def test_m2_r2_audit_file_is_private(tmp_path):
+    import os
+    import stat
+    if os.name != "posix":
+        pytest.skip("POSIX permissions only")
+    path = tmp_path / "audit.jsonl"
+    started(path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_m2_r2_very_deep_json_is_reported_not_fatal(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    path.write_text("[" * 200_000 + "\n")
+    assert load_events(path)[1]
