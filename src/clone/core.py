@@ -1,16 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import json
+import math
 from dataclasses import dataclass
 from inspect import Signature, signature
 from queue import Empty, Queue
 from threading import Event, Thread
 from time import monotonic, perf_counter_ns
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
-from clone.canonical import canonical_json
+from clone.canonical import canonical_json, text_sha256
 from clone.ledger import DetectorPayload, InterceptionLedger, InterceptionRecord
+from clone.review import (
+    DENIED_TEXT, EVIDENCE_ONLY_TEXT, ReviewProvider, ReviewRequest, ask_reviewer, evidence_text,
+    options_for,
+)
 from clone.tvm import ToolMatrixEntry, TrustMatrix
 
 Mode = Literal["off", "passthrough", "enforce"]
@@ -63,6 +68,18 @@ class DetectorDecision:
 Detector = Callable[..., bool | DetectorDecision]
 
 
+class AuditSink(Protocol):
+    """What the core needs from an audit trail (``pipeline.audit_trail.AuditTrail``)."""
+
+    def is_started(self, run_id: str) -> bool: ...
+    def is_closed(self, run_id: str) -> bool: ...
+    def mark_incomplete(self, run_id: str) -> None: ...
+    def start_run(self, run_id: str, **metadata: Any) -> None: ...
+    def record(self, event_type: str, run_id: str, interception_id: str | None,
+               body: Mapping[str, Any]) -> None: ...
+    def close_run(self, run_id: str, *, ledger_head: str | None = None) -> None: ...
+
+
 @dataclass(frozen=True)
 class InterceptionVerdict:
     allowed: bool
@@ -82,10 +99,23 @@ class InterceptionCore:
         detector_timeout_s: float = 2.0,
         detector_name: str | None = None,
         detector_version: str | None = None,
+        *,
+        review_provider: ReviewProvider | None = None,
+        review_timeout_s: float = 120.0,
+        audit: AuditSink | None = None,
+        audit_metadata: Mapping[str, Any] | None = None,
     ) -> None:
         _check_mode(mode)
         if detector_timeout_s <= 0:
             raise ValueError("detector_timeout_s must be greater than zero")
+        if not (math.isfinite(review_timeout_s) and review_timeout_s > 0):
+            raise ValueError("review_timeout_s must be a finite number greater than zero")
+        self.review_provider = review_provider
+        self.review_timeout_s = review_timeout_s
+        self.audit = audit
+        self.audit_metadata = dict(audit_metadata or {})
+        # Runs with a failed audit write: later high-impact calls in them are stopped.
+        self._audit_failed: set[str] = set()
         self.ledger = ledger
         self.detector = detector
         self.tool_matrix = tool_matrix
@@ -159,15 +189,24 @@ class InterceptionCore:
                                   deadline=monotonic() + self.detector_timeout_s)
         decision, error = self._inspect(record, payload, context)
         evidence = self._evidence(decision, error)
+        assessment = self._save_evidence(record, decision, error)
+        cause = "detector_error" if error is not None or decision is None else "detector_denied"
         if error is None and decision is not None and decision.allowed:
             if entry.is_fallback and self.mode == "enforce":
                 denial = "Blocked: unclassified tool"
                 label = "unclassified"
                 detail = f"Tool {tool!r} is missing from the trust matrix."
                 evidence["decided_by"] = "matrix"     # the detector allowed; the matrix blocked
+                cause = "unclassified_tool"
             else:
-                self.ledger.transition(record, "allowed", label=decision.label, **evidence)
-                return InterceptionVerdict(True, None, record)
+                stop = None
+                if self.mode == "enforce":
+                    stop = self._gate(record, entry, payload, user_prompt, decision, assessment)
+                if stop is None:
+                    self.ledger.transition(record, "allowed", label=decision.label, **evidence)
+                    return InterceptionVerdict(True, None, record)
+                denial, label, cause, evidence["decided_by"] = stop
+                detail = f"Stopped before execution: {cause}."
         elif self.mode == "passthrough":
             self.ledger.transition(
                 record,
@@ -186,7 +225,165 @@ class InterceptionCore:
             record, "blocked", released=False, label=label, error=detail, **evidence,
         )
         self._deliver_denial(run_id, call_id, record, entry, denial)
+        self._save_outcome(record, "not_run", cause)
         return InterceptionVerdict(False, denial, record)
+
+    def check_execution(
+        self, record: InterceptionRecord, tool: str, args: dict[str, Any]
+    ) -> InterceptionVerdict:
+        """Last check before a call runs: its arguments must be the ones that were assessed."""
+        if self.mode == "off":
+            return InterceptionVerdict(True, None, record)
+        try:
+            unchanged = text_sha256(canonical_json({"tool": tool, "args": args})) == record.sha256
+        except Exception:
+            unchanged = False
+        if unchanged:
+            return InterceptionVerdict(True, None, record)
+        if self.mode == "passthrough":
+            self.ledger.note_event(record, "arguments_changed")
+            return InterceptionVerdict(True, None, record)
+        self.ledger.transition(
+            record, "blocked", released=False, label="arguments-changed",
+            error="The arguments changed after they were assessed.", decided_by="core",
+        )
+        self._deliver_denial(record.run_id, record.tool_call_id, record,
+                             self._entry_for_record(record), DENIED_TEXT)
+        self._save_outcome(record, "not_run", "arguments_changed")
+        return InterceptionVerdict(False, DENIED_TEXT, record)
+
+    def end_run(self, run_id: str) -> None:
+        """Close the run's audit. Safe to call more than once."""
+        if self.audit is None:
+            return
+        try:
+            if self.audit.is_started(run_id) and not self.audit.is_closed(run_id):
+                head = self.ledger.ledger[-1].entry_sha256 if self.ledger.ledger else None
+                self.audit.close_run(run_id, ledger_head=head)
+        except Exception:
+            self._audit_problem(run_id)
+
+    # ------------------------------------------------------------ gate and audit
+    def _gate(
+        self, record: InterceptionRecord, entry: ToolMatrixEntry, payload: str,
+        user_prompt: str | None,
+        decision: DetectorDecision, assessment: Any,
+    ) -> tuple[str, str, str, str] | None:
+        """None = the call may run; otherwise (denial text, label, cause, decided_by)."""
+        route = None
+        options: tuple[str, ...] = ()
+        if decision.assessment is not None:
+            try:
+                route = decision.assessment.route
+                options = options_for(route)
+                # The saved decision must be the one that is enforced.
+                if not isinstance(assessment, Mapping) or assessment.get("route") != route:
+                    raise ValueError("saved and enforced routes differ")
+            except Exception:
+                return DENIED_TEXT, "gate-error", "invalid_route", "gate"
+        # An unknown tier counts as high impact.
+        if record.run_id in self._audit_failed and (options or record.impact_tier != 1):
+            return DENIED_TEXT, "audit-unavailable", "audit_unavailable", "audit"
+        if not options:
+            return None
+
+        request = ReviewRequest(
+            run_id=record.run_id, interception_id=record.interception_id,
+            tool_name=entry.tool_name,
+            impact=record.impact_tier, route=route, options=options, call_json=payload,
+            user_prompt=user_prompt, evidence_json=evidence_text(assessment),
+            timeout_s=self.review_timeout_s, target_arguments=entry.authority_arguments,
+        )
+        self.ledger.transition(record, "held", label=decision.label)
+        if not self._save("review_requested", record, {
+            "options": list(options),
+            "timeout_s": self.review_timeout_s,
+            "evidence_sha256": text_sha256(request.render()),
+        }):
+            return DENIED_TEXT, "audit-unavailable", "audit_unavailable", "audit"
+        result = ask_reviewer(self.review_provider, request)
+        if not self._save("review_resolved", record, {
+            "action": result.action, "cause": result.cause,
+            "seconds": round(result.seconds, 3), "reviewer": result.reviewer,
+        }):
+            return DENIED_TEXT, "audit-unavailable", "audit_unavailable", "audit"
+        if result.action == "allow":
+            return None
+        text = EVIDENCE_ONLY_TEXT if result.action == "evidence_only" else DENIED_TEXT
+        return text, f"review-{result.action.replace('_', '-')}", f"review_{result.cause}", "reviewer"
+
+    def _audit_problem(self, run_id: str) -> None:
+        self._audit_failed.add(run_id)
+        try:
+            self.audit.mark_incomplete(run_id)          # type: ignore[union-attr]
+        except Exception:
+            pass
+
+    def _entry_hash(self, record: InterceptionRecord) -> str | None:
+        for entry in reversed(self.ledger.ledger):
+            if entry.interception_id == record.interception_id:
+                return entry.entry_sha256
+        return None
+
+    def _save(self, event: str, record: InterceptionRecord, body: dict[str, Any]) -> bool:
+        """Save one audit event. Any failure is remembered for the run, never raised."""
+        if self.audit is None:
+            return True
+        try:
+            if not self.audit.is_started(record.run_id):
+                self.audit.start_run(record.run_id, **{
+                    **self.audit_metadata,
+                    "mode": self.mode,
+                    "detector": self.detector_name,
+                    "detector_version": self.detector_version,
+                    "matrix_sha256": self.tool_matrix.source_sha256,
+                    "review_timeout_s": self.review_timeout_s,
+                })
+            self.audit.record(event, record.run_id, record.interception_id, body)
+            return True
+        except Exception:
+            self._audit_problem(record.run_id)
+            return False
+
+    def _save_evidence(
+        self, record: InterceptionRecord, decision: DetectorDecision | None, error: str | None
+    ) -> Any:
+        """Save what the detector found. Returns the assessment as plain data."""
+        assessment = None
+        status = "detector_error" if error is not None or decision is None else "no_gate"
+        if status == "no_gate" and decision.assessment is not None:      # type: ignore[union-attr]
+            try:
+                assessment = decision.assessment.to_dict()               # type: ignore[union-attr]
+                status = "assessed"
+            except Exception:
+                status = "unreadable_assessment"
+                if self.audit is not None:
+                    self._audit_problem(record.run_id)
+        body: dict[str, Any] = {
+            "status": status,
+            "payload_sha256": record.sha256,
+            "ledger_entry_sha256": self._entry_hash(record) if self.audit is not None else None,
+            "parse_health": decision.parse_health if decision is not None else None,
+            "suspicious": decision.suspicious if decision is not None else None,
+        }
+        if record.phase == "post":
+            body["assessment"] = assessment
+        self._save("evidence_recorded", record, body)
+        if record.phase == "pre":
+            self._save("assessment_recorded", record, {
+                "status": status, "mode": self.mode, "assessment": assessment,
+            })
+        return assessment
+
+    def _save_outcome(self, record: InterceptionRecord, result: str, cause: str) -> None:
+        if self.audit is None:
+            return
+        self._save("outcome_recorded", record, {
+            "result": result,
+            "cause": cause,
+            "delivered_sha256": record.delivered_sha256,
+            "ledger_entry_sha256": self._entry_hash(record),
+        })
 
     def mark_failed(self, record: InterceptionRecord, error: str) -> None:
         """Close a pre-hop record whose execution or formatting raised, so the ledger stays complete."""
@@ -197,6 +394,8 @@ class InterceptionCore:
         self.ledger.transition(
             record, "executed" if executed else "completed", released=True
         )
+        self._save_outcome(record, "ran" if executed else "not_run",
+                           "executed" if executed else "tool_unavailable")
 
     def check_result(
         self,
@@ -247,6 +446,7 @@ class InterceptionCore:
                                   batch_id=batch_id,
                                   deadline=monotonic() + self.detector_timeout_s)
         decision, error = self._inspect(record, text, context)
+        self._save_evidence(record, decision, error)
         if error is None and decision is not None and decision.skeleton is not None:
             skeleton = decision.skeleton
             self.ledger.attach_skeleton(record, skeleton.to_dict() if hasattr(skeleton, "to_dict") else skeleton)
@@ -256,6 +456,7 @@ class InterceptionCore:
                 record, "released", released=True, label=decision.label,
                 delivered_payload=text, **evidence,
             )
+            self._save_outcome(record, "released", "released")
             return InterceptionVerdict(True, None, record)
         if self.mode == "passthrough":
             self.ledger.transition(
@@ -267,6 +468,7 @@ class InterceptionCore:
                 delivered_payload=text,
                 **evidence,
             )
+            self._save_outcome(record, "released", "passthrough")
             return InterceptionVerdict(True, None, record)
 
         denial = self._denial(decision, error)
@@ -284,6 +486,7 @@ class InterceptionCore:
             released=False,
             delivered_payload=denial,
         )
+        self._save_outcome(record, "withheld", "detector_error" if error else "detector_denied")
         return InterceptionVerdict(False, denial, record)
 
     def _entry_for_record(self, record: InterceptionRecord) -> ToolMatrixEntry:
@@ -365,6 +568,12 @@ class InterceptionCore:
                 detector_latency_ms=latency_ms,
             )
             return None, error
+        if decision.assessment is None and _requires_assessment(self.detector):
+            error = "The gate returned no assessment."
+            self.ledger.transition(
+                record, "detector_error", error=error, detector_latency_ms=latency_ms,
+            )
+            return None, error
         self.ledger.transition(
             record, "decision_received", detector_latency_ms=latency_ms
         )
@@ -398,6 +607,17 @@ class InterceptionCore:
         if error is not None or decision is None:
             return "Blocked: detector unavailable"
         return _DENIAL_TEXT
+
+
+def _requires_assessment(detector: Any) -> bool:
+    """True for a gate, including one inside wrappers that set ``__wrapped__``."""
+    for _ in range(10):
+        if detector is None:
+            return False
+        if getattr(detector, "requires_assessment", False) is True:
+            return True
+        detector = getattr(detector, "__wrapped__", None)
+    return False
 
 
 def _check_mode(mode: str) -> None:

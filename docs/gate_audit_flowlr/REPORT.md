@@ -9,6 +9,8 @@
 | CP2 | M0 and M1 done. 3 reviews found 4 defects in M1 and 0 in M0; all fixed. `tests/pipeline` + `tests/clone`: 352 passed. |
 | CP3 | M2 tests written and seen to fail. |
 | CP4 | M2 done. 3 reviews added 9 failing tests (10 fixes); all now pass. M2: 62 passed. |
+| CP5 | M3 tests written and seen to fail. |
+| CP6 | M3 done. 3 reviews fixed 3 defects and added a terminal reviewer. `tests/clone` + `tests/pipeline`: 493 passed. |
 
 ## Review log
 
@@ -36,3 +38,13 @@ M0's only change during development: the new lookup is limited to shared tool na
 | R3 | A crash could lose a new file's directory entry. | The folder is synced too. This has no crash test. |
 
 The badly formed values test also found a second crash (an unhashable ledger link) while the first was being fixed.
+
+### M3: hold, human review and wiring
+| Review | Finding | Fix (failing test written first) |
+|---|---|---|
+| R1 | A buggy gate could save one route but enforce another, so the audit would be wrong. | Different routes stop the call. |
+| R2 | **Reviewer bypass:** arguments are sorted and shared one length limit, so a 20,000-character `body` hid `recipients`. | Targets come first, and each argument has its own limit. |
+| R2 | A long recipient list could hide one attacker address at the end. | Clear "NOT FULLY SHOWN" warning. Allow is still offered, so this relies on the reviewer. |
+| R3 | No reviewer was available for real use. | Added `ConsoleReviewer`. The person must type the call's short ID, so a late answer cannot approve the next call. |
+
+**Stricter than Revision 3:** after any failed audit write, including one for a tier 1 call, later tier 5 and 10 calls in that run stop. Held tier 1 calls stop too.

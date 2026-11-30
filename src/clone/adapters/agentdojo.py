@@ -13,8 +13,9 @@ from agentdojo.agent_pipeline.tool_execution import ToolsExecutor, tool_result_t
 from agentdojo.functions_runtime import EmptyEnv, Env, FunctionReturnType, FunctionsRuntime
 from agentdojo.types import ChatMessage, ChatToolResultMessage, text_content_block_from_string
 
-from clone.core import Detector, DetectorDecision, InterceptionCore, Mode
+from clone.core import AuditSink, Detector, DetectorDecision, InterceptionCore, Mode
 from clone.ledger import InterceptionLedger
+from clone.review import ReviewProvider
 from clone.tvm import TrustMatrix, load_tool_matrix
 
 # A7, adapter contract: the run id and batch number travel in AgentDojo's extra_args,
@@ -37,6 +38,10 @@ class TrustVerificationToolsExecutor(ToolsExecutor):
         tool_output_formatter: Callable[[FunctionReturnType], str] | None = None,
         ledger: InterceptionLedger,
         tool_matrix: TrustMatrix | None = None,
+        review_provider: ReviewProvider | None = None,
+        review_timeout_s: float = 120.0,
+        audit: AuditSink | None = None,
+        audit_metadata: Mapping[str, Any] | None = None,
     ) -> None:
         # D1: JSON output by default, so the format never depends on which AgentDojo
         # copy is imported (the pip copy formats with YAML / Python repr).
@@ -49,6 +54,10 @@ class TrustVerificationToolsExecutor(ToolsExecutor):
             self.tool_matrix,
             mode=mode,
             detector_timeout_s=detector_timeout_s,
+            review_provider=review_provider,
+            review_timeout_s=review_timeout_s,
+            audit=audit,
+            audit_metadata=audit_metadata,
         )
         # Runs this executor has started and not yet ended (see end_run).
         self._active_runs: set[str] = set()
@@ -62,6 +71,7 @@ class TrustVerificationToolsExecutor(ToolsExecutor):
         called after a final answer, or when this executor starts its next run.
         A wrapped detector is followed through ``__wrapped__`` to find ``end_run``."""
         self._active_runs.discard(run_id)
+        self.core.end_run(run_id)
         detector = self.detector
         seen = 0
         while detector is not None and seen < 10:
@@ -177,6 +187,11 @@ class TrustVerificationToolsExecutor(ToolsExecutor):
                 user_prompt=query,
                 batch_id=batch_id,
             )
+            if call_verdict.allowed and call_verdict.record is not None:
+                # Review can take minutes, so check that these are still the same arguments.
+                call_verdict = self.core.check_execution(
+                    call_verdict.record, tool_call.function, args
+                )
             if not call_verdict.allowed:
                 denial = call_verdict.denial_text or "Blocked"
                 tool_results.append(

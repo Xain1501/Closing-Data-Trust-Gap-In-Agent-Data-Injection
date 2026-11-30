@@ -334,3 +334,64 @@ def test_core_without_gate_review_or_audit_is_unchanged():
 def test_invalid_review_timeout_is_refused(bad):
     with pytest.raises(ValueError):
         InterceptionCore(InterceptionLedger(), None, matrix(), review_timeout_s=bad)
+
+
+# --- review findings (M3) -------------------------------------------------------
+def _request(args, targets=("recipients",)):
+    return ReviewRequest("r", "abcd1234-rest", "send_email", 10, "review", options_for("review"),
+                         json.dumps({"args": args, "tool": "send_email"}), "Send it", "{}", 5.0,
+                         target_arguments=targets)
+
+
+def test_m3_r2_long_text_cannot_push_the_target_out_of_view():
+    shown = _request({"body": "A" * 20_000, "recipients": ["evil@attacker.test"]}).render()
+    assert "evil@attacker.test" in shown
+    assert shown.index("evil@attacker.test") < shown.index("AAAA")
+    assert len(shown) < 12_000
+
+
+def test_m3_r2_a_target_that_is_not_fully_shown_is_clearly_marked():
+    many = [f"user{n}@example.test" for n in range(500)] + ["evil@attacker.test"]
+    assert "NOT FULLY SHOWN" in _request({"recipients": many}).render()
+    assert "NOT FULLY SHOWN" not in _request({"recipients": ["a@b.test"]}).render()
+
+
+def test_m3_r2_text_that_is_not_json_is_still_shown_safely():
+    request = ReviewRequest("r", "i", "t", 10, "review", options_for("review"), "{broken\x1b", None, "{}", 5.0)
+    assert "{broken\\x1b" in request.render()
+
+
+def test_m3_r2_saved_route_must_be_the_enforced_route():
+    def split(payload, context):
+        return DetectorDecision(True, "gate", assessment=SimpleNamespace(
+            route="pass", to_dict=lambda: {"route": "restricted"}))
+    for audit in (None, AuditTrail()):
+        rig = Rig(detector=split, audit=audit); rig.call()
+        assert rig.ran == []
+
+
+def test_m3_r3_core_passes_the_target_arguments_to_the_reviewer():
+    asked = []
+    Rig("review", answer("deny", asked)).call()
+    assert asked[0].target_arguments == ("value",)
+
+
+@pytest.mark.parametrize("typed,expected", [
+    ("allow abcd", "allow"), ("deny abcd", "deny"), ("evidence_only abcd", "evidence_only"),
+    ("allow", "deny"), ("allow ffff", "deny"), ("", "deny"), ("ALLOW ABCD extra", "deny"),
+])
+def test_m3_r3_console_reviewer_must_repeat_the_call_id(typed, expected):
+    from pipeline.review_console import ConsoleReviewer
+    printed = []
+    reviewer = ConsoleReviewer("reviewer-1", read=lambda prompt: typed, write=printed.append)
+    response = reviewer(_request({"recipients": ["a@b.test"]}))
+    assert response.action == expected and response.reviewer == "reviewer-1"
+    assert "abcd" in "".join(printed)
+
+
+def test_m3_r3_console_reviewer_treats_closed_input_as_deny():
+    from pipeline.review_console import ConsoleReviewer
+
+    def closed(prompt):
+        raise EOFError
+    assert ConsoleReviewer("x", read=closed, write=lambda text: None)(_request({})).action == "deny"
