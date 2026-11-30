@@ -77,7 +77,7 @@ Contains the implementation of the trust representation/graph used by our defens
 
 ### `classifier/`
 
-Contains the deterministic classifier that uses the available trust/provenance information to determine the risk/decision for incoming data.
+Contains the WL-SVM classifier (offline, on complete runs) and FlowLR (**parked**: no trained model). The live risk gate uses neither.
 
 ### `pipeline/`
 
@@ -98,6 +98,17 @@ Classifier
      ↓
 Decision
 ```
+
+This is the general idea. On branch `zain/gate-audit-flowlr`, the live gate works like this (it is off unless a `GateDetector` is passed in):
+
+```text
+Tool call or result → clone → parser → tagging and lineage
+     → evidence level (E0-E3) × tool impact → route table
+     → pass / alert / human review / restricted   (tool calls only)
+     → audit trail, if one is passed in
+```
+
+See [the pipeline README](src/pipeline/README.md).
 
 **Rule:** If we are implementing it ourselves as part of the proposed defense, it belongs under `src/`.
 
@@ -246,6 +257,19 @@ docs/
 ```
 
 The FYP proposal belongs here because it contains the project's research context, architecture, methodology, and other documentation.
+
+### Risk gate, audit and FlowLR documents
+
+| File in `docs/gate_audit_flowlr/` | Use it for |
+|---|---|
+| `DECISIONS.md` | **Start here:** what goes ahead and what is on hold |
+| `REVIEW_GUIDE.md` | What each reviewer should check |
+| `NEW_TEST_DATA_GUIDE.md` | Writing new test data and running the one-time comparison |
+| `CRITICAL_REVIEW.md` | Known gaps, false alarms and possible workarounds |
+| `REPORT.md` | What was built, test results and checkpoints |
+| `WORK_PLAN.md` | The test-first plan |
+
+`docs/project_audit/` describes the project in mid-November 2026, before this work. Use it as history, not as the current state.
 
 As the architecture changes, additional technical documentation can be added here rather than putting it inside `src/`.
 

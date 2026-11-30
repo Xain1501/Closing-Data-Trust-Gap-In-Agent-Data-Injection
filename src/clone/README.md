@@ -149,7 +149,7 @@ pipeline = AgentPipeline(
 )
 ```
 
-The parser bridge is the current detector callback. It now consumes AgentDojo runtime schemas on both paths, but does not yet assemble tagging, dependency-graph, WL-kernel, SVM, or human-review stages. See [the pipeline handoff](../pipeline/README.md) before implementing the next stage.
+This example uses the parser bridge, which only flags and never asks for review. For tagging, lineage, the risk gate, human review and the audit, use `GateDetector` as shown in [the pipeline README](../pipeline/README.md). WL-SVM works offline on complete runs and is not part of the live gate.
 
 ## Tests and validation
 

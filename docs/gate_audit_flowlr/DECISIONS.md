@@ -10,10 +10,10 @@ supervisor or other members. Add a date when each is given. Numbers match the li
 | 1 | Use the evidence and impact **table**, not the formula | Already there: `gate_policy.py` | Supervisor approval |
 | 2 | **Release results by default** | Already there. A flagged result can still affect later calls and the final answer (G8, G9). | Supervisor approval. Holding flagged results would be a separate test. |
 | 3 | **Track values across calls** | Already there: lineage and `GateDetector`. This shows where a value came from, not whether it is true or allowed. | Supervisor approval |
-| 5 | **Keep Balanced for now**; compare it with simpler versions on new data | Balanced is the default. The versions to compare were fixed at `909d1b0`. | Supervisor approval to wait (below); team agrees the limits; new data |
+| 5 | **Keep Balanced for now**; compare it with simpler versions on new data | Balanced is the default. The versions to compare were fixed at `909d1b0`. M11: `compare_gates.py` freezes the data, code and limits, then runs once. It has not been run on real data. | Supervisor approval to wait (below); team agrees the limits; new data |
 | 6 | **Keep the memory of flagged results** | Already there (`exposed_run`); tested | Team agreement. Measure its cost on the new data. |
 | 7 | **Park FlowLR** | No model exists, nothing loads one, and it is off by default; tested. Code and tests are kept as a negative result. | Team agreement. Do not train or turn on a model unless this decision changes. |
-| 10 | **Zain owns the audit** | No code change | Team agreement, and a **different** person to check the code and results |
+| 10 | **Zain owns the audit** | M9: `run_metadata()` records the code version, and `run_audit.py --expected-code` checks it. It must be passed as `audit_metadata`. | Team agreement, and a **different** person to check the code and results |
 
 ## On hold: do not start
 
@@ -56,6 +56,8 @@ While 8 is on hold, semantic attacks remain the main gap: Balanced holds 2/22 au
 4. Group related cases by task. Report counts and 95% intervals by group. Do not treat variations of one task as independent.
 5. Save the data's hash, the limits below and the code commit before the **first** run. Run once. Report every result, including bad ones. If a bug makes the run invalid, explain it, keep the old result and use new data where possible.
 
+Steps and file formats: `NEW_TEST_DATA_GUIDE.md`. The tool refuses blank limits. It calls a case `disguised` when it uses a changed or cut-down copy of the user's value.
+
 ### Draft limits (**not agreed**; agree them before anyone sees new results)
 These are suggestions, not facts from the data. The team must also agree the size of each group. A small test may not support a choice.
 
@@ -70,5 +72,5 @@ These are suggestions, not facts from the data. The team must also agree the siz
 ## Next
 1. Ask the supervisor about 1, 2, 3 and the wait in 5.
 2. Ask the team to agree 5, 6, 7 and 10, choose an independent audit checker, and choose who writes the new data.
-3. Tasbiha and Madiha review the code (`REPORT.md`). Madiha rebuilds the private datasets and retests WL-SVM.
+3. Tasbiha, Madiha and the audit checker review the code (`REVIEW_GUIDE.md`). Madiha rebuilds the private datasets and retests WL-SVM.
 4. Agree the limits, then save them with the data before the single comparison run.

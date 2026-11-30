@@ -50,6 +50,8 @@ Each checkpoint is a commit whose message starts with `CPn`. To resume: run
 | CP14 | M7: final benchmark and `CRITICAL_REVIEW.md` |
 | CP15 | M8: gate versions to compare and decision tests |
 | CP16 | M8: `DECISIONS.md`, old-data check, FlowLR parked |
+| CP17 / CP18 | M9-M11: failing tests / code version, timeout test and one-time comparison |
+| CP19 | Review guide, new test data guide, READMEs |
 
 ---
 

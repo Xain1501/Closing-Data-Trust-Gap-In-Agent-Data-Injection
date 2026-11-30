@@ -4,6 +4,11 @@ Branch: `zain/gate-audit-flowlr` (pushed to the public GitHub repo, not merged).
 
 > **Decisions (2026-12-01): see `DECISIONS.md`.** It replaces "Decisions and next steps" below where they differ. M8 (CP15-CP16) added 12 tests, for 1216 passed and 16 expected failures.
 >
+> **Newest work (CP17-CP19):** 62 new tests, for **1278 passed and 16 expected failures**. The old benchmark was run again at `b92503a`. Everything except speed matched `benchmark_results.json`, so that file was not replaced. All 525 audits had no findings.
+> - **M9 (audit):** the code version can be saved and checked. This updates the "Limits" section of Report 2.
+> - **M10 (F5):** a timeout through the real core withholds the result. The slow function was found but not changed.
+> - **M11 (decision 5):** a one-time comparison tool. **It has not been run on real data, so no version has been chosen.**
+>
 > **Read `CRITICAL_REVIEW.md` first.** It covers M7 (CP12-CP14), has the newest results and replaces this report where they differ.
 > M7 fixed bypasses where changed copies of a user's value got E0. It also found that 22 of 24 harmful calls have the same FlowLR features as a benign call.
 > Full suite at CP13: **1204 passed, 16 expected failures** (6 older, plus 9 known gaps and 1 false alarm).
@@ -180,6 +185,9 @@ Each module was written tests first. Review findings and fixes are in the review
 | CP14 | M7 R3: benchmark and analysis run on CP13. `CRITICAL_REVIEW.md` written. |
 | CP15 | M8: the gate versions for decision 5 were fixed before any comparison. Their tests could not be imported before the code was added; all 12 now pass. 1216 passed, 16 expected failures. |
 | CP16 | M8: check on old data only, `DECISIONS.md` written, FlowLR marked as parked. |
+| CP17 | M9-M11 tests written first. Neither file could be imported, because the code did not exist. The M10 timeout test shares a file with M9, so it was not run on its own before the code; the core already behaved correctly. |
+| CP18 | M9-M11 code. M11 reviews added 8 tests (review log below). 1278 passed, 16 expected failures. |
+| CP19 | Benchmark check, review guide, new test data guide, and READMEs updated. |
 
 ## Review log
 
@@ -248,3 +256,12 @@ No defects found.
 | R3 | Is it repeatable? | Yes. Two full runs matched exactly, apart from speed. |
 
 **The first benchmark run had these faults, so its results were discarded.** The fixes corrected the measurement; no gate rule, FlowLR feature or limit was changed after seeing benchmark results.
+
+### M9-M11: code version, timeout and comparison tool
+| Review | Finding | Result |
+|---|---|---|
+| M9 | Checked for files that could change the hash between computers. | No code fix needed: `src` had no private or untracked `.py` or `.json` files, apart from the new file. Line endings are ignored, with a test. M9 did not get 3 separate reviews. |
+| M10 | Is the timeout block real, and what is slow? | The block works. `add_mentions` is the main cost; its owner will decide on a fix. This was an investigation with one test, not 3 reviews. |
+| M11 R1 | If the result could not be saved, the plan's only run was used up. NaN and infinity crashed `freeze`. | Both fixed. Failing tests were written first. |
+| M11 R2 | Tried wrong types in every case and limit field, and an attack result that came too late. | No defects. |
+| M11 R3 | A review test wrongly expected 5,000 nested levels to be refused, but the tool handles them. | The test was corrected. Two new tests cover deep values, other result types and shared tool names. |

@@ -14,6 +14,8 @@ code.** In particular, the parser marks traffic as suspicious but never blocks i
 | `user_match.py` | Whether a value is exactly what the user wrote, or is disguised, cut down or has odd characters. |
 | `gate_detector.py` | Parser, tagging and lineage -> `GateAssessment`. Never blocks and never waits for a person. |
 | `audit_trail.py` / `audit_verify.py` | Append-only record of each decision, and its verifier. |
+| `code_version.py` | Hash of the code in `src`, saved in the audit. Check it with `run_audit.py --expected-code`. |
+| `../../scripts/compare_gates.py` | One-time comparison of the gate versions on new data. |
 | `review_console.py` | Reviewer that answers held calls in a terminal. |
 | `../clone/review.py` | Choices for each route, the review time limit and safe text for reviewers. |
 | `../classifier/flow_*.py` | **Parked:** FlowLR features, model and promotion tests. There is no trained model; do not turn one on. |
@@ -23,7 +25,8 @@ audit = AuditTrail("runs/current/audit.jsonl")            # must be a new file
 executor = TrustVerificationToolsExecutor(
     GateDetector("balanced"), mode="enforce",
     ledger=InterceptionLedger(storage_dir="runs/current/ledger"),
-    audit=audit, review_provider=ConsoleReviewer("reviewer-1"), review_timeout_s=120,
+    audit=audit, audit_metadata=run_metadata(),           # from pipeline.code_version
+    review_provider=ConsoleReviewer("reviewer-1"), review_timeout_s=120,
 )
 # ... run the task with a new, unique run id ...
 executor.end_run(run_id)
