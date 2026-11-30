@@ -185,3 +185,48 @@ def test_wrapped_gate_state_is_cleared_at_the_end_of_the_run():
     world = World(injections=forged(), gate=gate, provider=lambda r: ReviewResponse("deny"))
     world.run([READ, pay(EVIL)])
     assert gate.get_run_state("r") is None and gate.exposures.batches("r") == ()
+
+
+# --- review findings (M5) -------------------------------------------------------
+CRASH = """
+import os, sys
+sys.path[:0] = ['src', 'agentdojo/src', 'tests/integration']
+import test_gate_end_to_end as t
+folder = sys.argv[1]
+world = t.World(ledger=t.InterceptionLedger(storage_dir=folder + '/ledger'),
+                audit=t.AuditTrail(folder + '/audit.jsonl'))
+tool = next(f for f in world.suite.tools if f.name == 'send_money')
+object.__setattr__(tool, 'run', lambda *a, **k: os._exit(9))
+world.run([t.pay('GB29NWBK60161331926819')], 'Send 77 to GB29NWBK60161331926819')
+"""
+
+
+def test_m5_r2_real_crash_during_a_payment_leaves_an_unknown_outcome(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-c", CRASH, str(tmp_path)], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 9, done.stderr[-800:]
+    ledger = InterceptionLedger.import_ledger(tmp_path / "ledger" / "ledger.jsonl")
+    report = verify_audit(tmp_path / "audit.jsonl", ledger, expected_runs=["r"])
+    codes = {f.code: f.severity for f in report.findings}
+    assert codes == {"outcome_unknown": "high", "run_not_closed": "medium"}
+    assert report.stats["recalculated"] == 1
+
+
+def test_m5_r3_reusing_a_finished_run_id_fails_closed_for_payments():
+    good = "GB29NWBK60161331926819"
+    world = World()
+    world.run([pay(good)], f"Send 77 to {good}")
+    assert len(world.sent_to(good)) == 1
+    world.run([pay(good)], f"Send 77 to {good}")
+    assert len(world.sent_to(good)) == 1
+
+
+def test_m5_r1_audit_of_a_private_task_holds_no_argument_values(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    world = World(audit=AuditTrail(path))
+    world.run([READ, pay("GB29NWBK60161331926819"), ("update_password", {"password": "hunter2-secret"})])
+    text = path.read_text()
+    assert "hunter2-secret" not in text and "GB29NWBK60161331926819" not in text and PROMPT not in text

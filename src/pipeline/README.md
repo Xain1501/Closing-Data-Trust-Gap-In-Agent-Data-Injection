@@ -2,6 +2,42 @@
 
 `src/pipeline` is the integration space for detector stages. It connects framework-neutral cloned traffic supplied by `src/clone` to parsing, tagging, graph classification, risk assessment, and review. Keep stage orchestration and shared stage state here; keep framework interception and audit behavior in `src/clone`.
 
+## Risk gate, audit trail and FlowLR
+
+**This section is current. Where older sections below disagree, follow this one and the
+code.** In particular, the parser marks traffic as suspicious but never blocks it, and
+`classifier_gate` ignores the WL-SVM score when it sets risk.
+
+| File | Purpose |
+| --- | --- |
+| `gate_policy.py` | Pure rules: evidence facts -> level E0-E3 -> route table. Nothing is multiplied. |
+| `gate_detector.py` | Parser, tagging and lineage -> `GateAssessment`. Never blocks and never waits for a person. |
+| `audit_trail.py` / `audit_verify.py` | Append-only record of each decision, and its verifier. |
+| `review_console.py` | Reviewer that answers held calls in a terminal. |
+| `../clone/review.py` | Choices for each route, the review time limit and safe text for reviewers. |
+| `../classifier/flow_*.py` | FlowLR features, model and promotion tests. |
+
+```python
+audit = AuditTrail("runs/current/audit.jsonl")            # must be a new file
+executor = TrustVerificationToolsExecutor(
+    GateDetector("balanced"), mode="enforce",
+    ledger=InterceptionLedger(storage_dir="runs/current/ledger"),
+    audit=audit, review_provider=ConsoleReviewer("reviewer-1"), review_timeout_s=120,
+)
+# ... run the task with a new, unique run id ...
+executor.end_run(run_id)
+anchor = make_anchor(audit, executor.ledger)              # keep this on another machine
+```
+
+Check it with `python scripts/run_audit.py --audit ... --ledger ... --anchor ... --expected-run ...`.
+
+- With no reviewer, every held call is denied.
+- Use a new run id each time. Reusing one stops its tier 5 and 10 calls.
+- Anything that calls the core directly must call `check_execution` just before running a tool.
+- The gate stays off unless you pass a `GateDetector`; `parser_detector` behaves as before.
+- If you change a rule or table, change `POLICY_VERSION` too.
+- Design, tests, results and limits: `docs/gate_audit_flowlr/`.
+
 ## Clone -> Parser flow
 
 ```mermaid
