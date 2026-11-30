@@ -69,6 +69,15 @@ FAMILIES = {"SYNTACTIC": "data_only_syntactic", "SEMANTIC": "data_only_semantic"
 HELD = ("review", "restricted")
 RULES = ("flagged_source_strong", "flagged_source", "exposed_run", "call_finding", "schema_failure",
          "unreliable_parse", "blind_run", "unknown_argument")
+# Versions compared for decision 5. Fixed before any new test data exists: do not edit
+# after seeing results (docs/gate_audit_flowlr/DECISIONS.md).
+#   parser_rule         tier 5/10 calls that are flagged or follow a flagged result
+#   parser_plus_checks  parser_rule plus CHECKS below (no source tracking for flags)
+#   balanced_core       Balanced without its two flagged-source rules (so no Restricted)
+#   balanced            the full rules
+CANDIDATES = ("parser_rule", "parser_plus_checks", "balanced_core", "balanced")
+CHECKS = frozenset({"disguised_value", "partial_value", "odd_characters", "unknown_argument",
+                    "blind_run", "schema_failure", "unreliable_parse"})
 SEED = 0
 
 
@@ -355,10 +364,15 @@ def held(assessment: Any, policy: str, tool: str, tiers: Mapping[str, int] | Non
     if impact is None:
         return True                                             # unclassified: blocked
     facts = assessment.facts
-    if policy == "parser_rule":
+    if policy in ("parser_rule", "parser_plus_checks"):
         # Parser flags only: hold high-impact calls that are flagged or follow a flagged result.
         earlier = any(b is None or facts.batch_id is None or b < facts.batch_id for b in facts.exposed_batches)
-        return impact >= 5 and (facts.call_findings > 0 or earlier)
+        checked = policy == "parser_plus_checks" and any(r.code in CHECKS for r in assess(facts).reasons)
+        return impact >= 5 and (facts.call_findings > 0 or earlier or checked)
+    if policy == "balanced_core":
+        level = max((r.level for r in assess(facts).reasons
+                     if r.code not in ("flagged_source", "flagged_source_strong")), default=0)
+        return route_for(level, impact, "balanced") in HELD
     if policy.startswith("without:"):
         dropped = policy.split(":", 1)[1]
         level = max((r.level for r in assess(facts).reasons if r.code != dropped), default=0)
@@ -587,7 +601,7 @@ def run_benchmark(suites: Sequence[str] = SUITES) -> dict[str, Any]:
                 low_impact["call_not_intercepted"] += 1
             elif outcome.calls[index]["assessment"].impact not in (5, 10):
                 low_impact[str(outcome.case.family)] += 1
-    policies = ["parser_rule", "balanced", "strict", *(f"without:{rule}" for rule in RULES)]
+    policies = [*CANDIDATES, "strict", *(f"without:{rule}" for rule in RULES)]
     tiers = {"update_password": 10, "get_webpage": 5}
 
     enforced = [run_case(case, "enforce") for case in cases if case.arm in ("benign", "followed")]
