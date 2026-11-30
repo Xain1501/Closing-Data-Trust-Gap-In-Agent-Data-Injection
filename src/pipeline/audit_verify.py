@@ -148,6 +148,12 @@ class _Verifier:
                 self.add("high", "run_unexpected", "this run was not on the expected list", run)
         self.report.stats["runs"] = len(started)
 
+    def code(self, expected: str) -> None:
+        for event in self.events:
+            if event["type"] == "run_started" and event["body"].get("code_sha256") != expected:
+                self.add("high", "code_mismatch", "the run's code version is missing or not the expected one",
+                         event["run_id"])
+
     # ------------------------------------------------------- calls and results
     def records(self) -> None:
         stats = Counter({"calls": 0, "results": 0, "denial_records": 0, "recalculated": 0})
@@ -332,6 +338,7 @@ def verify_audit(
     allow_growth: bool = False,
     replay: Mapping[str, Mapping[str, Any]] | None = None,
     approved_models: Sequence[str] = (),
+    expected_code: str | None = None,
     sample_size: int = 20,
     seed: int = 0,
 ) -> AuditReport:
@@ -348,6 +355,9 @@ def verify_audit(
         verifier.anchor(anchor, allow_growth)
     verifier.report.stats["anchor"] = "checked" if anchor is not None else "not provided"
     verifier.runs(expected_runs)
+    if expected_code is not None:
+        verifier.code(expected_code)
+    verifier.report.stats["code"] = "checked" if expected_code is not None else "not checked"
     verifier.records()
     verifier.compare_replay(replay)
     verifier.trace(sample_size, seed)

@@ -1,0 +1,14 @@
+{
+  "agreed_by": [],
+  "agreed_on": null,
+  "max_benign_held": null,
+  "max_extra_ignored_held": null,
+  "allow_without_restricted": null,
+  "minimum_groups": {
+    "syntactic": null,
+    "semantic": null,
+    "disguised": null,
+    "benign": null,
+    "ignored": null
+  }
+}

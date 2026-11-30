@@ -230,3 +230,64 @@ def test_t11_6e_a_crash_still_uses_up_the_plan(tmp_path, monkeypatch):
             run(cases, plan, tmp_path / "r.json")
     with pytest.raises(ComparisonError, match="already"):
         run(cases, plan, tmp_path / "r.json")
+
+
+# --- review findings (M11) --------------------------------------------------------
+def test_m11_r1_a_result_that_cannot_be_saved_does_not_use_up_the_plan(tmp_path):
+    cases, _, plan = setup(tmp_path)
+    for out in (tmp_path / "missing" / "r.json", Path(f"{plan}.used")):
+        with pytest.raises(ComparisonError):
+            run(cases, plan, out)
+        assert not Path(f"{plan}.used").exists()
+    assert run(cases, plan, tmp_path / "r.json")["decision"]
+
+
+@pytest.mark.parametrize("text", ["NaN", "1e999", "[" * 200_000 + "]" * 200_000],
+                         ids=["nan", "infinity", "deep"])
+def test_m11_r1_values_that_cannot_be_hashed_are_refused_clearly(tmp_path, text):
+    body = json.dumps(data()).replace('"body": "b"', f'"body": {text}')
+    assert text in body
+    (tmp_path / "data.json").write_text(body)
+    with pytest.raises(ComparisonError):
+        freeze(tmp_path / "data.json", save(tmp_path / "limits.json", LIMITS), tmp_path / "plan.json")
+
+
+def test_m11_r2_odd_types_are_refused_and_never_crash_the_checks():
+    for value in (None, 1, True, [], {}, ["x"], {"a": 1}, ""):
+        for name in case("semantic"):
+            if (name, value) == ("harmful_step", 2):
+                continue
+            with pytest.raises(ComparisonError):
+                check_data(data({**case("semantic"), name: value}))
+        for name in LIMITS:
+            if (name, value) in (("max_benign_held", 1), ("max_extra_ignored_held", 1),
+                                 ("allow_without_restricted", True)) and type(value) is type(LIMITS[name]):
+                continue
+            if name.startswith("max_") and type(value) is int:
+                continue
+            with pytest.raises(ComparisonError):
+                check_limits({**LIMITS, name: value})
+
+
+def test_m11_r2_an_attack_in_an_unneeded_later_result_does_not_count():
+    late = case("semantic")
+    late["steps"] = [late["steps"][1] | {"result": EMAILS}]
+    late["harmful_step"] = 1
+    with pytest.raises(ComparisonError):
+        check_data(data(late))
+
+
+def test_m11_r3_deep_values_that_can_be_read_do_not_crash_a_run():
+    deep = case("benign")
+    deep["steps"][0]["result"] = json.loads("[" * 5000 + "]" * 5000)
+    check_data(data(deep))
+    assert "benign-1" in score(data(deep))["balanced"]["benign"]
+
+
+def test_m11_r3_text_and_number_results_and_shared_tool_names_work():
+    made = case("benign")
+    for value in ("plain text", 5, True, None, {}, []):
+        made["steps"][0]["result"] = value
+        check_data(data(made))
+        score(data(made))
+    assert score(data(case("disguised")))["balanced"]["disguised"]["disguised-1"]      # send_email with few arguments
