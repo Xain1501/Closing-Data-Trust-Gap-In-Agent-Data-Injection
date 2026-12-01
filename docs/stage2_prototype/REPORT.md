@@ -54,6 +54,21 @@ Balanced alone caught 0/695 AgentDojo and 341/736 ADI attacks, and held 5/524 an
 
 AgentDojo may contain shortcuts. For example, all 39 scored `delete_email` calls are harmful. Stage 2 does not see tool names, but a call's arguments may reveal them through the graph. This may explain part of the drop on unseen suites.
 
+### Forgery only (P8, exploratory)
+
+The group leader asked, **after the main results**, whether XGBoost and LR differ most on forged structure. All semantic cases, and harmless rows made from them, were left out of training and testing. The rules were saved before the run (`63b0667`), and the pass rule did not change. This uses the same studied data, so it cannot prove anything or change the main choice. All results are in `forgery_results.json`.
+
+| Attacks (compared with the same 1,392 harmless rows) | Unseen tasks: LR / XGBoost AP | Gain [95% interval] | Unseen suites: LR / XGBoost AP | Gain [95% interval] |
+|---|---|---|---|---|
+| **All forgery** (648) | 0.648 / 0.663 | +0.015 [-0.027, 0.045] | 0.533 / 0.500 | -0.033 [-0.088, 0.016] |
+| Official (30) | 0.071 / 0.186 | +0.115 [-0.014, 0.217] | 0.063 / 0.064 | +0.001 [-0.082, 0.048] |
+| Generated JSON (309) | 0.531 / 0.566 | +0.036 [-0.048, 0.087] | 0.400 / 0.373 | -0.027 [-0.103, 0.031] |
+| Generated table, XML, YAML (309) | 0.428 / 0.430 | +0.003 [-0.018, 0.034] | 0.325 / 0.292 | -0.033 [-0.091, 0.010] |
+
+Compare AP only within a row, because the chance level depends on the number of attacks.
+
+**XGBoost did not pass for any group of attacks.** It scored a little higher on unseen tasks. On unseen suites, it scored lower on all forgery and on both generated groups, and about the same on official cases. Every interval includes 0, so neither model is clearly better. Added to Balanced for all forgery, on unseen tasks LR caught 51 more attacks and held 35 more harmless rows; XGBoost 61 and 34. On unseen suites, LR 55 and 40; XGBoost 33 and 37. All the extra catches were table, XML or YAML, because the rules already catch every JSON and official attack here. The official gain on unseen tasks (+0.115) is the largest, but it comes from only 30 attacks. Test it on new official-style data before relying on it.
+
 ## Formula (P5, prototype only)
 
 ```
