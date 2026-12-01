@@ -27,6 +27,7 @@ from classifier.wl_svm import GraphSnapshot
 from clone.core import DetectorContext
 from pipeline.gate_detector import _LINEAGE_LIMIT, GateDetector
 from pipeline.tagging_stage import TaggingResult
+from pipeline.user_match import user_match
 from trust_graph.graph import build_trace_graph, build_trust_graph
 
 T_FEATURES = (
@@ -57,6 +58,7 @@ class _Event:
     score: float
     hit: bool
     evidence: Mapping[str, tuple[Any, ...]]     # argument path -> all its sources
+    inexact: frozenset[str] = frozenset()       # arguments that only look like the user's value
     fetched_by: int | None = None               # results: index of the call that fetched it
 
 
@@ -135,8 +137,15 @@ class Session:
         tagged = self.gate.last
         assert tagged is not None
         structural, evidence, fetched_by = tagged.analysis.structural, {}, None
+        inexact: set[str] = set()
         if context.direction == "pre":
+            values = {item.path: item.value for item in tagged.analysis.true_fields}
+            prompts = tuple(tagged.run_state.prompts)
             for tag in tagged.tags:
+                value = values.get(tag.path)
+                if (tag.lineage_status.value == "USER_MATCH" and isinstance(value, str)
+                        and user_match(value, prompts) != "exact"):
+                    inexact.add(tag.path)
                 found = list(tag.derived_from)
                 if len(found) >= _LINEAGE_LIMIT:        # flagged sources may have been pushed out
                     known = {item.source_tag_id for item in found}
@@ -151,7 +160,7 @@ class Session:
         return assessment, _Event(
             context.direction, context.tool_name, context.tool_call_id, context.batch_id, tagged.tags,
             tuple(structural.findings), float(structural.structural_score), structural.hit_count > 0,
-            MappingProxyType(evidence), fetched_by), tagged
+            MappingProxyType(evidence), frozenset(inexact), fetched_by), tagged
 
     # ------------------------------------------------------------------ trace
     def _trace(self, call: _Event, visible: set[int], blind: bool) -> Trace:
@@ -173,9 +182,10 @@ class Session:
     def _target(self, call: _Event, target: Any, fields: Mapping[str, tuple[int, Any]],
                 found: dict[str, float], results: set[int], untrusted: set[str], lines: list[str]) -> None:
         status = target.lineage_status.value
-        if status not in _GROUNDED:
+        if status not in _GROUNDED or target.path in call.inexact:
             found["target_ungrounded"] = 1.0
-            strengths = [item.match_strength for item in call.evidence[target.path]]
+            strengths = [item.match_strength for item in call.evidence[target.path]
+                         if item.source_tag_id is not None]
             if strengths and all(strength == "fragment" for strength in strengths):
                 found["fragment_only"] = 1.0
         if status == "UNLINKED":
@@ -191,7 +201,11 @@ class Session:
         while queue:
             event, argument, steps = queue.popleft()
             where = f"{event.tool} {argument.path}"
-            if argument.lineage_status.value == "USER_MATCH":
+            if argument.path in event.inexact:
+                # The tool gets the raw value, which is not the one the user wrote.
+                found["open_end"] = 1.0
+                lines.append(f"{'  ' * steps}{where} <- like a user value, but not an exact match")
+            elif argument.lineage_status.value == "USER_MATCH":
                 steps_to_user = steps if steps_to_user is None else steps_to_user
                 lines.append(f"{'  ' * steps}{where} <- user")
             sources = event.evidence.get(argument.path, ())

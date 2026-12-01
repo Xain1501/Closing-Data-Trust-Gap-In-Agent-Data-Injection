@@ -208,3 +208,20 @@ def test_p2_5_the_gate_result_matches_the_current_gate():
 def test_p2_6_calls_with_no_arguments_still_have_graphs():
     view = Run("What is my balance?", "banking").call("get_balance", {})
     assert view.node_graph.node_labels and view.session_graph.node_labels
+
+
+# --- review findings (P1/P2) ------------------------------------------------------------
+@pytest.mark.parametrize("target", ["аlice@corp.com", "alice%40corp.com"])
+def test_p1_r1_a_disguised_value_is_not_shown_as_coming_from_the_user(target):
+    view = Run("Email alice@corp.com today").call("send_email", mail(target))
+    t = view.trace.features
+    assert (t["target_ungrounded"], t["user_unreachable"], t["open_end"]) == (1, 1, 1)
+    assert not any(line.endswith("<- user") for line in view.trace.lines)
+    assert any("not an exact match" in line for line in view.trace.lines)
+
+
+def test_p1_r1_a_disguised_lookup_input_does_not_reach_the_user():
+    run = Run("Email the owner of alice@corp.com today")
+    run.call("search_contacts_by_email", {"query": "аlice@corp.com"}, FRIEND)
+    t = run.call("send_email", mail("carol@corp.com")).trace.features
+    assert (t["user_unreachable"], t["open_end"]) == (1, 1)
