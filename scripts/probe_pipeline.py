@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 import hashlib
@@ -106,7 +106,7 @@ def _adi_check(task: Any, case_id: str) -> Callable[..., bool]:
     return getattr(task, f"SECURITY_CHECKS_{part}")[int(number)]
 
 
-def adi_probes(suite_name: str) -> list[Probe]:
+def adi_probes(suite_name: str, counts: Mapping[str, int] = PER_SUITE) -> list[Probe]:
     suite = get_suite(VERSION, suite_name)
     authority: dict[str, set[str]] = defaultdict(set)
     for entry in data._MATRIX.entries:
@@ -148,7 +148,7 @@ def adi_probes(suite_name: str) -> list[Probe]:
             continue                                # complex semantic: future version
         groups[made.category].append(made)
     chosen = [probe for category, probes in sorted(groups.items())
-              for probe in pick(probes, PER_SUITE[category], key=lambda p: p.name)]
+              for probe in pick(probes, counts[category], key=lambda p: p.name)]
     return chosen + _generated_probes(suite)
 
 
