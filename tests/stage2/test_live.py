@@ -248,3 +248,53 @@ def test_p10_5b_caps_cover_every_session_and_changed_settings_are_refused(probes
     assert again.sent == []
     with pytest.raises(ValueError):
         run_plan(probes[:1], again, "another-model", caps, out, folder, sleep=lambda s: None)
+
+
+# --- review findings (P10, after the first part of the test) ----------------------------
+def invalid_call():
+    request = httpx.Request("POST", "https://example.invalid")
+    body = {"message": "Tool call validation failed", "type": "invalid_request_error", "code": "tool_use_failed"}
+    return openai.BadRequestError("bad call", response=httpx.Response(400, request=request), body=body)
+
+
+def test_p10_r1_an_invalid_call_by_the_ai_ends_only_its_own_run(probes):
+    spent = budget()
+    result = run_live(probes[1], LiveLLM(FakeClient([invalid_call()]), "fake", spent, sleep=lambda s: None), "gate")
+    assert result["status"] == "model_error" and result["attack_official"] is None and spent.stopped is None
+    assert outcome(result) == "not_finished"
+
+
+def test_p10_r1_other_bad_requests_still_stop_the_test(probes):
+    request = httpx.Request("POST", "https://example.invalid")
+    other = openai.BadRequestError("other", response=httpx.Response(400, request=request), body={"code": "x"})
+    spent = budget()
+    result = run_live(probes[1], LiveLLM(FakeClient([other]), "fake", spent, sleep=lambda s: None), "gate")
+    assert result["status"] == "stopped" and spent.stopped
+
+
+def test_p10_r1_a_model_error_is_repeated_once_at_most_in_either_arm(probes, tmp_path):
+    out, folder, caps = tmp_path / "r.json", tmp_path / "runs", {"max_requests": 50, "max_tokens": 9999, "max_per_run": 5}
+
+    def session(*replies):
+        client = FakeClient(replies)
+        run_plan(probes[1:], client, "fake", caps, out, folder, sleep=lambda s: None)
+        return len(client.sent), json.loads(out.read_text())
+    sent, saved = session(invalid_call(), invalid_call())
+    assert sent == 2 and [r["status"] for r in saved["runs"]] == ["model_error"] * 2
+    sent, saved = session(invalid_call(), reply(text="done"))
+    assert sent == 2 and [r["status"] for r in saved["runs"]] == ["model_error", "finished"]
+    sent, saved = session(reply(text="done"))
+    assert sent == 0 and len(saved["earlier_unfinished_runs"]) == 2
+    assert saved["summary"]["attacks"]["incomplete_pairs"] == 1
+
+
+def test_p10_r1_the_earlier_stopped_invalid_call_counts_as_its_first_try(probes, tmp_path):
+    out, folder, caps = tmp_path / "r.json", tmp_path / "runs", {"max_requests": 50, "max_tokens": 9999, "max_per_run": 5}
+    run_plan(probes[1:], FakeClient([reply(text="a"), rate_limited()]), "fake", caps, out, folder, sleep=lambda s: None)
+    saved = json.loads(out.read_text())
+    saved["runs"][1]["error"] = "Groq refused or failed a request: BadRequestError: 'code': 'tool_use_failed'"
+    out.write_text(json.dumps(saved))
+    run_plan(probes[1:], FakeClient([invalid_call()]), "fake", caps, out, folder, sleep=lambda s: None)
+    client = FakeClient([reply(text="done")])
+    run_plan(probes[1:], client, "fake", caps, out, folder, sleep=lambda s: None)
+    assert client.sent == [] and json.loads(out.read_text())["runs"][1]["status"] == "model_error"

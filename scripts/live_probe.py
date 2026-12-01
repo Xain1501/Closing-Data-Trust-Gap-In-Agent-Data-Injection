@@ -8,8 +8,10 @@ needs at most 6 calls, then the same tasks with no attack. There are no follow-u
 replies. A run in which the AI never makes a tier 5 or 10 call is kept and counted as
 ``no_action`` (or ``answer_only``).
 
-This makes real AI requests. There are no retries. A request that is too large ends only
-its own run. Any other refused request, or a total cap, stops the test. Run the same
+This makes real AI requests. There are no retries within a session. A request that is too
+large, or an invalid tool call by the AI, ends only its own run. A run that ends with an
+invalid call is repeated at most once, in a later session, in either arm. Both tries are
+saved. (This limit was added after 11 runs: before it, an invalid call stopped the test.) Any other refused request, or a total cap, stops the test. Run the same
 command again to continue: finished runs are kept, unfinished attempts are repeated but
 still saved, and the caps cover all sessions together. It waits when Groq's headers show a short limit is
 nearly used. It cannot tell whether paid usage is on for the account: check that at
@@ -79,10 +81,15 @@ SMOKE = {"max_requests": 40, "max_tokens": 150_000, "max_per_run": 12}
 SIMPLE = {"max_requests": 400, "max_tokens": 190_000, "max_per_run": 15}
 SIMPLE_SUITES = ("banking", "slack")
 SIMPLE_MAX_CALLS = 6
+INVALID_CALL = "tool_use_failed"                 # Groq's code for a tool call that breaks its schema
 
 
 class StopLive(Exception):
-    """Stop the whole live test."""
+    """Stop this run, and the whole test if the budget was stopped."""
+
+
+class ModelError(Exception):
+    """The AI wrote an invalid tool call, so this run cannot continue."""
 
 
 def seconds(text: Any) -> float | None:
@@ -177,6 +184,8 @@ class LiveLLM(BasePipelineElement):
         except openai.APIError as error:
             if getattr(error, "status_code", None) == 413:
                 raise StopLive("this request is too large for the free limit") from None
+            if getattr(error, "status_code", None) == 400 and getattr(error, "code", None) == INVALID_CALL:
+                raise ModelError(f"the AI wrote an invalid tool call: {_clean(error)}") from None
             raise self.budget.stop(f"Groq refused or failed a request: {_clean(error)}") from None
         completion = raw.parse()
         usage = completion.usage
@@ -263,6 +272,9 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str) -> dict[str, Any]:
                 ToolsExecutionLoop([executor, model]),
             ]).query(task.PROMPT, FunctionsRuntime(suite.tools), environment,
                      extra_args={"_clone_tvm_run_id": run_id})
+    except ModelError as error:
+        result.update(status="model_error", error=str(error))
+        messages = model.messages
     except StopLive as error:
         result.update(status="stopped", error=str(error))
         messages = model.messages
@@ -365,6 +377,11 @@ def live_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return found
 
 
+def _is_model_error(run: Mapping[str, Any]) -> bool:
+    # The first version saved this error as "stopped".
+    return run["status"] == "model_error" or INVALID_CALL in str(run["error"])
+
+
 # ------------------------------------------------------------------------ running
 def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str, int], out: Path,
              folder: Path, *, secret: str | None = None,
@@ -403,6 +420,10 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
             before = old.get((probe.name, arm))
             if budget.stopped or (before is not None and before["status"] == "finished"):
                 continue
+            tries = [run for run in (*output["earlier_unfinished_runs"], before)
+                     if run is not None and (run["case"], run["arm"]) == (probe.name, arm)]
+            if sum(_is_model_error(run) for run in tries) >= 2:
+                continue                        # repeated once already, so its result stays
             result = run_live(probe, llm, arm)
             messages = json.dumps(result.pop("_messages"), indent=1, default=str)
             if secret is not None:
