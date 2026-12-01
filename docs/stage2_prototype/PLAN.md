@@ -88,3 +88,11 @@ If none of these pass, say so. Nothing is tuned afterwards. If a bug makes a res
 | P4 / M14-M15 | Stage 1 scores, stage 2 models and the comparison |
 | P5 / M16 | Risk formula (prototype only; no change to the live gate, review screen or audit) |
 | P6 / M17 | Full tests, results and report |
+
+## P11: the missing clean runs (saved before any of its AI requests)
+- **Runs:** only the 13 clean runs that the simple live test (P10) did not finish: all 10 Slack runs first, then 3 Banking runs (task 3 with the gate, task 4 in both arms). **No attack run is repeated.** Results go in `live_clean.json`; `live_simple.json` is not changed.
+- **Same as P10:** AI model, settings, prompts, tools, gate and scores. Every held call is denied. The script checks that the code in `src` has the same fingerprint as in P10, or it will not start.
+- **Limit (set by the user):** at most 100,000 more tokens. A request is not sent if its estimated size plus the longest reply could pass the cap. Failed requests with unknown usage count in full. The estimate is not exact, so Groq's own usage page is the final check.
+- **Repeats:** a run that ends with an invalid call is repeated at most once, in a later session, in either arm. A run cut off because the whole test stopped may be run again. A run that reaches its own 15-request cap is kept. All tries are saved.
+- **Reported:** every run, finished or not. For clean tasks: tasks done (only checks that mean something) in complete pairs, and runs with a held call. Held calls are counted in **every** gate run, because leaving out unfinished runs could hide the cost. P10's clean runs are added for the total, with the new runs also shown on their own.
+- **Limits known in advance:** one run per arm and at most 10 tasks, so this cannot give a reliable false positive rate. The two test sessions are at different times. Task differences between arms can come from the AI's own changes, so a difference only counts as caused by the gate if a call was held.

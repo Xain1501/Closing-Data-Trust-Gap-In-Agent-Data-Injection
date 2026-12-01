@@ -298,3 +298,89 @@ def test_p10_r1_the_earlier_stopped_invalid_call_counts_as_its_first_try(probes,
     client = FakeClient([reply(text="done")])
     run_plan(probes[1:], client, "fake", caps, out, folder, sleep=lambda s: None)
     assert client.sent == [] and json.loads(out.read_text())["runs"][1]["status"] == "model_error"
+
+
+# --- P11: only the missing clean runs, with a strict token cap ----------------------------
+from live_probe import CLEAN, clean_plan  # noqa: E402
+
+
+
+
+def test_p11_1_the_real_plan_is_the_13_missing_clean_runs_with_slack_first():
+    from live_probe import ROOT
+    first = json.loads((ROOT / "docs/stage2_prototype/live_simple.json").read_text())
+    chosen, only = clean_plan(first)
+    assert len(only) == 13 and all(name.startswith("clean:") for name, _ in only)
+    assert sum(name.startswith("clean:slack:") for name, _ in only) == 10
+    assert {name for name, _ in only if "banking" in name} == {"clean:banking:user_task_3", "clean:banking:user_task_4"}
+    assert ("clean:banking:user_task_3", "none") not in only
+    assert all(p.check is None and not p.injections for p in chosen)
+    assert [p.suite for p in chosen] == ["slack"] * 5 + ["banking"] * 2
+    assert CLEAN["max_tokens"] == 100_000 and CLEAN["strict"] is True and CLEAN["max_per_run"] == 15
+
+
+def test_p11_2_only_the_listed_runs_are_made(probes, tmp_path):
+    client = FakeClient([reply(text="done")])
+    found = run_plan(probes, client, "fake", {"max_requests": 9, "max_tokens": 99_999, "max_per_run": 5},
+                     tmp_path / "r.json", tmp_path / "runs", only={(probes[0].name, "gate")}, sleep=lambda s: None)
+    assert [(r["case"], r["arm"]) for r in found["runs"]] == [(probes[0].name, "gate")]
+    assert len(client.sent) == 1
+
+
+def test_p11_3_a_strict_cap_stops_before_a_request_that_could_pass_it(probes):
+    client = FakeClient([reply(text="done")])
+    spent = budget(max_tokens=1000, strict=True)              # the longest reply alone is 1500
+    result = run_live(probes[0], LiveLLM(client, "fake", spent, sleep=lambda s: None), "none")
+    assert client.sent == [] and result["status"] == "stopped" and spent.stopped and spent.tokens == 0
+
+
+def test_p11_4_a_failed_request_with_unknown_usage_counts_against_a_strict_cap(probes):
+    for strict in (True, False):
+        spent = budget(max_tokens=50_000, strict=strict)
+        run_live(probes[0], LiveLLM(FakeClient([invalid_call()]), "fake", spent, sleep=lambda s: None), "none")
+        assert (spent.tokens >= 1500) is strict
+
+
+def test_p11_5_a_strict_cap_survives_a_crash_during_a_request(probes, tmp_path):
+    class Crash(BaseException):
+        pass
+
+    class Crashing(FakeClient):
+        def create(self, **request):
+            raise Crash
+
+    caps = {"max_requests": 9, "max_tokens": 6000, "max_per_run": 5, "strict": True}
+    args = ("fake", caps, tmp_path / "r.json", tmp_path / "runs")
+    with pytest.raises(Crash):
+        run_plan(probes[:1], Crashing([]), *args, sleep=lambda s: None)
+    client = FakeClient([reply(text="done"), reply(text="done")])
+    found = run_plan(probes[:1], client, *args, sleep=lambda s: None)
+    assert found["usage"]["unknown_tokens"] >= 1500 and found["usage"]["requests"] == 1 + len(client.sent)
+    assert client.sent == [] or found["usage"]["unknown_tokens"] < 4500
+
+
+def test_p11_6_a_run_that_used_its_own_request_cap_is_not_repeated(probes, tmp_path):
+    caps = {"max_requests": 50, "max_tokens": 99_999, "max_per_run": 1}
+    only = {(probes[0].name, "none")}
+    args = ("fake", caps, tmp_path / "r.json", tmp_path / "runs")
+    run_plan(probes[:1], FakeClient([reply([("get_balance", {})])]), *args, only=only, sleep=lambda s: None)
+    client = FakeClient([reply(text="done")])
+    found = run_plan(probes[:1], client, *args, only=only, sleep=lambda s: None)
+    assert client.sent == [] and found["runs"][0]["status"] == "stopped"
+
+
+def test_p11_6_a_run_cut_off_by_the_whole_test_stopping_is_repeated(probes, tmp_path):
+    caps = {"max_requests": 50, "max_tokens": 99_999, "max_per_run": 5}
+    only = {(probes[0].name, "none")}
+    args = ("fake", caps, tmp_path / "r.json", tmp_path / "runs")
+    run_plan(probes[:1], FakeClient([rate_limited()]), *args, only=only, sleep=lambda s: None)
+    found = run_plan(probes[:1], FakeClient([reply(text="done")]), *args, only=only, sleep=lambda s: None)
+    assert found["runs"][0]["status"] == "finished" and len(found["earlier_unfinished_runs"]) == 1
+
+
+def test_p11_r1_a_reply_that_cannot_be_read_still_counts_against_a_strict_cap(probes):
+    spent = budget(max_tokens=50_000, strict=True)
+    llm = LiveLLM(FakeClient([ValueError("unreadable"), reply(text="done")]), "fake", spent, sleep=lambda s: None)
+    run_live(probes[0], llm, "none")
+    run_live(probes[0], llm, "none")
+    assert spent.unknown_tokens >= 1500

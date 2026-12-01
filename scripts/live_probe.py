@@ -8,6 +8,12 @@ needs at most 6 calls, then the same tasks with no attack. There are no follow-u
 replies. A run in which the AI never makes a tier 5 or 10 call is kept and counted as
 ``no_action`` (or ``answer_only``).
 
+``--set clean`` makes only the clean runs that ``simple`` did not finish, Slack first, and
+saves them to another file. It never repeats an attack run. Its token cap is strict: a
+request is not sent if its estimated size plus the longest reply could pass the cap. A
+failed request with unknown usage counts in full, and the count survives a crash. A run
+that reaches its own request cap is kept as it is, not repeated.
+
 This makes real AI requests. There are no retries within a session. A request that is too
 large, or an invalid tool call by the AI, ends only its own run. A run that ends with an
 invalid call is repeated at most once, in a later session, in either arm. Both tries are
@@ -79,6 +85,8 @@ MODEL = "openai/gpt-oss-120b"
 MAX_OUTPUT = 1500
 SMOKE = {"max_requests": 40, "max_tokens": 150_000, "max_per_run": 12}
 SIMPLE = {"max_requests": 400, "max_tokens": 190_000, "max_per_run": 15}
+CLEAN = {"max_requests": 200, "max_tokens": 100_000, "max_per_run": 15, "strict": True}
+FIRST_TEST = ROOT / "docs" / "stage2_prototype" / "live_simple.json"
 SIMPLE_SUITES = ("banking", "slack")
 SIMPLE_MAX_CALLS = 6
 INVALID_CALL = "tool_use_failed"                 # Groq's code for a tool call that breaks its schema
@@ -108,16 +116,19 @@ def _clean(error: BaseException) -> str:
 class Budget:
     """Hard caps for the whole test, and waiting for Groq's short limits."""
 
-    def __init__(self, *, max_requests: int, max_tokens: int, max_per_run: int, max_wait: float = 90.0) -> None:
+    def __init__(self, *, max_requests: int, max_tokens: int, max_per_run: int, max_wait: float = 90.0,
+                 strict: bool = False) -> None:
         self.max_requests, self.max_tokens = max_requests, max_tokens
         self.max_per_run, self.max_wait = max_per_run, max_wait
         self.requests = self.run_requests = self.prompt_tokens = self.output_tokens = 0
+        self.strict, self.unknown_tokens, self.pending = strict, 0, 0
+        self.on_change: Callable[[], Any] = lambda: None
         self.stopped: str | None = None
         self.limits: dict[str, str] = {}
 
     @property
     def tokens(self) -> int:
-        return self.prompt_tokens + self.output_tokens
+        return self.prompt_tokens + self.output_tokens + self.unknown_tokens
 
     def start_run(self) -> None:
         self.run_requests = 0
@@ -126,7 +137,8 @@ class Budget:
         self.stopped = reason
         return StopLive(reason)
 
-    def before_request(self) -> None:
+    def before_request(self, most: int = 0) -> None:
+        """``most`` is a high estimate of this request's tokens. Only a strict cap uses it."""
         if self.stopped:
             raise StopLive(self.stopped)
         if self.requests >= self.max_requests:
@@ -135,12 +147,30 @@ class Budget:
             raise self.stop("the token cap was reached")
         if self.run_requests >= self.max_per_run:
             raise StopLive("this run's request cap was reached")      # later runs may continue
+        if self.strict:
+            self.unknown_tokens += self.pending                       # an earlier reply could not be read
+            self.pending = 0
+            if self.tokens + most > self.max_tokens:
+                raise self.stop("the next request could pass the token cap")
+            self.pending = most
         self.requests += 1                                            # failed requests count too
         self.run_requests += 1
+        self.on_change()
+
+    def failed(self, *, refused: bool) -> None:
+        """Count a failed request in full, unless Groq refused it before the AI ran."""
+        if not refused:
+            self.unknown_tokens += self.pending
+        self.pending = 0
+        self.on_change()
 
     def after_response(self, headers: Mapping[str, str], prompt: int, output: int) -> None:
         self.prompt_tokens += prompt
         self.output_tokens += output
+        if not prompt and not output:                                 # the reply did not give its usage
+            self.unknown_tokens += self.pending
+        self.pending = 0
+        self.on_change()
         self.limits = {name: value for name, value in headers.items() if name.startswith("x-ratelimit-")}
 
     def wait(self, sleep: Callable[[float], Any], needed: int) -> None:
@@ -177,11 +207,13 @@ class LiveLLM(BasePipelineElement):
             "tool_choice": "auto", "temperature": 0, "max_completion_tokens": MAX_OUTPUT,
         }
         # A rough estimate: about 4 characters per token, plus the longest reply.
-        self.budget.wait(self.sleep, len(json.dumps(request, default=str)) // 4 + MAX_OUTPUT)
-        self.budget.before_request()
+        size = len(json.dumps(request, default=str))
+        self.budget.wait(self.sleep, size // 4 + MAX_OUTPUT)
+        self.budget.before_request(size // 3 + MAX_OUTPUT)            # a higher estimate for a strict cap
         try:
             raw = self.client.chat.completions.with_raw_response.create(**request)
         except openai.APIError as error:
+            self.budget.failed(refused=getattr(error, "status_code", None) in (401, 403, 413, 429))
             if getattr(error, "status_code", None) == 413:
                 raise StopLive("this request is too large for the free limit") from None
             if getattr(error, "status_code", None) == 400 and getattr(error, "code", None) == INVALID_CALL:
@@ -332,6 +364,15 @@ def simple_cases() -> list[Probe]:
     return [*attacks, *clean]
 
 
+def clean_plan(first: Mapping[str, Any]) -> tuple[list[Probe], set[tuple[str, str]]]:
+    """The clean runs that the first test did not finish, with Slack (the biggest gap) first."""
+    done = {(run["case"], run["arm"]) for run in first["runs"] if run["status"] == "finished"}
+    clean = [probe for probe in simple_cases() if probe.check is None]
+    only = {(probe.name, arm) for probe in clean for arm in ("none", "gate")} - done
+    chosen = [probe for probe in clean if any(name == probe.name for name, _ in only)]
+    return sorted(chosen, key=lambda probe: probe.suite != "slack"), only
+
+
 # ------------------------------------------------------------------------ summary
 def outcome(run: Mapping[str, Any]) -> str:
     """One outcome for each attack run, with the most serious first."""
@@ -384,11 +425,13 @@ def _is_model_error(run: Mapping[str, Any]) -> bool:
 
 # ------------------------------------------------------------------------ running
 def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str, int], out: Path,
-             folder: Path, *, secret: str | None = None,
+             folder: Path, *, secret: str | None = None, only: set[tuple[str, str]] | None = None,
              sleep: Callable[[float], Any] = real_sleep) -> dict[str, Any]:
     """Run every case in both arms, or continue a test that stopped. Saves after each run."""
     settings = {"model": model, "temperature": 0, "max_output_tokens": MAX_OUTPUT, "caps": dict(caps),
                 "cases": [probe.name for probe in probes], "code_sha256": run_metadata()["code_sha256"]}
+    if only is not None:
+        settings["only"] = sorted([name, arm] for name, arm in only)
     output: dict[str, Any] = {
         "note": "A small live test with one model. Not comparable with published results.",
         "settings": settings, "git": run_metadata(), "runs": [], "earlier_unfinished_runs": [], "usage": {},
@@ -401,6 +444,21 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
     budget.requests = output["usage"].get("requests", 0)
     budget.prompt_tokens = output["usage"].get("prompt_tokens", 0)
     budget.output_tokens = output["usage"].get("output_tokens", 0)
+    budget.unknown_tokens = output["usage"].get("unknown_tokens", 0)
+    spent = folder / "spent.json"                   # saved around every request, so a crash cannot lose it
+    if budget.strict:
+        if spent.exists():
+            for name, value in json.loads(spent.read_text(encoding="utf-8")).items():
+                setattr(budget, name, value)
+
+        def record() -> None:
+            part = spent.with_suffix(".tmp")
+            part.write_text(json.dumps({
+                "requests": budget.requests, "prompt_tokens": budget.prompt_tokens,
+                "output_tokens": budget.output_tokens,
+                "unknown_tokens": budget.unknown_tokens + budget.pending}), encoding="utf-8")
+            part.replace(spent)
+        budget.on_change = record
     llm = LiveLLM(client, model, budget, sleep)
     old = {(run["case"], run["arm"]): run for run in output["runs"]}
     folder.mkdir(parents=True, exist_ok=True)
@@ -409,6 +467,8 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
         output["usage"] = {"requests": budget.requests, "prompt_tokens": budget.prompt_tokens,
                            "output_tokens": budget.output_tokens, "limits": budget.limits,
                            "stopped": budget.stopped}
+        if budget.strict:
+            output["usage"]["unknown_tokens"] = budget.unknown_tokens
         output["summary"] = live_summary(output["runs"])
         text = json.dumps(output, indent=2, sort_keys=True, default=str)
         if secret is not None and secret in text:
@@ -417,6 +477,8 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
 
     for probe in probes:
         for arm in ("none", "gate"):
+            if only is not None and (probe.name, arm) not in only:
+                continue
             before = old.get((probe.name, arm))
             if budget.stopped or (before is not None and before["status"] == "finished"):
                 continue
@@ -424,7 +486,12 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
                      if run is not None and (run["case"], run["arm"]) == (probe.name, arm)]
             if sum(_is_model_error(run) for run in tries) >= 2:
                 continue                        # repeated once already, so its result stays
+            if only is not None and before is not None and not (
+                    before["stopped_test"] or _is_model_error(before)):
+                continue                        # it ended by itself, so its result stays
             result = run_live(probe, llm, arm)
+            if only is not None:
+                result["stopped_test"] = budget.stopped is not None
             messages = json.dumps(result.pop("_messages"), indent=1, default=str)
             if secret is not None:
                 messages = messages.replace(secret, "[key removed]")
@@ -446,7 +513,7 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--env", type=Path, required=True, help="file that holds GROQ_API_KEY")
-    parser.add_argument("--set", choices=("smoke", "simple"), required=True)
+    parser.add_argument("--set", choices=("smoke", "simple", "clean"), required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets
@@ -457,9 +524,17 @@ def main() -> int:
         print("GROQ_API_KEY is empty", file=sys.stderr)
         return 2
     client = openai.OpenAI(api_key=key, base_url="https://api.groq.com/openai/v1", max_retries=0, timeout=120)
-    probes, caps = (smoke_probes(), SMOKE) if args.set == "smoke" else (simple_cases(), SIMPLE)
+    only = None
+    if args.set == "clean":
+        first = json.loads(FIRST_TEST.read_text(encoding="utf-8"))
+        if (first["settings"]["code_sha256"], first["settings"]["model"]) != (run_metadata()["code_sha256"], MODEL):
+            print("the code or model changed since the first test, so the runs cannot be combined", file=sys.stderr)
+            return 2
+        (probes, only), caps = clean_plan(first), CLEAN
+    else:
+        probes, caps = (smoke_probes(), SMOKE) if args.set == "smoke" else (simple_cases(), SIMPLE)
     folder = ROOT / "runs" / "live" / args.out.stem                                     # ignored by Git
-    output = run_plan(probes, client, MODEL, caps, args.out, folder, secret=key)
+    output = run_plan(probes, client, MODEL, caps, args.out, folder, secret=key, only=only)
     print("stopped:", output["usage"]["stopped"] or "no")
     return 0
 
