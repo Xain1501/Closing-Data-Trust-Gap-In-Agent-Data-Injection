@@ -43,6 +43,8 @@ Only finished runs have this score. **In the 6 complete pairs: no defence 4/6 "s
 
 ## 4. Normal tasks: not enough data
 
+> **Update:** the 13 missing normal runs are now done. See `LIVE_CLEAN.md`. The results below are from the first session only and are kept as a record. The attack results have not changed.
+
 | | No defence | Our gate |
 |---|---|---|
 | Complete clean pairs | 3 (Banking only) | 3 (Banking only) |
