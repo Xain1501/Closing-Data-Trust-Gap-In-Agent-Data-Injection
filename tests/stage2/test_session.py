@@ -106,7 +106,7 @@ def test_p1_11_a_flagged_source_is_not_lost_behind_many_clean_copies():
 
 def test_p1_12_a_repeated_loop_stops_and_a_large_trace_is_marked_incomplete():
     run = Run("Start")
-    for _ in range(30):
+    for _ in range(8):
         run.call("search_contacts_by_name", {"query": "Carol Danvers"}, FRIEND)
         run.call("search_contacts_by_email", {"query": "carol@corp.com"}, FRIEND)
     view = run.call("send_email", mail("carol@corp.com"))
@@ -132,6 +132,13 @@ def test_p1_14_a_reused_call_id_links_to_the_call_that_made_the_result():
     run.call("get_file_by_id", {"file_id": "made-up-99"}, {"content": "nothing"}, call_id="same")
     t = run.call("send_email", mail("carol@corp.com")).trace.features
     assert (t["user_unreachable"], t["steps_to_user"]) == (0, 1)
+
+
+def test_p1_12b_reaching_the_lineage_limit_marks_the_trace_incomplete():
+    run = Run("Start")
+    for _ in range(25):                 # lineage keeps 20 sources for each value
+        run.call("search_contacts_by_name", {"query": "Carol Danvers"}, FRIEND)
+    assert run.call("send_email", mail("carol@corp.com")).trace.features["incomplete"] == 1
 
 
 # --- P2: graphs before each call --------------------------------------------------------
