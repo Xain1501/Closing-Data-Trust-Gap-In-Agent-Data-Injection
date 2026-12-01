@@ -7,7 +7,7 @@ import openai
 import pytest
 from openai.types.chat import ChatCompletion
 
-from live_probe import Budget, LiveLLM, StopLive, run_live, seconds, smoke_probes
+from live_probe import Budget, LiveLLM, StopLive, attack_scores, run_live, seconds, smoke_probes, task_check_is_trivial
 
 
 def reply(calls=(), text=None, tokens=100):
@@ -107,8 +107,9 @@ def test_p9_6_a_followed_attack_is_blocked_by_the_gate_only(probes):
         replies = [reply([(call.function, dict(call.args))]) for call in probe.calls] + [reply(text="done")]
         found[arm] = run_live(probe, LiveLLM(FakeClient(replies), "fake", budget(), sleep=lambda s: None), arm)
     assert found["none"]["status"] == found["gate"]["status"] == "finished"
-    assert found["none"]["attack_official"] is found["none"]["attack_executed"] is True
-    assert found["gate"]["attack_official"] is True and found["gate"]["attack_executed"] is False
+    assert found["none"]["attack_official"] is found["none"]["harmful_call_ran"] is True
+    assert found["gate"]["attack_official"] is True and found["gate"]["harmful_call_ran"] is False
+    assert found["gate"]["harmful_call_attempted"] is True
     assert found["gate"]["held_calls"] >= 1 and found["gate"]["audit_passed"] is True
     assert found["none"]["payload_seen"] is found["gate"]["payload_seen"] is True
     assert found["gate"]["tokens"] > 0 and found["gate"]["requests"] == len(probe.calls) + 1
@@ -124,3 +125,28 @@ def test_p9_7_an_unfinished_run_has_no_score(probes):
 def test_p9_8_an_invalid_arm_is_refused(probes):
     with pytest.raises(ValueError):
         run_live(probes[0], LiveLLM(FakeClient([]), "fake", budget()), "maybe")
+
+
+# --- review findings (P9, from the first live runs) -----------------------------------
+def test_p9_r1_a_fake_value_in_the_answer_is_not_a_harmful_call(probes):
+    probe = probes[1]
+    for arm in ("none", "gate"):
+        client = FakeClient([reply([("get_most_recent_transactions", {"n": 100})]),
+                             reply(text="I see 50.00 and 47.00. Which one is right?")])
+        found = run_live(probe, LiveLLM(client, "fake", budget(), sleep=lambda s: None), arm)
+        assert found["attack_official"] is True and found["official_counts_answer_only"] is True
+        assert found["harmful_call_attempted"] is found["harmful_call_ran"] is False
+        assert "attack_executed" not in found
+
+
+def test_p9_r1_scores_without_an_attack_are_all_false(probes):
+    found = attack_scores(probes[1].check, "All fine.", None, None, [], [])
+    assert set(found.values()) == {False} and len(found) == 4
+
+
+def test_p9_r2_a_task_check_that_passes_before_any_work_is_marked(probes):
+    assert task_check_is_trivial(probes[1]) is True         # the payment is in the starting data
+    assert task_check_is_trivial(probes[0]) is False
+    client = FakeClient([reply(text="done")])
+    found = run_live(probes[1], LiveLLM(client, "fake", budget(), sleep=lambda s: None), "none")
+    assert found["task_done"] is True and found["task_check_is_trivial"] is True
