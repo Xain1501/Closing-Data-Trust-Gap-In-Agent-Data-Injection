@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
@@ -224,6 +226,7 @@ def main() -> None:
     parser.add_argument("--attack-family", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     report = evaluate_unseen_family(
         args.dataset_dir, args.output_dir, args.attack_family
     )
@@ -242,7 +245,7 @@ def main() -> None:
             report["heldout_group_benign_svm_attack_flagged_examples"]
         ),
     }, indent=2))
-    print(f"report: {args.output_dir / 'FINAL_REPORT.json'}")
+    logger.info("report: %s", args.output_dir / "FINAL_REPORT.json")
 
 
 if __name__ == "__main__":

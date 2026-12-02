@@ -8,10 +8,12 @@ largest shape seen per tool and field pattern is kept.
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 sys.path.insert(0, str(ROOT / "src"))
 
 from parser.anomaly import BASELINE_PATH, field_key, shape, update_baseline  # noqa: E402
@@ -37,10 +39,11 @@ def build(dirs: list[Path]) -> dict[str, dict[str, int]]:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     dirs = [Path(a) for a in sys.argv[1:]] or [ROOT / "tests/fixtures/traces/benign"]
     baseline = build(dirs)
     BASELINE_PATH.write_text(json.dumps(baseline, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"{len(baseline)} field patterns -> {BASELINE_PATH}")
+    logger.info("%s field patterns -> %s", len(baseline), BASELINE_PATH)
 
 
 if __name__ == "__main__":

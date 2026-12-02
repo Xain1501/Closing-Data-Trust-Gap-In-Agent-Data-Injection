@@ -396,19 +396,37 @@ end to end.
   holdout caught 3/10 attacks with the SVM attack flag and 5/10 with OOD; 1/20
   held-out benign runs was OOD-flagged. This remains a small offline
   development result.
-- The five parser-owned offline utilities (`demo.py`, `eval.py`, `adi_eval.py`,
-  `agentdojo_offline.py`, and `make_extra_cases.py`) were moved to `scripts/`
-  with Tasbiha's approval. Their imports and root-based commands were updated;
-  the duplicate import fallback in `adi_eval.py` and an unused replay loop
-  variable were removed. The AgentDojo encoding fallback in
-  `build_phase1_cases.py` now catches only `ValueError`/YAML parse failures.
-  `agentdojo_offline.py` now catches only serialization/configuration errors
-  that can escape AgentDojo's `raise_on_error=False` contract and reports the
-  exception details. CLI `print()` output remains intentional user-facing
-  reporting, not internal logging. This completes the approved five-tool
-  relocation and cleanup scope; the five files total about 504 lines, so no
-  parser-core files were moved merely to match the checklist's rough 830-line
-  estimate. Other roadmap items remain separate.
+- **Item 8 cleanup:** the five approved parser-owned offline utilities
+  (`demo.py`, `eval.py`, `adi_eval.py`, `agentdojo_offline.py`, and
+  `make_extra_cases.py`) live in `scripts/`. The offline-only cross-call dataset
+  loader/validator also moved from `src/stage2/crosscall.py` to
+  `scripts/crosscall_dataset.py`: repository search found only the two CLI
+  consumers, and no runtime or test imports. Together these six modules contain
+  782 nonblank lines (898 physical lines); the checklist's roughly 830-line
+  estimate did not specify its counting convention. Parser-core modules were
+  not moved to force an exact count.
+- Imports and root-based commands were updated. The duplicate import fallback
+  in `adi_eval.py`, an unused replay-loop variable, and an unused probe-task
+  binding were removed, along with the unreferenced report-builder helper and
+  unused import. `build_phase1_cases.py` catches only `ValueError`/YAML parse
+  failures; `agentdojo_offline.py` catches only serialization/configuration
+  errors permitted by AgentDojo's `raise_on_error=False` contract and preserves
+  exception details. The benchmark and probe utility checks no longer convert
+  unexpected exceptions into false/unknown-looking results; those failures now
+  stop the evaluation. Broad catches remain only at deliberate collection,
+  per-run, per-record, or fuzz-crash boundaries, where outcomes are retained
+  and surfaced.
+- Operational progress, warnings, and failures in the offline/recording
+  scripts use standard logging. Printed benchmark summaries and JSON reports
+  remain on stdout because they are intentional CLI output, not diagnostics.
+  The cross-call validator passed on the frozen dataset (1,350 files, 7,189
+  calls; raw-result replay was not requested), and the offline AgentDojo replay
+  passed. The full-suite selection excluded five cases across two
+  harness-problematic test groups: 1,469 passed, 5 skipped, 16 xfailed. One
+  excluded test fails while creating 5,000-deep JSON in its own setup; the
+  other group has parametrized IDs that exceed Windows' `PYTEST_CURRENT_TEST`
+  environment-variable limit during teardown.
+  Other roadmap items remain separate.
 - The Stage 1 choice and cross-call evaluation checklist were reviewed
   internally. The per-call LinearSVC and complete-run WLGraphSVM have different
   classification units, so the latter is not a drop-in Stage 1 replacement.

@@ -439,10 +439,17 @@ nothing was installed per the audit rules. A rough file-level view from reading:
 - Exercised only via deprecated path: `trust_graph/tagging.py` (`_legacy_tag_fields` and
   `_root_key` only).
 - Not covered by automated pytest: `classifier/train.py`, `pipeline/parser_analysis.py`
-  (direct), the five relocated parser utilities, and the remaining `scripts/`, `agents/`,
-  and `llm-benchmark/`. Follow-up smoke tests on 2026-12-03 exercised the relocated
-  utilities from the repository root; the targeted parser suite passed 534 tests with 6
-  expected failures.
+  (direct), the report/output contracts of the relocated parser CLI utilities, and the
+  remaining `scripts/`, `agents/`, and `llm-benchmark/`. Follow-up smoke tests on
+  2026-12-03 exercised the relocated utilities from the repository root, including the
+  cross-call CLI imports; the targeted parser suite passed 534 tests with 6 expected
+  failures. Item-8 validation passed the cross-call dataset check (1,350 files,
+  7,189 calls; raw-result replay was not requested) and the offline AgentDojo
+  replay. The full-suite selection excluded five cases across two
+  harness-problematic test groups: 1,469 passed, 5 skipped, 16 xfailed. One
+  excluded case fails while constructing 5,000-deep JSON in test setup; the
+  other group has parametrized IDs that exceed Windows' `PYTEST_CURRENT_TEST`
+  environment-variable limit during teardown.
 
 ---
 

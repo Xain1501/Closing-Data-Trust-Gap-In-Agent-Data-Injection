@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
@@ -12,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -215,6 +217,7 @@ def main() -> None:
     )
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if not 1 <= args.max_iterations <= 16:
         parser.error("--max-iterations must be between 1 and 16")
 
@@ -258,7 +261,8 @@ def main() -> None:
             json.dumps(row, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        print(f"{suite_name}:{task_id}: {len(row['events']) // 2} tool calls -> {path}")
+        logger.info("%s:%s: %s tool calls -> %s", suite_name, task_id,
+                    len(row["events"]) // 2, path)
 
 
 if __name__ == "__main__":

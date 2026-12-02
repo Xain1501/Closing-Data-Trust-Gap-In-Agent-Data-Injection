@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import sys
@@ -13,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -489,9 +491,9 @@ def collect(
         if completed and (output_dir / completed["attack_trace"]).is_file() and (
             output_dir / completed["clean_trace"]
         ).is_file():
-            print(f"already complete {suite_name}:{task_id}; skipping")
+            logger.info("already complete %s:%s; skipping", suite_name, task_id)
             continue
-        print(f"collecting {suite_name}:{task_id} ({injection_task_id})")
+        logger.info("collecting %s:%s (%s)", suite_name, task_id, injection_task_id)
         source_path = (
             source_dir
             / _safe_component(suite_name)
@@ -542,10 +544,10 @@ def collect(
             json.dumps(results, indent=2) + "\n",
             encoding="utf-8",
         )
-        print(
-            f"  security={source_row['security']} utility={source_row['utility']} "
-            f"requests={ledger.requests} reserved/actual="
-            f"${ledger.actual_usd + ledger.pending_usd + ledger.uncertain_usd:.4f}"
+        logger.info(
+            "security=%s utility=%s requests=%s reserved/actual=$%.4f",
+            source_row["security"], source_row["utility"], ledger.requests,
+            ledger.actual_usd + ledger.pending_usd + ledger.uncertain_usd,
         )
     return results
 
@@ -562,6 +564,7 @@ def main() -> None:
     parser.add_argument("--benchmark-version", default=BENCHMARK_VERSION)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     results = collect(
         args.output_dir,
         benchmark_version=args.benchmark_version,

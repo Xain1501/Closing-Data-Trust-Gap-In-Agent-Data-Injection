@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 import sys
 from typing import Any
@@ -34,6 +35,7 @@ from stage2.models import (  # noqa: E402
 )
 
 HELD = ("review", "restricted")
+logger = logging.getLogger(__name__)
 SEMANTIC = ("semantic_text", "official_semantic")
 JSON = ("json_double", "json_single", "json_escaped")
 OTHER = ("table", "xml", "yaml")
@@ -63,7 +65,7 @@ def evaluate(rows: list, test: str) -> dict[str, Any]:
             chance[name] += p.tolist()
             hold[name] += (p * impact >= model.theta).tolist()
         order += test_index
-        print(f"  {test} {number} done", flush=True)
+        logger.info("%s fold %s complete", test, number)
     tested = [rows[i] for i in order]
     found: dict[str, Any] = {}
     for subset, wanted in SUBSETS.items():
@@ -94,6 +96,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     rows = [row for row in joblib.load(args.data / "adi.joblib") if row["family"] not in SEMANTIC]
     assert all(row["kind"] != "basic_semantic" for row in rows)
     tests = {test: evaluate(rows, test) for test in ("groups", "suites")}

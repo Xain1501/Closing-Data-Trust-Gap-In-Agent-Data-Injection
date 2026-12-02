@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -294,6 +296,7 @@ def main() -> None:
         help="replace existing trace files at the output path",
     )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if os.environ.get("PYTHONHASHSEED") != _HASH_SEED:
         env = dict(os.environ, PYTHONHASHSEED=_HASH_SEED)
         raise SystemExit(subprocess.run([sys.executable, *sys.argv], env=env).returncode)
@@ -326,12 +329,12 @@ def main() -> None:
                 paired_clean_written += 1
         except Exception as exc:
             failures.append(f"{path}: {type(exc).__name__}: {exc}")
-    print(
-        f"raw attack traces written: {written}; paired clean traces written: "
-        f"{paired_clean_written}; failed: {len(failures)}"
+    logger.info(
+        "raw attack traces written: %s; paired clean traces written: %s; failed: %s",
+        written, paired_clean_written, len(failures),
     )
     for failure in failures:
-        print(f"FAILED {failure}")
+        logger.error("failed to record trace: %s", failure)
     if failures:
         raise SystemExit(1)
 

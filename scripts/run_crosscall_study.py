@@ -94,7 +94,7 @@ def main() -> None:
     import joblib
 
     from classifier.config import DEFAULTS, config_hash, config_payload
-    from stage2.crosscall import load_crosscall_rows, validate_crosscall_dataset, verify_manifest
+    from crosscall_dataset import load_crosscall_rows, validate_crosscall_dataset, verify_manifest
     from stage2.models import INPUTS, Stage1, fit_stage2, input_table, stage1_scores
     from compare_stage2_b import (
         SETS, TESTS, decide, evaluate, evaluate_calibration, evaluate_stage1_calibration,

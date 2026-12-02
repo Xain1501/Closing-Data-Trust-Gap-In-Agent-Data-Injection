@@ -20,6 +20,7 @@ import argparse
 import datetime
 import importlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -233,6 +235,7 @@ def main() -> None:
     arg_parser.add_argument("--suite", action="append", choices=SUITES, help="suite to record (repeatable)")
     arg_parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="output folder")
     args = arg_parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     # Some AgentDojo tools build lists from sets (e.g. calendar participants), so their
     # order follows Python's per-process string hashing. Pin it so every recording run
@@ -247,9 +250,10 @@ def main() -> None:
         for event in json.loads(path.read_text(encoding="utf-8"))["events"]:
             events += 1
             blocked += not event["decision"]["allowed"]
-    print(f"traces written: {len(written)}  events: {events}  would-block: {blocked}  failed: {len(failures)}")
+    logger.info("traces written: %s  events: %s  would-block: %s  failed: %s",
+                len(written), events, blocked, len(failures))
     for suite_name, task_id, reason in failures:
-        print(f"  FAILED {suite_name}/{task_id}: {reason}")
+        logger.error("failed to record %s/%s: %s", suite_name, task_id, reason)
     if failures:
         raise SystemExit(1)
 

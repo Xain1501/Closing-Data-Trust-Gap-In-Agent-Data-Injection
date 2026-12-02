@@ -30,7 +30,7 @@ def main() -> None:
             sys.path.insert(0, str(path))
 
     import argparse
-    from stage2.crosscall import validate_crosscall_dataset
+    from crosscall_dataset import validate_crosscall_dataset
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=root / "data" / "crosscall")

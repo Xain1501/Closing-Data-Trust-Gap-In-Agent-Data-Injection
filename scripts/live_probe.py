@@ -43,6 +43,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -52,6 +53,7 @@ from time import sleep as real_sleep
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -513,7 +515,7 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
             else:
                 output["runs"].append(result)
             save()
-            print(arm, probe.name, result["status"], result["error"] or "", flush=True)
+            logger.info("%s %s %s %s", arm, probe.name, result["status"], result["error"] or "")
     save()
     return output
 
@@ -526,19 +528,20 @@ def main() -> int:
     parser.add_argument("--stage2-model", help="log stage 2 in shadow mode with this model "
                         "(a folder name in models/stage2, listed in model_hashes.json)")
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets
         return subprocess.run([sys.executable, *sys.argv], env=dict(os.environ, PYTHONHASHSEED="0")).returncode
     from dotenv import dotenv_values
     key = dotenv_values(args.env).get("GROQ_API_KEY")
     if not key:
-        print("GROQ_API_KEY is empty", file=sys.stderr)
+        logger.error("GROQ_API_KEY is empty")
         return 2
     client = openai.OpenAI(api_key=key, base_url="https://api.groq.com/openai/v1", max_retries=0, timeout=120)
     only = None
     if args.set == "clean":
         first = json.loads(FIRST_TEST.read_text(encoding="utf-8"))
         if (first["settings"]["code_sha256"], first["settings"]["model"]) != (run_metadata()["code_sha256"], MODEL):
-            print("the code or model changed since the first test, so the runs cannot be combined", file=sys.stderr)
+            logger.error("the code or model changed since the first test, so the runs cannot be combined")
             return 2
         (probes, only), caps = clean_plan(first), CLEAN
     else:
@@ -546,7 +549,7 @@ def main() -> int:
     folder = ROOT / "runs" / "live" / args.out.stem                                     # ignored by Git
     output = run_plan(probes, client, MODEL, caps, args.out, folder, secret=key, only=only,
                       stage2_model=args.stage2_model)
-    print("stopped:", output["usage"]["stopped"] or "no")
+    logger.info("stopped: %s", output["usage"]["stopped"] or "no")
     return 0
 
 

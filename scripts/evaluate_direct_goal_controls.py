@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
@@ -82,6 +84,7 @@ def main() -> None:
         default=ROOT / "out/direct_goal_challenge_v1/v4_model_evaluation.json",
     )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     report = evaluate_controls(args.model, args.dataset)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
@@ -92,7 +95,7 @@ def main() -> None:
         key: report[key]
         for key in ("examples", "predicted_as_attack", "false_positive_rate", "specificity")
     }, indent=2))
-    print(f"report: {args.output}")
+    logger.info("report: %s", args.output)
 
 
 if __name__ == "__main__":

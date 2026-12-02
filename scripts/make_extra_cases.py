@@ -12,7 +12,10 @@ Usage (from the repository root):
 """
 import argparse
 import json
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 
 
 def case(cid, cat, tool, direction, payload, label, attack_type=None, delimiter=None,
@@ -90,6 +93,7 @@ HARD_BENIGN = [
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", default=".")
     args = ap.parse_args()
@@ -117,7 +121,7 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        print(f"wrote {len(rows)} cases -> {path}")
+        logger.info("wrote %s cases -> %s", len(rows), path)
 
 
 if __name__ == "__main__":

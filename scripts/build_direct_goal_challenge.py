@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import re
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -199,9 +201,10 @@ def main() -> None:
         "--output-dir", type=Path, default=ROOT / "out/direct_goal_challenge_v1"
     )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     manifest = build_challenge(args.source_dir, args.output_dir)
     print(json.dumps(manifest["counts"], indent=2))
-    print(f"challenge output: {args.output_dir}")
+    logger.info("challenge output: %s", args.output_dir)
 
 
 if __name__ == "__main__":

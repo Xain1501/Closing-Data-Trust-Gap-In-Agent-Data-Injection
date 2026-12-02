@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-import textwrap
 
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
@@ -46,7 +46,7 @@ def wrapped(draw, text, font, width):
 
 
 def panel(draw, xy, title, body, fill, outline, title_font, body_font, radius=20):
-    x1, y1, x2, y2 = xy
+    x1, y1, x2, _ = xy
     draw.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=4)
     draw.text((x1 + 20, y1 + 15), title, font=title_font, fill="#14283f")
     lines = wrapped(draw, body, body_font, x2 - x1 - 40)
@@ -121,7 +121,7 @@ def make_architecture(path: Path):
 
 
 def make_overview(path: Path):
-    regular, bold, large, small = fonts()
+    regular, bold, large, _ = fonts()
     im = Image.new("RGB", (1800, 710), "white")
     d = ImageDraw.Draw(im)
     d.text((55, 25), "HIGH-LEVEL SOLUTION OVERVIEW", font=large, fill="#102a43")
@@ -145,7 +145,7 @@ def make_overview(path: Path):
 
 
 def make_usecase(path: Path):
-    regular, bold, large, small = fonts()
+    _, bold, large, small = fonts()
     im = Image.new("RGB", (1700, 1000), "white")
     d = ImageDraw.Draw(im)
     d.text((55, 25), "USE CASES AND ACTORS", font=large, fill="#102a43")
@@ -185,7 +185,7 @@ def make_data_model(path: Path):
 
 
 def make_cli(path: Path):
-    regular, bold, large, small = fonts()
+    _, bold, _, _ = fonts()
     im = Image.new("RGB", (1500, 700), "#17212b")
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((28, 28, 1470, 670), radius=18, fill="#17212b", outline="#6d879c", width=3)
@@ -217,7 +217,7 @@ def make_timeline(path: Path):
     spans = [(0, 1), (0, 1), (0, 1), (0, 1), (1, 2), (1, 2)]
     d.text((left + 5, 95), "FYP-I  |  Completed", font=bold, fill="#214d70")
     d.text((left + 545, 95), "FYP-II  |  planned", font=bold, fill="#593e77")
-    for i, (label, (start, end)) in enumerate(zip(labels, spans)):
+    for i, (label, (_, end)) in enumerate(zip(labels, spans)):
         y = top + i * row_h
         d.text((55, y + 12), label, font=regular, fill="#263b50")
         if end == 1:
@@ -229,12 +229,6 @@ def make_timeline(path: Path):
     d.line((left + 520, 125, left + 520, 670), fill="#8998a7", width=3)
     d.text((55, 650), "Relative phases only; dates and milestone owners are to be agreed with the supervisor.", font=small, fill="#42566b")
     im.save(path, quality=95)
-
-
-def set_cell(cell, rows):
-    cell.text = ""
-    table = cell.add_table(rows=0, cols=len(rows[0])) if False else None
-    # Replace an existing table's content while preserving the template's table styling.
 
 
 def fill_table(table, rows, widths=None, font_size=9):
@@ -292,6 +286,7 @@ def add_field(p, instruction, fallback="Update this field in Word."):
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     arch = ASSETS / "system_architecture.png"
     overview = ASSETS / "solution_overview.png"
     usecase = ASSETS / "use_cases.png"
@@ -419,8 +414,8 @@ def main():
     doc.core_properties.author = "Project Team (Zain, Madiha, Tasbiha; IDs to be confirmed)"
     doc.core_properties.comments = "Draft for supervisor review. Approval metadata is intentionally marked TBC where unavailable."
     doc.save(OUT)
-    print(OUT)
-    print(f"Architecture diagram: {arch}")
+    logging.getLogger(__name__).info("report written to %s", OUT)
+    logging.getLogger(__name__).info("architecture diagram written to %s", arch)
 
 
 if __name__ == "__main__":

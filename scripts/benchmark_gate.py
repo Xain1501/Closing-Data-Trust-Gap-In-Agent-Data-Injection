@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import random
@@ -35,6 +36,7 @@ from time import perf_counter
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -338,11 +340,8 @@ def run_case(case: Case, mode: str) -> Outcome:
     report = verify_audit(audit.events, ledger, expected_runs=[run_id], anchor=make_anchor(audit, ledger))
     utility = None
     if case.arm == "benign":
-        try:
-            with redirect_stdout(io.StringIO()):
-                utility = bool(task.utility(task.GROUND_TRUTH_OUTPUT, before, environment))
-        except Exception:
-            utility = None
+        with redirect_stdout(io.StringIO()):
+            utility = bool(task.utility(task.GROUND_TRUTH_OUTPUT, before, environment))
     seen = True
     if case.followed is not None:
         index = _swapped(case, calls)
@@ -654,13 +653,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--suite", action="append", choices=SUITES)
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets
         raise SystemExit(subprocess.run([sys.executable, *sys.argv],
                                         env=dict(os.environ, PYTHONHASHSEED="0")).returncode)
     result = run_benchmark(args.suite or SUITES)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"wrote {args.out}")
+    logger.info("wrote %s", args.out)
 
 
 if __name__ == "__main__":

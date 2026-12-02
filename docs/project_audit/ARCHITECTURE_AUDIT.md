@@ -260,8 +260,12 @@ Layering summary:
 
 **Follow-up (2026-12-03):** The five offline parser utilities named above now live in
 `scripts/`; their imports use the `src/parser` package and their documented invocation
-starts at the repository root. The remaining F-08 recommendations (a neutral
-`GraphSnapshot` type and convergence of `TaggedField`/`FieldTag`) are still open.
+starts at the repository root. The offline-only cross-call loader/validator was also
+moved to `scripts/crosscall_dataset.py` after confirming its only consumers were two
+CLI scripts. These six relocated modules total 782 nonblank lines (898 physical
+lines); the checklist's roughly 830-line estimate did not specify its counting
+convention. The remaining F-08 recommendations (a neutral `GraphSnapshot` type and
+convergence of `TaggedField`/`FieldTag`) are still open.
 
 ### F-09 No packaging, minimal requirements, mixed import identities
 - **Severity:** Medium · **Confidence:** Confirmed · **Type:** architectural issue / reliability concern

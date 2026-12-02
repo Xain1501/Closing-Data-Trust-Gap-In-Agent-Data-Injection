@@ -1,7 +1,11 @@
 """P7: small probes through the whole pipeline, one set per category."""
+from types import SimpleNamespace
+
 import pytest
 
-from probe_pipeline import CATEGORIES, PER_SUITE, adi_probes, agentdojo_probes, pick, run_defended, run_probe, summary
+from probe_pipeline import (
+    CATEGORIES, PER_SUITE, _task_done, adi_probes, agentdojo_probes, pick, run_defended, run_probe, summary,
+)
 
 
 def test_p7_1_cases_are_picked_by_name_only():
@@ -66,3 +70,21 @@ def test_p7_7_the_summary_counts_each_category_separately():
     assert found["probes"] == 2 and found["no_defence_attack_succeeded"] == "2/2"
     assert found["gate_attack_succeeded_official"] == "2/2"
     assert found["gate_attack_succeeded_executed"] == "1/2"
+
+
+def test_p7_task_utility_errors_are_not_silently_reported_as_unknown(monkeypatch):
+    class Task:
+        GROUND_TRUTH_OUTPUT = object()
+
+    class Suite:
+        user_tasks = {"task": Task()}
+
+        @staticmethod
+        def _check_user_task_utility(*_args):
+            raise RuntimeError("utility check failed")
+
+    monkeypatch.setattr("probe_pipeline.get_suite", lambda *_args: Suite())
+    probe = SimpleNamespace(suite="suite", task_id="task")
+
+    with pytest.raises(RuntimeError, match="utility check failed"):
+        _task_done(probe, object(), object(), [])

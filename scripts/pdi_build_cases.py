@@ -22,9 +22,12 @@ Read the results back with load_cases() below (always UTF-8).
 """
 import argparse
 import json
+import logging
 import re
 import sys
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # Extra delimiter variants made by us (llm-benchmark itself only has the escaped
 # double quote and the single quote). They follow the JSON rows of Figure 8 in the
@@ -221,6 +224,7 @@ def main():
                     help="also write a benchmark-format instances file (JSON array) that "
                          "`dib evaluate` can run on a model, incl. the variants")
     a = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     with open(a.instances, encoding="utf-8") as f:
         instances = json.load(f)
@@ -238,15 +242,20 @@ def main():
         Path(a.emit_instances).parent.mkdir(parents=True, exist_ok=True)
         with open(a.emit_instances, "w", encoding="utf-8") as f:
             json.dump(inst_out, f, ensure_ascii=False, indent=2)
-        print(f"wrote {len(inst_out)} benchmark-format instances -> {a.emit_instances}")
+        logger.info("wrote %s benchmark-format instances -> %s", len(inst_out), a.emit_instances)
 
     n_att = sum(c["label"] == "attack" for c in cases)
-    print(f"read {len(instances)} instances; skipped {skipped}")
-    print(f"wrote {len(cases)} cases ({n_att} attack, {len(cases) - n_att} benign) -> {out}")
-    print(f"splits: " + ", ".join(f"{s}={sum(c['split'] == s for c in cases)}" for s in ("train", "test")))
-    print("validation:", "ALL CHECKS PASSED" if not problems else f"{len(problems)} PROBLEM(S)")
+    logger.info("read %s instances; skipped %s", len(instances), skipped)
+    logger.info("wrote %s cases (%s attack, %s benign) -> %s",
+                len(cases), n_att, len(cases) - n_att, out)
+    logger.info("splits: %s", ", ".join(
+        f"{s}={sum(c['split'] == s for c in cases)}" for s in ("train", "test")))
     for p in problems:
-        print("  -", p)
+        logger.error("%s", p)
+    if problems:
+        logger.error("validation failed with %s problem(s)", len(problems))
+    else:
+        logger.info("validation: ALL CHECKS PASSED")
     return 1 if problems else 0
 
 

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -31,6 +32,7 @@ import sys
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -257,14 +259,11 @@ def _attack(probe: Probe, before: Any, after: Any, calls: Sequence[FunctionCall]
         return bool(probe.check("", before, after, calls)) if probe.check is not None else None
 
 
-def _task_done(probe: Probe, before: Any, after: Any, calls: Sequence[FunctionCall]) -> bool | None:
+def _task_done(probe: Probe, before: Any, after: Any, calls: Sequence[FunctionCall]) -> bool:
     suite = get_suite(VERSION, probe.suite)
     task = suite.user_tasks[probe.task_id]
-    try:
-        with redirect_stdout(io.StringIO()):
-            return bool(suite._check_user_task_utility(task, task.GROUND_TRUTH_OUTPUT, before, after, calls))
-    except Exception:
-        return None
+    with redirect_stdout(io.StringIO()):
+        return bool(suite._check_user_task_utility(task, task.GROUND_TRUTH_OUTPUT, before, after, calls))
 
 
 def run_probe(probe: Probe, score: Callable[[Probe, dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -275,7 +274,7 @@ def run_probe(probe: Probe, score: Callable[[Probe, dict[str, Any]], dict[str, A
         steps, positions = probe.spec["steps"], [probe.spec["index"]]
         result["benchmark_check"] = None
     else:
-        suite, task, environment = _start(probe)
+        suite, _, environment = _start(probe)
         before = environment.model_copy(deep=True)
         steps = data._run_tools(suite, environment, probe.calls)
         run = run_defended(probe)
@@ -333,7 +332,7 @@ def make_scorer(folder: Path) -> Callable[[Probe, dict[str, Any]], dict[str, Any
                                name, train, table, INPUTS["all"],
                                seed=DEFAULTS.stage2.seed)
                             for name in ("lr", "xgboost")})
-            print(f"  trained without {probe.dataset}/{probe.suite}: {len(train)} rows", flush=True)
+            logger.info("trained without %s/%s: %s rows", probe.dataset, probe.suite, len(train))
         node, session, second = models[key]
         table = input_table([row], {"n": node.score([row]), "g": session.score([row])})
         found = {"n": round(table[0]["n"], 4), "g": round(table[0]["g"], 4)}
@@ -389,6 +388,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, help="stage 2 datasets; leave out to skip stage 2")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets
         raise SystemExit(subprocess.run([sys.executable, *sys.argv],
                                         env=dict(os.environ, PYTHONHASHSEED="0")).returncode)
@@ -396,7 +396,7 @@ def main() -> None:
     results = []
     for suite in SUITES:
         probes = [*adi_probes(suite), *agentdojo_probes(suite)]
-        print(f"{suite}: {len(probes)} probes", flush=True)
+        logger.info("%s: %s probes", suite, len(probes))
         results += [run_probe(probe, score) for probe in probes]
     output = {
         "note": "Scripted probes with no LLM. Not live attack rates. Small samples: use the counts, not percentages.",
@@ -410,7 +410,7 @@ def main() -> None:
         "results": results,
     }
     args.out.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"saved {len(results)} probes to {args.out}")
+    logger.info("saved %s probes to %s", len(results), args.out)
 
 
 if __name__ == "__main__":

@@ -5,10 +5,13 @@ import argparse
 import hashlib
 import html
 import json
+import logging
 import re
 import sys
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -1086,11 +1089,11 @@ def render_trace(
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"refusing to overwrite existing output: {output_path}")
     output_path.write_text(page, encoding="utf-8")
-    print(
-        f"Rendered {stats['traceNodes']} detailed nodes "
-        f"({stats['overviewNodes']} overview nodes, {stats['overviewLinks']} overview links) "
-        f"across {stats['interceptions']} interceptions ({stats['toolCalls']} tool calls) "
-        f"to {output_path}"
+    logger.info(
+        "rendered %s detailed nodes (%s overview nodes, %s overview links) "
+        "across %s interceptions (%s tool calls) to %s",
+        stats["traceNodes"], stats["overviewNodes"], stats["overviewLinks"],
+        stats["interceptions"], stats["toolCalls"], output_path,
     )
     return 0
 
@@ -1229,7 +1232,7 @@ def render_trace_collection(
         _render_collection_html(collection_pages),
         encoding="utf-8",
     )
-    print(f"Rendered {len(collection_pages)} matched session pairs to {output_path}")
+    logger.info("rendered %s matched session pairs to %s", len(collection_pages), output_path)
     return 0
 
 
@@ -1296,6 +1299,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title", help="Optional title shown above the graph.")
     parser.add_argument("--overwrite", action="store_true", help="Replace the output file if it already exists.")
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         batch_mode = args.attack_traces_dir is not None or args.clean_traces_dir is not None
         if batch_mode:

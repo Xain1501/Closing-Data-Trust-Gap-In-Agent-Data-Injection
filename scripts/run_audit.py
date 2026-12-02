@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
@@ -34,11 +36,12 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--json", type=Path, help="write the full report here")
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         ledger = InterceptionLedger.import_ledger(args.ledger)
         anchor = load_anchor(args.anchor) if args.anchor else None
     except (OSError, ValueError, TypeError) as error:
-        print(f"could not run the audit: {type(error).__name__}", file=sys.stderr)
+        logger.error("could not run the audit: %s", error)
         return 2
     report = verify_audit(args.audit, ledger, anchor=anchor, expected_runs=args.expected_run,
                           allow_growth=args.allow_growth, seed=args.seed,

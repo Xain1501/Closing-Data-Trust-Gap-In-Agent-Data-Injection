@@ -1,4 +1,4 @@
-"""Validation and replay of the frozen cross-call dataset."""
+"""Offline validation and replay of the frozen cross-call dataset."""
 from __future__ import annotations
 
 from collections import Counter
@@ -246,7 +246,7 @@ def validate_crosscall_dataset(
         "folder_sha256": manifest["folder_sha256"],
         "files": manifest["n_files"],
         "cases_by_split": {
-            split: sum(1 for path in (data_root / split).glob("*.json"))
+            split: sum(1 for _ in (data_root / split).glob("*.json"))
             for split in ("dev", "heldout")
         },
         "groups_by_split": {split: len(groups) for split, groups in observed_groups.items()},

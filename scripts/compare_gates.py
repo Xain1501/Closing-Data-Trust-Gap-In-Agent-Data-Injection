@@ -16,6 +16,7 @@ real tools, model, result schemas, time limits and reviewers are not used.
 from __future__ import annotations
 
 import argparse
+import logging
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -279,6 +280,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for option in options:
             command.add_argument(f"--{option}", type=Path, required=True)
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         if args.command == "check":
             data = _load(args.data)
@@ -289,7 +291,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(run(args.data, args.plan, args.out)["decision"]["status"])
     except ComparisonError as error:
-        print(f"error: {error}", file=sys.stderr)
+        logging.getLogger(__name__).error("%s", error)
         return 2
     return 0
 
