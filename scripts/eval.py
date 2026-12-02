@@ -1,7 +1,6 @@
 """Run the parser over a benchmark file (list of cases with "input" and "test_type").
 
-    python -m detector.eval_dataset path/to/dataset.jsonl    (package layout)
-    python eval_dataset.py path/to/dataset.jsonl             (flat layout)
+    python scripts/eval.py path/to/dataset.jsonl
 Accepts .json (a list) or .jsonl (one case per line).
 
 Routing per case:
@@ -15,17 +14,15 @@ from __future__ import annotations
 import json
 import sys
 from collections import defaultdict
+from pathlib import Path
 
-try:
-    from .dom_flag import dom_flags
-    from .models import Direction, ParseStatus, ToolTraffic
-    from .parser import parse
-    from .structural import structural_flags
-except ImportError:
-    from dom_flag import dom_flags
-    from models import Direction, ParseStatus, ToolTraffic
-    from parser import parse
-    from structural import structural_flags
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from parser.dom_flag import dom_flags
+from parser.models import Direction, ParseStatus, ToolTraffic
+from parser.parser import parse
+from parser.structural import structural_flags
 
 
 def check(text: str):

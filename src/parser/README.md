@@ -32,24 +32,27 @@ Design rule: **structure only, never wording.** No trigger words ("ignore", "sys
 | `dom_flag.py` | `dom_flags()`: web page text. Layout A (tags) and layout B (accessibility tree `[ref_N]`) |
 | `md_flags.py` | `md_flags()`: markdown records. **Experimental**, see section 4 |
 | `stage1.py` | `analyze(traffic, fmt)`: one entry point + the verdict rule |
-| `adi_eval.py` | Runs ADI benchmark files, reports by scope / attack type / category / delimiter / defense / route |
-| `make_extra_cases.py` | Writes the hand-made `prehop_cases.jsonl` and `hard_benign.jsonl` |
-| `eval.py`, `agentdojo_offline.py`, `demo.py` | Offline evaluator, benchmark data builder support, and demo |
 | `tests/parser/test_*.py` | Unit tests, now under `tests/parser/` (`test_dom_layout.py`, `test_dom_linenum.py`, `test_md_flags.py`, `test_stage1.py` are new) |
+
+Offline parser utilities live in `scripts/`, outside the parser library:
+`adi_eval.py`, `eval.py`, `agentdojo_offline.py`, `demo.py`, and
+`make_extra_cases.py`.
 
 ## 2. Setup and commands (Windows PowerShell)
 
 Parser work uses your normal Python (3.12 tested). Do **not** run it inside the `llm-benchmark` uv venv.
-Run everything from `src\parser`.
+Run parser tests and utilities from the repository root.
 
 ```
-python -m pytest                                  # all tests (89 passed before md_flags / stage1 were added)
-python demo.py
-python make_extra_cases.py --out-dir ..\..\tests\fixtures\cases
-python adi_eval.py <cases file> --misses          # replace <cases file> with a real path
-python adi_eval.py <cases file> --show <case id>  # findings + raw input of one case
-python adi_eval.py <cases file> --diff <attack id># exactly what text an attack injected
-python adi_eval.py <cases file> --split dev|heldout
+python -m pytest tests\parser
+python scripts\demo.py
+python scripts\make_extra_cases.py --out-dir tests\fixtures\cases
+python scripts\adi_eval.py <cases file> --misses
+python scripts\adi_eval.py <cases file> --show <case id>
+python scripts\adi_eval.py <cases file> --diff <attack id>
+python scripts\adi_eval.py <cases file> --split dev|heldout
+python scripts\eval.py <benchmark file>
+python scripts\agentdojo_offline.py
 ```
 
 Generating ADI cases (run from `llm-benchmark`, with `$env:PYTHONUTF8 = "1"` set on Windows):

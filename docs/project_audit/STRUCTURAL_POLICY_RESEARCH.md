@@ -92,7 +92,7 @@ S itself is only carried as `DetectorDecision.score`, as `RiskAssessment.structu
 | Payload INVALID_JSON / TOO_LARGE / TOO_DEEP / TOO_MANY_FIELDS | same | **Blocked**, S = 0, not labelled ADI |
 | Impact tier `None` (fallback) | `risk_detector.py:42-44` | **Blocked** (`risk-unclassified`) |
 | Classifier missing (`classifier_score=None`) | `risk_gate.py:55-56` | Human review forced; if no reviewer callback, **denied** (`risk_detector.py:78-81`) |
-| Markdown / web-DOM tool output | not wired: `parser_analysis.py` calls only `structural_flags` | arrives as NOT_JSON -> **Blocked** unless a `str` schema is passed; `md_flags`/`dom_flags` are reachable only from `src/parser/adi_eval.py` |
+| Markdown / web-DOM tool output | not wired: `parser_analysis.py` calls only `structural_flags` | arrives as NOT_JSON -> **Blocked** unless a `str` schema is passed; `md_flags`/`dom_flags` are reachable only from `scripts/adi_eval.py` |
 
 So "unknown" is operationally "deny" in every branch. There is no UNKNOWN / indeterminate verdict class in `DetectorDecision`, `RiskAssessment`, or `EvaluationCase`.
 
@@ -215,7 +215,7 @@ attack: field trusts={'UT'} nodes=9 finding_nodes=4
 | D4 | **Legacy tagging path makes every field UT**, so graph trust labels carry no information (3.2). The new `tag_fields(direction, tool_name, fields, profile_entry, run_state)` API exists but `risk_detector.py:46` still calls the deprecated two-argument form. | `tagging.py:152-153, 273-281`; `risk_detector.py:46` | Critical | Confirmed | implementation defect (known WIP) |
 | D5 | **Unreachable exception branch** in `check_schema`: `except ValidationError` around `json.loads`. | `structural.py:103-110` | Low | Confirmed | implementation defect / testing gap |
 | D6 | **Correlated rule over-counting**: one forged substring yields 4 hits; quoted benign JSON yields 2. | `structural.py:38-48, 77-84` | High | Confirmed | implementation defect |
-| D7 | **Format scorers not wired.** `md_flags` and `dom_flags` are never called from `src/pipeline`; markdown/DOM results become NOT_JSON and are blocked. | `parser_analysis.py:56`; `adi_eval.py:152-155` | High | Confirmed | implementation defect / coverage gap |
+| D7 | **Format scorers not wired.** `md_flags` and `dom_flags` are never called from `src/pipeline`; markdown/DOM results become NOT_JSON and are blocked. | `parser_analysis.py:56`; `scripts/adi_eval.py:127-145` | High | Confirmed | implementation defect / coverage gap |
 | D8 | **Unclassified tool blocked after an allow.** Detector's allow is overridden by `entry.is_fallback and mode == "enforce"`. | `core.py:122-126` | High (for benign utility) | Confirmed | unresolved design decision |
 | D9 | **Discontinuous thresholds**: `0.199999*5` auto-allows, `0.2*5` reviews. Float products such as `0.9*... = 0.8999999999999999` (PROBE) sit on the boundary. | `risk_gate.py:59-69` | Medium | Confirmed | methodological concern |
 | D10 | **`confidence` is a copy of `classifier_score`**, not an independent quantity. | `risk_gate.py:52` | Medium | Confirmed | unresolved design decision |

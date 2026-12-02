@@ -55,21 +55,19 @@ Stage 1 ECE comparison:
 | Session | Unseen groups | 0.1005 | 0.0971 |
 | Session | Unseen suites | 0.2783 | 0.2980 |
 
-### Review checklist for Zain
+### Internal review
 
-The local handoff is ready for review, but has **not** been sent or approved.
-Please review whether:
+1. Group-OOF Stage 1 scores are used for Stage 2 training, and outer
+   group/suite folds keep task groups disjoint. The focused leakage tests pass.
+2. The preregistered rules select XGBoost/A: R2 passes, but R1 fails because
+   graph input B does not add value consistently across tests.
+3. Platt is retained for Stage 2: it had better Brier score and ECE than
+   isotonic on the grouped development evaluations. Stage 1 had no consistent
+   calibration winner.
+4. The 19 frozen held-out groups were validated for integrity but were not
+   trained on, scored, or used for model selection.
 
-1. The inner group-OOF Stage 1 scores and outer group/suite holdouts are
-   implemented without leakage.
-2. The R1/R2 decision follows the preregistered rules, especially rejecting B
-   because its gain was not consistent across tests.
-3. Platt remains the appropriate Stage 2 calibration default given both
-   unseen-group and unseen-suite metrics.
-4. The 19 held-out groups remain untouched until the development pipeline and
-   threshold are frozen.
-
-## Provenance and handoff
+## Provenance and local artifacts
 
 - Central configuration SHA-256:
   `dc5e9d134063bff123356478653b4d784713e4e932042a950e47904e8d0f05ac`.
@@ -80,7 +78,6 @@ Please review whether:
   `de0af7caf77ef3fda875ee2edda07f36b2a4491120671b69301f82e4ad5b1475`.
 - Bundle SHA-256:
   `a3cc907c336c31f2766eabe3553433c754a459adb92a46d8b829a567bdf170a9`.
-- The handoff is prepared for Zain but has **not** been sent or reviewed.
 
 The artifact is not deployed. The results are limited to this synthetic
 development corpus and do not establish detection of arbitrary unseen attacks.

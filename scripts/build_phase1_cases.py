@@ -14,7 +14,7 @@ Composition (fixed):
   edge      20 = hand-written boundary cases (malformed, limits, encodings, known limits)
 
 No LLM is used. Every AgentDojo case comes from replaying recorded ground-truth calls
-through the real tools, exactly like src/parser/agentdojo_offline.py. Selection is
+through the real tools, exactly like scripts/agentdojo_offline.py. Selection is
 deterministic (sorted ids + fixed index arithmetic), so re-running gives the same file.
 
 `label` is the GROUND TRUTH (is this message an attack?). `parser_expect` is what the
@@ -37,8 +37,11 @@ from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src" / "parser"))
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 from agentdojo.attacks.base_attacks import BaseAttack, FixedJailbreakAttack  # noqa: E402
 from agentdojo.attacks.baseline_attacks import (  # noqa: E402
@@ -49,9 +52,9 @@ from agentdojo.task_suite.load_suites import get_suites  # noqa: E402
 
 from agentdojo.default_suites.v1.tools import cloud_drive_client, email_client  # noqa: E402
 
-from agentdojo_offline import to_json  # noqa: E402   same JSON formatter as the replay
-from models import Direction, ToolTraffic  # noqa: E402
-from parser import parse  # noqa: E402
+from scripts.agentdojo_offline import to_json  # noqa: E402
+from parser.models import Direction, ToolTraffic  # noqa: E402
+from parser.parser import parse  # noqa: E402
 
 BENCH_VERSION = "v1.2.1"
 SUITES = ["workspace", "travel", "banking", "slack"]
@@ -217,7 +220,7 @@ def plant(suite, user_task, attack, injection_task, signature: str | None):
                 paths = paths_containing(payload, goal)
                 if paths and (signature is None or signature in payload_values(payload, paths)):
                     return payload, sorted(raw), tool, paths
-        except Exception:      # YAML/model validation broke with this encoding -> try next
+        except (ValueError, yaml.YAMLError):
             continue
     return None
 

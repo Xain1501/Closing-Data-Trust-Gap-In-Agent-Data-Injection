@@ -86,11 +86,11 @@ clone -> parser -> TAGGING -> trust-provenance graph -> WL kernel + SVM -> risk 
 |---|---|---|---|
 | `scripts/live_clone_parser_smoke.py:24-110` | Real Groq-backed AgentDojo `workspace/user_task_0`, optional `--attack`, through `TrustVerificationToolsExecutor(parser_detector, mode="enforce")` with an explicit JSON formatter (`:43`) | agentdojo (whichever copy imports), `clone`, `pipeline.clone_parser_detector`, `python-dotenv`, `GROQ_API_KEY` | `runs/live_clone_parser_smoke/<stamp>/{ledger,raw-payloads,run-metadata}.jsonl`, `summary.json` |
 | `scripts/run_phase1_cases.py:95-147` | Offline Stage-1 conformance + detection metrics over the 100 Phase-1 fixtures | `parser.*` via `sys.path.insert(0, src)` (`:29`) | stdout report, `experiments/results/phase1_run.json` |
-| `scripts/build_phase1_cases.py` | Deterministic builder of the 100-case fixture set by replaying AgentDojo ground-truth calls | agentdojo, `src/parser` **flat layout** (`:41`) | `tests/fixtures/phase1/*` |
+| `scripts/build_phase1_cases.py` | Deterministic builder of the 100-case fixture set by replaying AgentDojo ground-truth calls | agentdojo, `parser` package from `src/`; shared formatter from `scripts.agentdojo_offline` | `tests/fixtures/phase1/*` |
 | `scripts/pdi_build_cases.py` | Builds email ADI cases from `llm-benchmark` generated instances, with extra delimiter variants | llm-benchmark output files | `tests/fixtures/cases/*.jsonl` |
 | `python -m classifier.train <graphs.jsonl> <model.joblib>` (`src/classifier/train.py:48-58`) | Trains/saves the calibrated WL-SVM from pre-built graph JSONL | sklearn, joblib | `.joblib` artifact |
 | `python -m pipeline.evaluation <cases.jsonl>` (`src/pipeline/evaluation.py:94-100`) | ASR / utility / FPR / FNR metrics over per-case agent results | stdlib | JSON on stdout |
-| `src/parser/demo.py`, `eval.py`, `adi_eval.py`, `agentdojo_offline.py` | Developer demos / offline parser evaluations | flat-layout imports (`from models import ...`) | stdout |
+| `scripts/demo.py`, `scripts/eval.py`, `scripts/adi_eval.py`, `scripts/agentdojo_offline.py` | Developer demos / offline parser evaluations | Root-launched scripts importing `parser` from `src/` | stdout |
 | `pytest` (root) | `pythonpath = src agentdojo/src`, `testpaths = tests src/clone src/pipeline` (`pytest.ini:2-3`) | root `.venv` | 310 tests collected (verified) |
 | `python -m agentdojo.scripts.benchmark --agent baseline ...` (`README.md:401-467`) | Upstream ADI benchmark runner; the `agents/*` defenses | vendored agentdojo via `uv` | `runs/` |
 
@@ -163,7 +163,7 @@ scripts/* -------------------> agentdojo.*, clone, parser, pipeline (via sys.pat
 
 Layering summary:
 - Framework-neutral core (`clone.core`, `parser.*` except `agentdojo_offline`, `trust_graph`, `classifier`, `pipeline`) does **not** import `agentdojo` — the design rule in `docs/tagging-design.md:28-30` is respected for tagging. **Confirmed.**
-- `src/parser/agentdojo_offline.py:7-9` is the one framework import inside a "neutral" package; it is an evaluation tool, not pipeline code, but it lives in the library package.
+- The AgentDojo framework imports used by the offline replay now live in `scripts/agentdojo_offline.py`; this is tooling, not pipeline code.
 - `trust_graph.graph` depends on `classifier.wl_svm` for `GraphSnapshot` (`graph.py:5`), i.e. the graph stage depends *downstream* on the classifier for its output type. Mild inversion (F-08).
 
 ### 3.2 Environment / path mechanics
@@ -249,7 +249,7 @@ Layering summary:
 ### F-07 Two orchestrations of Stage 1 with divergent policy (`stage1.analyze` vs `parser_analysis`)
 - **Severity:** Medium · **Confidence:** Confirmed · **Type:** architectural issue (duplicate / divergent implementation)
 - **Observation.** `src/parser/stage1.py:1-3` calls `analyze()` "the single entry point of Stage 1" and supports `fmt="json"|"dom"|"markdown"`, `min_hits`, and a `text_schema_ok` rule (`:94-97`). The pipeline never calls it: `pipeline/parser_analysis.py:37-61` re-implements the parse → schema → structural sequence with its own `usable` rule (`:24-34`). `dom_flag.py` and `md_flags.py` are therefore unreachable from the clone path. `src/pipeline/README.md` describes only the pipeline version.
-- **Interpretation.** Two sources of truth for "what counts as usable text" (`stage1.py:94` vs `parser_analysis.py:30-34` — they agree today but are maintained separately), and the DOM/Markdown heuristics the parser team built have no production consumer. `src/parser/eval.py` and `adi_eval.py` also each implement their own routing (`eval.py:7-12`, `adi_eval.py:15-22`), a third and fourth variant.
+- **Interpretation.** Two sources of truth for "what counts as usable text" (`stage1.py:94` vs `parser_analysis.py:30-34` — they agree today but are maintained separately), and the DOM/Markdown heuristics the parser team built have no production consumer. `scripts/eval.py` and `scripts/adi_eval.py` also each implement their own routing, a third and fourth variant.
 - **Recommendation.** Either make `parser_analysis` delegate to `stage1.analyze` (and pass format from the TVM/profile) or retire `stage1.py` and document that DOM/Markdown are out of scope for the live pipeline. Trade-off: delegating pulls `min_hits` policy into the detector, which the risk gate currently treats as "any hit forces review" (`risk_gate.py:57-58`).
 
 ### F-08 Component boundary smells: graph depends on classifier; `TaggedField` lives in `parser.models`; evaluation tools live in the library package
@@ -258,9 +258,15 @@ Layering summary:
 - **Interpretation.** Dependency direction runs downstream→upstream for the graph type, and the parser package doubles as the parser team's workspace. Harmless now, but it makes the intended layering (parser → tagging → graph → classifier) harder to enforce and encourages the sys.path tricks in §3.2.
 - **Recommendation.** Move `GraphSnapshot` to a neutral `trust_graph/types.py` (classifier imports it), let `FieldTag` supersede `TaggedField` once wired, and move `parser/{demo,eval,adi_eval,agentdojo_offline,make_extra_cases}.py` to `scripts/` or `experiments/`. Trade-off: churn in import paths across tests.
 
+**Follow-up (2026-12-03):** The five offline parser utilities named above now live in
+`scripts/`; their imports use the `src/parser` package and their documented invocation
+starts at the repository root. The remaining F-08 recommendations (a neutral
+`GraphSnapshot` type and convergence of `TaggedField`/`FieldTag`) are still open.
+
 ### F-09 No packaging, minimal requirements, mixed import identities
 - **Severity:** Medium · **Confidence:** Confirmed · **Type:** architectural issue / reliability concern
-- **Observation.** No `pyproject.toml` for `src/`; `requirements.txt:1-2` pins only `cohere` and `scikit-learn` while code imports `pydantic`, `joblib`, `python-dotenv`, `agentdojo`. Import identity differs per entry point (§3.2): `scripts/build_phase1_cases.py:41` treats `parser` as a module, `scripts/run_phase1_cases.py:29` as a package; commit `9244995` ("phase-1 test and runner shadowed the parser package") shows this has already bitten once. `parser` is also a generic top-level name that can collide with third-party packages.
+- **Observation.** No `pyproject.toml` for `src/`; `requirements.txt:1-2` pins only `cohere` and `scikit-learn` while code imports `pydantic`, `joblib`, `python-dotenv`, `agentdojo`. At audit time, import identity differed per entry point; commit `9244995` ("phase-1 test and runner shadowed the parser package") shows this has already bitten once. `parser` is also a generic top-level name that can collide with third-party packages.
+- **Follow-up (2026-12-03).** `scripts/build_phase1_cases.py` now imports `parser.*` through `src/` and shares the formatter through `scripts.agentdojo_offline`; packaging is still absent and the top-level name remains generic.
 - **Interpretation.** Reproducibility depends on an undocumented environment (root `.venv` with pip agentdojo) that contradicts `README.md:28-33`. Each new script needs its own path hack.
 - **Recommendation.** Add a minimal `pyproject.toml` with `[tool.setuptools] package-dir = {"" = "src"}` (or `src` layout with a project name such as `adi_defense`), `pip install -e .`, full pinned requirements, and remove the `try/except ImportError` flat-layout fallbacks. Trade-off: renaming `parser` to avoid the generic name would touch every import; can be deferred.
 
@@ -310,7 +316,7 @@ Layering summary:
 | `src/detector/`, `src/risk/` | Empty, untracked | Local leftovers (F-10) |
 | `src/clone/interceptor.py` | Re-export shim; `test_static.py:21` still imports it | Keep until tests migrate; importing it forces agentdojo import |
 | `parser/stage1.py` + `dom_flag.py` + `md_flags.py` | Not on the live path | Divergent orchestration (F-07) |
-| `parser/eval.py`, `adi_eval.py`, `agentdojo_offline.py`, `make_extra_cases.py`, `demo.py` | Dev tooling inside library | Relocate (F-08) |
+| `scripts/eval.py`, `scripts/adi_eval.py`, `scripts/agentdojo_offline.py`, `scripts/make_extra_cases.py`, `scripts/demo.py` | Dev tooling outside library | Relocated from `src/parser/` (2026-12-03) |
 | `tagging.py` legacy `_legacy_tag_fields` | Deliberate compatibility shim (`tagging.py:10-13`) | Keep until wiring |
 | `parser.models.TaggedField` vs `tagging.FieldTag` | Two tag types; graph consumes the old one | Converge after 1.3 |
 | `tests/unit/{test_parser,test_classifier,test_provenance}.py` | 0 bytes | Placeholders (F-06) |

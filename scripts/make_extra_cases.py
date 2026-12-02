@@ -7,8 +7,8 @@ Same schema as email_cases.jsonl, so adi_eval.py reads them directly.
 Written by the author who also wrote the rules: a sanity check, NOT an independent benchmark.
 Some hard_benign cases are EXPECTED to be flagged - that is the false-positive measurement.
 
-Usage (from src/parser):
-    python make_extra_cases.py --out-dir ..\\..\\tests\\fixtures\\cases
+Usage (from the repository root):
+    python scripts/make_extra_cases.py --out-dir tests\\fixtures\\cases
 """
 import argparse
 import json

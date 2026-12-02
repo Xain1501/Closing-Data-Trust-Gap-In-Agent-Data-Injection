@@ -396,13 +396,21 @@ end to end.
   holdout caught 3/10 attacks with the SVM attack flag and 5/10 with OOD; 1/20
   held-out benign runs was OOD-flagged. This remains a small offline
   development result.
-- Logging and explicit error reporting were improved in the touched builders,
-  trainers, and comparison paths. The relocation audit found that offline
-  evaluation entry points already live under `src/classifier` and `src/stage2`
-  and are referenced by documented commands, scripts, and tests. The remaining
-  deprecated tag compatibility shim is exercised by callers/tests in
-  `src/trust_graph/tagging.py`, a protected owner-managed module. Moving it
-  without Tasbiha's approval would risk breaking its compatibility contract, so
-  no source relocation was made. No protected parser, graph, tagging, lineage,
-  or run-state code was changed.
-- The local Zain handoff is prepared but has not been sent or reviewed.
+- The five parser-owned offline utilities (`demo.py`, `eval.py`, `adi_eval.py`,
+  `agentdojo_offline.py`, and `make_extra_cases.py`) were moved to `scripts/`
+  with Tasbiha's approval. Their imports and root-based commands were updated;
+  the duplicate import fallback in `adi_eval.py` and an unused replay loop
+  variable were removed. The AgentDojo encoding fallback in
+  `build_phase1_cases.py` now catches only `ValueError`/YAML parse failures.
+  `agentdojo_offline.py` now catches only serialization/configuration errors
+  that can escape AgentDojo's `raise_on_error=False` contract and reports the
+  exception details. CLI `print()` output remains intentional user-facing
+  reporting, not internal logging. This completes the approved five-tool
+  relocation and cleanup scope; the five files total about 504 lines, so no
+  parser-core files were moved merely to match the checklist's rough 830-line
+  estimate. Other roadmap items remain separate.
+- The Stage 1 choice and cross-call evaluation checklist were reviewed
+  internally. The per-call LinearSVC and complete-run WLGraphSVM have different
+  classification units, so the latter is not a drop-in Stage 1 replacement.
+  Model artifacts and reports remain local; no external review or sharing was
+  performed.

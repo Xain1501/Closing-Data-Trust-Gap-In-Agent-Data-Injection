@@ -272,7 +272,7 @@ so a long run of spaces that ends in a non-matching character backtracks polynom
 
 Growth ~x7-8 per doubling (roughly cubic). `dom_flags()` calls this once per `<tag` per line
 with the line prefix as input, so one hostile line (`" " * 2000 + "x<a>"`) stalls the call. Today
-`dom_flags`/`md_flags` are reachable only from `src/parser/adi_eval.py`, `eval.py`, `stage1.py`
+`dom_flags`/`md_flags` are reachable only from `scripts/adi_eval.py`, `scripts/eval.py`, `src/parser/stage1.py`
 (evaluation scripts), not from `pipeline/parser_analysis.py`, so the live clone path is not
 exposed; if DOM text handling is ever wired into the detector this becomes High. Other
 patterns probed (`kv_forgery`, `key_injection`, all `_COUNTED` on `'$` runs, `_variants` on

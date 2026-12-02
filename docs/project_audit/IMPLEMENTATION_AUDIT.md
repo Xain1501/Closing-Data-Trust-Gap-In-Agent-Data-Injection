@@ -186,10 +186,10 @@ All three are documented as heuristics, but the specific over-matches below are 
 
 ## 4. Redundancy (logic that can drift)
 
-- **Markdown combined report** exists twice: `src/parser/stage1.py:52-62` (`_markdown_report`) and `src/parser/adi_eval.py:117-128` (`_md_combined`), byte-for-byte the same algorithm.
+- **Markdown combined report** exists twice: `src/parser/stage1.py:52-62` (`_markdown_report`) and `scripts/adi_eval.py:109-120` (`_md_combined`), byte-for-byte the same algorithm.
 - **"Expand `{"$generate": ...}` payload"**: `scripts/run_phase1_cases.py:39-43` and (per grep) `scripts/build_phase1_cases.py` share the oversize-payload convention; the test imports from `scripts/` via `sys.path` hacks (`tests/unit/test_phase1_cases.py:17-20`).
-- **Two S-score assemblers**: `md_flags.py:78-81`, `dom_flag.py:83-86`, `stage1.py:60-62`, `adi_eval.py:126-128` each recompute `min(1, hits/boundaries)`; a helper on `StructuralReport` would prevent divergence.
-- **Try/except import shims** (`try: from .x import … except ImportError: from x import …`) in every parser module to support "flat-folder layout"; `adi_eval.py:36-39,45-48` even has `except ImportError: from .dom_flag import dom_flags` identical to the `try` body (dead). Informational.
+- **Two S-score assemblers**: `md_flags.py:78-81`, `dom_flag.py:83-86`, `stage1.py:60-62`, `scripts/adi_eval.py:120` each recompute `min(1, hits/boundaries)`; a helper on `StructuralReport` would prevent divergence.
+- **Try/except import shims** (`try: from .x import … except ImportError: from x import …`) remain in parser library modules to support "flat-folder layout". The duplicate nested fallback in the former `src/parser/adi_eval.py` was removed when the tool moved to `scripts/` (2026-12-03). Informational.
 - **Unused import**: `src/pipeline/clone_parser_detector.py:5` imports `ParseStatus` and never uses it.
 - **Two interception entry points**: `src/clone/interceptor.py` is a pure re-export shim of `adapters/agentdojo.py` (fine, but exports the private `_framework_args`).
 

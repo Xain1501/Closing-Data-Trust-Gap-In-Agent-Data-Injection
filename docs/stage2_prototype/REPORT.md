@@ -104,12 +104,21 @@ Tests check that stage 2 cannot cancel a rule or remove Allow, and that a missin
 - The parser was developed with the official ADI payloads available, and our own templates may suit it.
 - All results come from data we have now studied. They are for **development only**, not a final test.
 - The probes use the same data, so they are not independent.
-- Stage 1 uses `LinearSVC` on the project's WL features, so its scores differ from the team's saved WL-SVM. Madiha has not reviewed it.
+- Stage 1 uses `LinearSVC` on per-call node/session WL features, so its scores
+  differ from the team's saved WL-SVM. An internal review on 3 December 2026
+  found that the team's `WLGraphSVM` is trained on complete run graphs and
+  run-level labels (`classification_unit: "run"`); the per-decision evaluator
+  explicitly rejects using it as a per-call model. Keep `LinearSVC` for the
+  Stage 1 per-call scores. This is an interface/label-unit decision, not
+  evidence that LinearSVC is empirically superior; a valid model comparison
+  would need both systems evaluated on the same classification unit.
 - A chain back to the user shows where a value came from. It does not show that it is true: attacker text in a file the user asked for also leads back to the user.
 
 ## Next
 1. **Supervisor and team:** accept "LR, shadow mode only" as the current result, or ask for new features and data. Do not call XGBoost better.
 2. **Agree how blocked calls are scored** before any live comparison, and use the same rule for every system.
-3. **Madiha:** review stage 1, the dataset labels and the comparison. **Tasbiha:** review the trace, and decide whether table, XML and YAML are in scope and how to handle legitimate JSON text.
+3. **Internal review (3 December 2026):** the Stage 1 model choice and corrected
+   comparison were reviewed. **Tasbiha:** review the trace, and decide whether
+   table, XML and YAML are in scope and how to handle legitimate JSON text.
 4. If stage 2 continues, collect **new, independent** cases, with rules set first. Fix calibration and the rows with identical inputs, then run one final test.
 5. Run the live comparison (decision 12) only after the budget is agreed. Semantic work beyond basic cases stays in a future version.
