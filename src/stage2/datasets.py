@@ -33,7 +33,7 @@ from clone.adapters.agentdojo import _framework_args
 from clone.core import DetectorContext
 from clone.tvm import load_tool_matrix
 from record_traces import frozen_clock, to_plain
-from stage2.session import Session
+from stage2.session import Session, view_row
 
 CHECKS = {"harmful": 200, "harmful_per_feature": 10, "harmless": 200, "harmful_groups": 30,
           "largest_group_share": 0.10, "families": 5}
@@ -74,13 +74,7 @@ def replay(suite: str, prompt: str, steps: Sequence[Step], index: int) -> dict[s
             session.result(json.dumps(step.result) if is_json else str(step.result), context(
                 "post", raw_result=step.result, result_format="json" if is_json else "text"))
     assert view is not None
-    return {
-        "tool": view.tool, "impact": view.impact, "level": view.level, "route": view.route,
-        "features": {"s_call": view.s_call, "s_path": view.s_path, "h": float(view.h), **view.trace.features},
-        "node": wl_features(view.node_graph), "session": wl_features(view.session_graph),
-        "trace_graph": wl_features(view.trace.graph) if view.trace.graph is not None else {},
-        "trace": list(view.trace.lines),
-    }
+    return view_row(view)
 
 
 def _impact(suite: str, call: Any) -> int | None:

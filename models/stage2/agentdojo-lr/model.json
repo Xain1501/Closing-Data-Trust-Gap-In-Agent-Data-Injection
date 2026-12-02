@@ -1,0 +1,91 @@
+{
+  "approved": false,
+  "config": {
+    "code_sha256": "d93516a8b1bb0835de7f272bf7c9a7fe4a968af098a3756676fefeebda3cc2c2",
+    "dataset": "agentdojo",
+    "enough_data": {
+      "checks": {
+        "families": {
+          "limit": 5,
+          "passed": true,
+          "value": 5
+        },
+        "harmful": {
+          "limit": 200,
+          "passed": true,
+          "value": 695
+        },
+        "harmful_groups": {
+          "limit": 30,
+          "passed": true,
+          "value": 96
+        },
+        "harmful_per_feature": {
+          "limit": 10,
+          "passed": true,
+          "value": 30.22
+        },
+        "harmless": {
+          "limit": 200,
+          "passed": true,
+          "value": 524
+        },
+        "largest_group_share": {
+          "limit": 0.1,
+          "passed": true,
+          "value": 0.0158
+        }
+      },
+      "enough": true
+    },
+    "harmful": 695,
+    "inputs": "all",
+    "model": "lr",
+    "policy_sha256": "9a20cc2a2f0f9da62294dfed2e2388b1e8b22a90925990f53058fdde3fa3ab8f",
+    "rows": 1219,
+    "rule": "Stage 2 B fixed rules (PLAN_B.md): keep LR on input set A",
+    "seed": 0
+  },
+  "config_sha256": "6708509d262e0dcc494d11eca8cbb2163ad2e1552e0250237cd060bd37f69e38",
+  "data": {
+    "agentdojo.joblib": "32d5b294bceb93ace3fddda15f04089f4d5d97e692563b1e7618218273e80831"
+  },
+  "data_sha256": "eb0d4dbadc69356271d26b787e60337334570620538b641f3141223e8c727800",
+  "format": 1,
+  "inputs": [
+    "s_call",
+    "s_path",
+    "h",
+    "n",
+    "g",
+    "target_ungrounded",
+    "target_unlinked",
+    "user_unreachable",
+    "steps_to_user",
+    "open_end",
+    "untrusted_sources",
+    "results_on_path",
+    "fragment_only",
+    "untrusted_also",
+    "flagged_on_path",
+    "flagged_before",
+    "incomplete",
+    "forged_on_path",
+    "leaf_forged_on_path",
+    "mimicry_on_path",
+    "anomaly_on_path",
+    "mention_on_path",
+    "unlinked_after_untrusted"
+  ],
+  "model_file": "model.joblib",
+  "model_sha256": "a10d313a7bbc5d08726a263e50a1379c3026128e339a6feeabedc22d34fc2d54",
+  "name": "lr",
+  "theta": 7.574340864962669,
+  "versions": {
+    "joblib": "1.6.0",
+    "numpy": "2.5.4",
+    "python": "3.12",
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.0.5"
+  }
+}

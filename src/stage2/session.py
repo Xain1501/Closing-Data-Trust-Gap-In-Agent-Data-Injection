@@ -23,7 +23,7 @@ import math
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from classifier.wl_svm import GraphSnapshot
+from classifier.wl_svm import GraphSnapshot, wl_features
 from clone.core import DetectorContext
 from pipeline.gate_detector import _LINEAGE_LIMIT, GateDetector
 from pipeline.tagging_stage import TaggingResult
@@ -106,10 +106,14 @@ class _RecordingGate(GateDetector):
 
 
 class Session:
-    """One run. Call ``call`` and ``result`` in the order in which they happen."""
+    """One run. Call ``call`` and ``result`` in the order in which they happen.
 
-    def __init__(self, *, max_trace_results: int = 200) -> None:
-        self.gate = _RecordingGate()
+    ``gate`` lets several sessions share one gate (the live run does this). After each
+    event, ``last_decision`` holds the gate's decision, even if a later step fails."""
+
+    def __init__(self, *, max_trace_results: int = 200, gate: "_RecordingGate | None" = None) -> None:
+        self.gate = gate if gate is not None else _RecordingGate()
+        self.last_decision: Any = None
         self.max_trace_results = max_trace_results
         self._run_id: str | None = None
         self._events: list[_Event] = []
@@ -165,7 +169,9 @@ class Session:
         if not context.run_id or self._run_id not in (None, context.run_id):
             raise ValueError("a session holds exactly one run")
         self._run_id = context.run_id
-        assessment = self.gate(payload, context).assessment
+        self.gate.last = None
+        self.last_decision = self.gate(payload, context)
+        assessment = self.last_decision.assessment
         tagged = self.gate.last
         assert tagged is not None
         structural, evidence, fetched_by = tagged.analysis.structural, {}, None
@@ -306,6 +312,17 @@ class Session:
             found["user_unreachable"] = 1.0
         else:
             found["steps_to_user"] = max(found["steps_to_user"], float(steps_to_user))
+
+
+def view_row(view: CallView) -> dict[str, Any]:
+    """The stage 2 inputs of one call, in the same form as the training rows."""
+    return {
+        "tool": view.tool, "impact": view.impact, "level": view.level, "route": view.route,
+        "features": {"s_call": view.s_call, "s_path": view.s_path, "h": float(view.h), **view.trace.features},
+        "node": wl_features(view.node_graph), "session": wl_features(view.session_graph),
+        "trace_graph": wl_features(view.trace.graph) if view.trace.graph is not None else {},
+        "trace": list(view.trace.lines),
+    }
 
 
 def _before(old: _Event, new: _Event) -> bool:

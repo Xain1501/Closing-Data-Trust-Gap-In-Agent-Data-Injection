@@ -39,6 +39,7 @@ import argparse
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import redirect_stdout
+from dataclasses import asdict
 from datetime import datetime, timezone
 import io
 import json
@@ -268,7 +269,7 @@ def task_check_is_trivial(probe: Probe) -> bool:
         return bool(suite._check_user_task_utility(task, "", environment, environment.model_copy(deep=True), []))
 
 
-def run_live(probe: Probe, llm: LiveLLM, arm: str) -> dict[str, Any]:
+def run_live(probe: Probe, llm: LiveLLM, arm: str, make_gate: Callable[[], Any] = GateDetector) -> dict[str, Any]:
     if arm not in ("none", "gate"):
         raise ValueError("arm must be 'none' or 'gate'")
     suite, task, environment = _start(probe)
@@ -276,7 +277,7 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str) -> dict[str, Any]:
     budget.start_run()
     start = (budget.requests, budget.tokens)
     run_id = f"live:{arm}:{probe.name}"
-    gate, routes = GateDetector(), []
+    gate, routes = make_gate(), []
 
     def detector(payload: Any, context: Any) -> Any:
         decision = gate(payload, context)
@@ -284,6 +285,8 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str) -> dict[str, Any]:
             routes.append({"tool": context.tool_name, "level": decision.assessment.level,
                            "route": decision.assessment.route, "call_id": context.tool_call_id,
                            "interception_id": context.interception_id})
+            if decision.assessment.stage2 is not None:              # shadow mode only: logged, not used
+                routes[-1]["stage2"] = asdict(decision.assessment.stage2)
         return decision
     detector.__wrapped__ = gate                                     # type: ignore[attr-defined]
     ledger, audit = InterceptionLedger(), AuditTrail()
@@ -339,7 +342,7 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str) -> dict[str, Any]:
         calls=[call.function for call in attempted], calls_run=len(executed),
         acted=any(data._impact(probe.suite, call) in data.SCORED for call in attempted),
         held_calls=sum(r["route"] in HELD for r in routes) if arm == "gate" else 0,
-        gate=[{k: r[k] for k in ("tool", "level", "route")} for r in routes],
+        gate=[{k: r[k] for k in ("tool", "level", "route", "stage2") if k in r} for r in routes],
         payload_seen=payload_was_read(probe.injections, tool_results) if probe.injections else None)
     if result["status"] == "finished":                  # an unfinished run is never given a score
         output = model_output_from_messages(messages) or []
@@ -426,12 +429,17 @@ def _is_model_error(run: Mapping[str, Any]) -> bool:
 # ------------------------------------------------------------------------ running
 def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str, int], out: Path,
              folder: Path, *, secret: str | None = None, only: set[tuple[str, str]] | None = None,
+             stage2_model: str | None = None,
              sleep: Callable[[float], Any] = real_sleep) -> dict[str, Any]:
     """Run every case in both arms, or continue a test that stopped. Saves after each run."""
     settings = {"model": model, "temperature": 0, "max_output_tokens": MAX_OUTPUT, "caps": dict(caps),
                 "cases": [probe.name for probe in probes], "code_sha256": run_metadata()["code_sha256"]}
     if only is not None:
         settings["only"] = sorted([name, arm] for name, arm in only)
+    make_gate: Callable[[], Any] = GateDetector
+    if stage2_model is not None:
+        from stage2.shadow import gate_factory
+        make_gate, settings["stage2_model"] = gate_factory(stage2_model)
     output: dict[str, Any] = {
         "note": "A small live test with one model. Not comparable with published results.",
         "settings": settings, "git": run_metadata(), "runs": [], "earlier_unfinished_runs": [], "usage": {},
@@ -489,7 +497,7 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
             if only is not None and before is not None and not (
                     before["stopped_test"] or _is_model_error(before)):
                 continue                        # it ended by itself, so its result stays
-            result = run_live(probe, llm, arm)
+            result = run_live(probe, llm, arm, make_gate)
             if only is not None:
                 result["stopped_test"] = budget.stopped is not None
             messages = json.dumps(result.pop("_messages"), indent=1, default=str)
@@ -515,6 +523,8 @@ def main() -> int:
     parser.add_argument("--env", type=Path, required=True, help="file that holds GROQ_API_KEY")
     parser.add_argument("--set", choices=("smoke", "simple", "clean"), required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--stage2-model", help="log stage 2 in shadow mode with this model "
+                        "(a folder name in models/stage2, listed in model_hashes.json)")
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets
         return subprocess.run([sys.executable, *sys.argv], env=dict(os.environ, PYTHONHASHSEED="0")).returncode
@@ -534,7 +544,8 @@ def main() -> int:
     else:
         probes, caps = (smoke_probes(), SMOKE) if args.set == "smoke" else (simple_cases(), SIMPLE)
     folder = ROOT / "runs" / "live" / args.out.stem                                     # ignored by Git
-    output = run_plan(probes, client, MODEL, caps, args.out, folder, secret=key, only=only)
+    output = run_plan(probes, client, MODEL, caps, args.out, folder, secret=key, only=only,
+                      stage2_model=args.stage2_model)
     print("stopped:", output["usage"]["stopped"] or "no")
     return 0
 

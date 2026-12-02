@@ -291,7 +291,7 @@ class InterceptionCore:
             run_id=record.run_id, interception_id=record.interception_id,
             tool_name=entry.tool_name,
             impact=record.impact_tier, route=route, options=options, call_json=payload,
-            user_prompt=user_prompt, evidence_json=evidence_text(assessment),
+            user_prompt=user_prompt, evidence_json=evidence_text(_for_reviewer(assessment)),
             timeout_s=self.review_timeout_s, target_arguments=entry.authority_arguments,
         )
         self.ledger.transition(record, "held", label=decision.label)
@@ -607,6 +607,13 @@ class InterceptionCore:
         if error is not None or decision is None:
             return "Blocked: detector unavailable"
         return _DENIAL_TEXT
+
+
+def _for_reviewer(assessment: Any) -> Any:
+    """Stage 2 runs in shadow mode: its scores are logged but could mislead a reviewer."""
+    if isinstance(assessment, Mapping) and "stage2" in assessment:
+        return {key: value for key, value in assessment.items() if key != "stage2"}
+    return assessment
 
 
 def _requires_assessment(detector: Any) -> bool:

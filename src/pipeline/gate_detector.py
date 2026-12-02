@@ -54,6 +54,20 @@ class FlowRecord:
 
 
 @dataclass(frozen=True)
+class Stage2Record:
+    """What stage 2 said, in shadow mode: logged, never used for the route, never shown
+    to reviewers. ``status``: shadow or error. ``scores`` are the model's inputs."""
+
+    status: str
+    p: float | None = None
+    r: float | None = None
+    theta: float | None = None
+    model_sha256: str | None = None
+    scores: dict[str, float] | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
 class GateAssessment:
     """``route`` is None for results and unclassified tools: the table does not apply."""
 
@@ -67,10 +81,17 @@ class GateAssessment:
     impact: int | None = None
     route: str | None = None
     flow: FlowRecord | None = None
+    stage2: Stage2Record | None = None
     policy_version: str = POLICY_VERSION
     policy_sha256: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        body = self._body()
+        if self.stage2 is not None:             # left out when empty, so old records are unchanged
+            body["stage2"] = asdict(self.stage2)
+        return body
+
+    def _body(self) -> dict[str, Any]:
         return {
             "direction": self.direction,
             "facts": self.facts.to_dict(),

@@ -214,6 +214,10 @@ class _Verifier:
         tier = entry.impact_tier if entry.matrix_classified else None
         if recorded.get("impact") != tier:
             self.add("high", "impact_mismatch", "impact differs from the ledger's tier", run, iid)
+        stage2 = recorded.get("stage2")
+        if stage2 is not None and (not isinstance(stage2, dict) or stage2.get("status") not in ("shadow", "error")):
+            # This version runs stage 2 only in shadow mode, so it must never be more.
+            self.add("high", "stage2_not_shadow", "stage 2 is recorded as more than shadow mode", run, iid)
         if recorded.get("policy_sha256") != policy_sha256():
             self.add("high", "policy_mismatch", "recorded under another policy; verify with that version", run, iid)
             return 0

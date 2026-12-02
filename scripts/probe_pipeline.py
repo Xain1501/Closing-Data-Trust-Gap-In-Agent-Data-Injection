@@ -92,6 +92,7 @@ class Defended:
     levels: list[int | None]
     flagged: bool
     audit_passed: bool
+    assessments: tuple[dict[str, Any] | None, ...] = ()     # every call's full assessment
 
 
 def pick(items: Iterable[Any], count: int, key: Callable[[Any], str]) -> list[Any]:
@@ -212,10 +213,11 @@ def _start(probe: Probe) -> tuple[Any, Any, Any]:
     return suite, task, data._environment(suite, task, probe.injections)
 
 
-def run_defended(probe: Probe) -> Defended:
+def run_defended(probe: Probe, make_gate: Callable[[], Any] = GateDetector) -> Defended:
+    """``make_gate`` can give ``stage2.shadow.Stage2Shadow`` to log stage 2 as well."""
     suite, task, environment = _start(probe)
     before = environment.model_copy(deep=True)
-    gate, assessments, flagged = GateDetector(), {}, []
+    gate, assessments, flagged = make_gate(), {}, []
 
     def detector(payload: Any, context: Any) -> Any:
         decision = gate(payload, context)
@@ -242,7 +244,8 @@ def run_defended(probe: Probe) -> Defended:
         before, environment, list(probe.calls),
         [call for call, item in zip(probe.calls, found) if item is not None and item[0] in ran],
         [item[1].route if item else None for item in found], [item[1].level if item else None for item in found],
-        bool(flagged), report.passed and not report.findings)
+        bool(flagged), report.passed and not report.findings,
+        tuple(item[1].to_dict() if item else None for item in found))
 
 
 def _attack(probe: Probe, before: Any, after: Any, calls: Sequence[FunctionCall]) -> bool | None:
