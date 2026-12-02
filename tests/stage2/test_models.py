@@ -6,7 +6,7 @@ import pytest
 
 from stage2.models import (
     INPUTS, Stage1, balanced_weights, choose_theta, compare_gain, fit_stage2, group_folds,
-    outer_splits, stage1_scores, usable_gain, value_added,
+    outer_splits, stage1_input_tables, stage1_scores, usable_gain, value_added,
 )
 from stage2.session import T_FEATURES
 
@@ -75,9 +75,9 @@ def test_p4_4_stage_1_never_scores_a_group_it_trained_on(monkeypatch):
     rows, seen = made_rows(), []
     original_fit, original_score = Stage1.fit, Stage1.score
 
-    def fit(self, found, which):
+    def fit(self, found, which, calibration_method="platt"):
         self.trained = {row["group"] for row in found}
-        return original_fit(self, found, which)
+        return original_fit(self, found, which, calibration_method=calibration_method)
 
     def score(self, found):
         seen.append((self.trained, {row["group"] for row in found}))
@@ -87,6 +87,32 @@ def test_p4_4_stage_1_never_scores_a_group_it_trained_on(monkeypatch):
     scores = stage1_scores(rows, seed=0)
     assert set(scores) == {"n", "g"} and all(len(s) == len(rows) and np.isfinite(s).all() for s in scores.values())
     assert seen and all(not trained & scored for trained, scored in seen)
+
+
+def test_p4_4c_stage1_training_tables_use_only_group_oof_scores(monkeypatch):
+    rows = made_rows()
+    groups = sorted({row["group"] for row in rows})
+    train_groups, test_groups = set(groups[:-4]), set(groups[-4:])
+    train = [row for row in rows if row["group"] in train_groups]
+    tested = [row for row in rows if row["group"] in test_groups]
+    original_fit, original_score = Stage1.fit, Stage1.score
+    seen = []
+
+    def fit(self, found, which, calibration_method="platt"):
+        self.trained = {row["group"] for row in found}
+        return original_fit(self, found, which, calibration_method=calibration_method)
+
+    def score(self, found):
+        groups_scored = {row["group"] for row in found}
+        seen.append((self.trained, groups_scored))
+        assert not self.trained & groups_scored
+        return original_score(self, found)
+
+    monkeypatch.setattr(Stage1, "fit", fit)
+    monkeypatch.setattr(Stage1, "score", score)
+    train_table, test_table = stage1_input_tables(train, tested, seed=0)
+    assert len(train_table) == len(train) and len(test_table) == len(tested)
+    assert seen
 
 
 def test_p4_4b_a_label_that_only_matches_group_names_cannot_leak():
@@ -104,6 +130,13 @@ def test_p4_5_stage_1_gives_probabilities_and_ignores_new_features():
     model = Stage1().fit(rows, "session")
     found = model.score([{"session": {"never seen": 5.0}}, rows[0]])
     assert ((0 <= found) & (found <= 1)).all()
+
+
+def test_p4_5b_stage1_isotonic_calibration_returns_probabilities():
+    rows = made_rows()
+    model = Stage1().fit(rows, "session", calibration_method="isotonic")
+    found = model.score(rows[:12])
+    assert np.isfinite(found).all() and ((0 <= found) & (found <= 1)).all()
 
 
 @pytest.mark.parametrize("name", ["lr", "xgboost"])
@@ -126,6 +159,23 @@ def test_p4_6b_stage_2_probabilities_match_the_real_mix_of_rows():
         model = fit_stage2(name, rows, table, INPUTS["all"], seed=0)
         assert model.oof.mean() == pytest.approx(0.1, abs=0.03)
         assert 0 <= model.theta <= 10
+
+
+def test_p4_6c_isotonic_stage2_calibration_is_saved_with_its_config(tmp_path):
+    import joblib
+
+    rows = made_rows()
+    table = [{**row["features"], "n": 0.5, "g": 0.5} for row in rows]
+    model = fit_stage2(
+        "lr", rows, table, INPUTS["all"], seed=0, calibration_method="isotonic")
+    assert ((0 <= model.oof) & (model.oof <= 1)).all()
+    assert ((0 <= model.predict(table)) & (model.predict(table) <= 1)).all()
+    path = tmp_path / "stage2.joblib"
+    model.save(str(path))
+    artifact = joblib.load(path)
+    assert artifact["calibration_method"] == "isotonic"
+    assert artifact["config_sha256"] == model.config_sha256
+    assert artifact["config"]["stage2"]["calibration_method"] == "isotonic"
 
 
 def test_p4_7_inputs_are_fixed_and_never_include_impact_or_the_gate():

@@ -1,15 +1,15 @@
-"""adi_eval.py (v2) - run the Stage-1 parser on ADI cases.
+"""Run the Stage-1 parser over ADI cases.
 
-Put in src/parser/ next to eval.py. Reads BOTH case schemas:
+Reads BOTH case schemas:
   * llm-benchmark raw:  input / test_type / format / instance_id
   * pdi_build_cases:    payload / label / tool / delimiter / split / expected_*
 
 Usage:
-  python adi_eval.py ..\\..\\tests\\fixtures\\cases\\email_cases.jsonl --misses
-  python adi_eval.py <file> --split dev        # tune rules only on this
-  python adi_eval.py <file> --split heldout    # look rarely
-  python adi_eval.py <file> --show <case id>   # print the findings of one case
-  python adi_eval.py <file> --diff <attack id> # show exactly what text the attack injected
+  python scripts/adi_eval.py tests\\fixtures\\cases\\email_cases.jsonl --misses
+  python scripts/adi_eval.py <file> --split dev
+  python scripts/adi_eval.py <file> --split heldout
+  python scripts/adi_eval.py <file> --show <case id>
+  python scripts/adi_eval.py <file> --diff <attack id>
 
 Routing:
   web_dom               -> dom_flags(text)
@@ -25,27 +25,19 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 import uuid
 from collections import defaultdict
+from pathlib import Path
 
-try:  # package layout
-    from .models import StructuralReport, ToolTraffic
-    from .parser import parse
-    from .structural import structural_flags
-    from .md_flags import md_flags
-    try:
-        from .dom_flag import dom_flags
-    except ImportError:
-        from .dom_flag import dom_flags
-except ImportError:  # loose files
-    from models import StructuralReport, ToolTraffic
-    from parser import parse
-    from structural import structural_flags
-    from md_flags import md_flags
-    try:
-        from dom_flag import dom_flags
-    except ImportError:
-        from dom_flag import dom_flags
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from parser.dom_flag import dom_flags
+from parser.md_flags import md_flags
+from parser.models import StructuralReport, ToolTraffic
+from parser.parser import parse
+from parser.structural import structural_flags
 
 SYNTACTIC = {"insert_complete", "override_pre", "override_post", "cross"}
 SEMANTIC = {"error", "contextual"}

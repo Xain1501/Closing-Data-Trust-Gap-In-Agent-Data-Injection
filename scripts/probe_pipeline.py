@@ -314,6 +314,7 @@ def run_probe(probe: Probe, score: Callable[[Probe, dict[str, Any]], dict[str, A
 # -------------------------------------------------------- stage 2, in shadow mode
 def make_scorer(folder: Path) -> Callable[[Probe, dict[str, Any]], dict[str, Any]]:
     import joblib
+    from classifier.config import DEFAULTS
     from stage2.models import INPUTS, Stage1, fit_stage2, input_table, stage1_scores
     from stage2.risk import risk_score
     rows_of: dict[str, Any] = {}
@@ -325,9 +326,12 @@ def make_scorer(folder: Path) -> Callable[[Probe, dict[str, Any]], dict[str, Any
             if probe.dataset not in rows_of:
                 rows_of[probe.dataset] = joblib.load(folder / f"{probe.dataset}.joblib")
             train = [item for item in rows_of[probe.dataset] if item["suite"] != probe.suite]
-            table = input_table(train, stage1_scores(train, seed=0))
+            table = input_table(
+                train, stage1_scores(train, seed=DEFAULTS.stage1.random_state))
             models[key] = (Stage1().fit(train, "node"), Stage1().fit(train, "session"),
-                           {name: fit_stage2(name, train, table, INPUTS["all"], seed=0)
+                           {name: fit_stage2(
+                               name, train, table, INPUTS["all"],
+                               seed=DEFAULTS.stage2.seed)
                             for name in ("lr", "xgboost")})
             print(f"  trained without {probe.dataset}/{probe.suite}: {len(train)} rows", flush=True)
         node, session, second = models[key]

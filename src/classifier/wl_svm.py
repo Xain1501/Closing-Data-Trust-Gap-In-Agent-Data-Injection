@@ -20,6 +20,8 @@ from sklearn.feature_extraction import DictVectorizer
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 from sklearn.svm import SVC
 
+from classifier.config import DEFAULTS, config_hash, config_payload
+
 
 @dataclass(frozen=True)
 class GraphSnapshot:
@@ -89,9 +91,9 @@ def _digest(value: object) -> str:
 
 def wl_features(
     graph: GraphSnapshot,
-    iterations: int = 2,
+    iterations: int = DEFAULTS.wl_svm.iterations,
     *,
-    normalize_counts: bool = True,
+    normalize_counts: bool = DEFAULTS.wl_svm.normalize_wl_counts,
 ) -> dict[str, float]:
     """Return deterministic WL subtree label frequencies for iterations 0..h."""
     if iterations < 0:
@@ -173,17 +175,26 @@ class ClassifierResult:
 class WLGraphSVM:
     """WL explicit features + linear SVM with sigmoid probability calibration."""
 
-    def __init__(self, iterations: int = 2, c: float = 1.0, random_state: int = 0) -> None:
+    def __init__(
+        self,
+        iterations: int = DEFAULTS.wl_svm.iterations,
+        c: float = DEFAULTS.wl_svm.c,
+        random_state: int = DEFAULTS.wl_svm.random_state,
+        calibration_method: str = DEFAULTS.wl_svm.calibration_method,
+    ) -> None:
         if iterations < 0 or c <= 0:
             raise ValueError("iterations must be >= 0 and C must be > 0")
+        if calibration_method not in ("sigmoid", "isotonic"):
+            raise ValueError("calibration_method must be 'sigmoid' or 'isotonic'")
         self.iterations = iterations
         self.c = c
         self.random_state = random_state
+        self.calibration_method = calibration_method
         self._vectorizer: DictVectorizer | None = None
         self._model: CalibratedClassifierCV | None = None
         self._training_group_ids: frozenset[str] | None = None
         self._training_unit = "run"
-        self._normalize_wl_counts = True
+        self._normalize_wl_counts = DEFAULTS.wl_svm.normalize_wl_counts
         self._ood_threshold = 0.0
 
     @property
@@ -215,12 +226,13 @@ class WLGraphSVM:
         counts = Counter(labels)
         if set(counts) != {"benign", "attack"}:
             raise ValueError("training labels must contain both 'benign' and 'attack'")
-        folds = min(5, min(counts.values()))
+        folds = min(DEFAULTS.wl_svm.calibration_folds, min(counts.values()))
         if folds < 2:
             raise ValueError("calibrated training needs at least two examples per class")
 
         feature_rows = [
-            wl_features(graph, self.iterations, normalize_counts=True) for graph in graphs
+            wl_features(graph, self.iterations, normalize_counts=DEFAULTS.wl_svm.normalize_wl_counts)
+            for graph in graphs
         ]
         vectorizer = DictVectorizer(sparse=True, sort=True)
         matrix = vectorizer.fit_transform(feature_rows)
@@ -228,7 +240,11 @@ class WLGraphSVM:
         # SVC requires int32 indices for sparse input.
         matrix.indices = matrix.indices.astype("int32", copy=False)
         matrix.indptr = matrix.indptr.astype("int32", copy=False)
-        base = SVC(kernel="linear", C=self.c, class_weight="balanced")
+        base = SVC(
+            kernel=DEFAULTS.wl_svm.kernel,
+            C=self.c,
+            class_weight=DEFAULTS.wl_svm.class_weight,
+        )
         if group_ids is not None:
             if len(set(group_ids)) < folds:
                 raise ValueError("group_ids must contain at least as many groups as calibration folds")
@@ -242,7 +258,7 @@ class WLGraphSVM:
             )
         model = CalibratedClassifierCV(
             estimator=base,
-            method="sigmoid",
+            method=self.calibration_method,
             cv=calibration_cv,
         )
         model.fit(matrix, list(labels))
@@ -250,14 +266,16 @@ class WLGraphSVM:
         self._model = model
         self._training_group_ids = frozenset(group_ids) if group_ids is not None else None
         self._training_unit = "run"
-        self._normalize_wl_counts = True
-        self._ood_threshold = self._calibrate_ood_threshold(feature_rows, group_ids)
+        self._normalize_wl_counts = DEFAULTS.wl_svm.normalize_wl_counts
+        self._ood_threshold = self._calibrate_ood_threshold(
+            feature_rows, group_ids, DEFAULTS.wl_svm.novelty_percentile)
         return self
 
     @staticmethod
     def _calibrate_ood_threshold(
         feature_rows: Sequence[Mapping[str, float]],
         group_ids: Sequence[str] | None,
+        percentile: float = DEFAULTS.wl_svm.novelty_percentile,
     ) -> float:
         """Calibrate novelty from features absent in other training groups."""
         feature_groups: dict[str, set[str]] = {}
@@ -282,7 +300,7 @@ class WLGraphSVM:
         # examples; novel examples above the observed benign/attack variation
         # envelope abstain rather than receiving a potentially misleading label.
         ordered = sorted(scores)
-        percentile_index = math.ceil(0.95 * len(ordered)) - 1
+        percentile_index = math.ceil(percentile * len(ordered)) - 1
         return float(ordered[percentile_index])
 
     def predict(self, graph: GraphSnapshot) -> ClassifierResult:
@@ -315,14 +333,23 @@ class WLGraphSVM:
     def save(self, path: str | Path) -> None:
         if self._model is None or self._vectorizer is None:
             raise RuntimeError("cannot save an unfitted classifier")
+        effective = config_payload(wl_svm={
+            "iterations": self.iterations,
+            "c": self.c,
+            "random_state": self.random_state,
+            "calibration_method": self.calibration_method,
+        })
         joblib.dump({
-            "format_version": 4,
-            "feature_schema_version": 2,
+            "format_version": DEFAULTS.wl_svm.artifact_format_version,
+            "feature_schema_version": DEFAULTS.wl_svm.feature_schema_version,
             "training_unit": self._training_unit,
             "ood_threshold": self._ood_threshold,
             "iterations": self.iterations,
             "c": self.c,
             "random_state": self.random_state,
+            "calibration_method": self.calibration_method,
+            "config": effective,
+            "config_sha256": config_hash(effective),
             "vectorizer": self._vectorizer,
             "model": self._model,
             "training_group_ids": (
@@ -337,6 +364,7 @@ class WLGraphSVM:
         if not isinstance(artifact, dict):
             raise ValueError("unsupported classifier artifact")
         artifact_version = artifact.get("format_version")
+        calibration_method = "sigmoid"
         if artifact_version in (1, 2):
             normalize_wl_counts = False
             training_unit = "run"
@@ -360,6 +388,23 @@ class WLGraphSVM:
             normalize_wl_counts = True
             training_unit = "run"
             ood_threshold = float(artifact["ood_threshold"])
+            calibration_method = "sigmoid"
+        elif (
+            artifact_version == DEFAULTS.wl_svm.artifact_format_version
+            and artifact.get("feature_schema_version") == DEFAULTS.wl_svm.feature_schema_version
+            and artifact.get("training_unit") == "run"
+            and not isinstance(artifact.get("ood_threshold"), bool)
+            and isinstance(artifact.get("ood_threshold"), (int, float))
+            and math.isfinite(artifact["ood_threshold"])
+            and 0.0 <= artifact["ood_threshold"] <= 1.0
+            and artifact.get("calibration_method") in ("sigmoid", "isotonic")
+            and isinstance(artifact.get("config"), dict)
+            and artifact.get("config_sha256") == config_hash(artifact["config"])
+        ):
+            normalize_wl_counts = True
+            training_unit = "run"
+            ood_threshold = float(artifact["ood_threshold"])
+            calibration_method = artifact["calibration_method"]
         else:
             raise ValueError("unsupported or incompatible classifier artifact")
         if artifact_version in (1, 2):
@@ -368,6 +413,7 @@ class WLGraphSVM:
             iterations=artifact["iterations"],
             c=artifact["c"],
             random_state=artifact["random_state"],
+            calibration_method=calibration_method,
         )
         instance._vectorizer = artifact["vectorizer"]
         instance._model = artifact["model"]

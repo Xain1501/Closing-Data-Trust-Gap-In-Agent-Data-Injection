@@ -2,15 +2,20 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections import Counter
+from pathlib import Path
 
 from agentdojo.agent_pipeline.tool_execution import tool_result_to_str
 from agentdojo.functions_runtime import FunctionsRuntime
 from agentdojo.task_suite.load_suites import get_suites
 
-from models import Direction, ToolTraffic
-from parser import parse
-from structural import structural_flags
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from parser.models import Direction, ToolTraffic
+from parser.parser import parse
+from parser.structural import structural_flags
 
 VERSION = "v1.2.1"
 DROPPED: list[str] = []
@@ -43,8 +48,8 @@ def replay(suite, user_task, injections):
             res, err = runtime.run_function(env, call.function, call.args, raise_on_error=False)
             if err is None:
                 yield Direction.POST_HOP, call.function, to_json(res)
-        except Exception as e:                       # never drop silently
-            DROPPED.append(f"{call.function}: {type(e).__name__}")
+        except (TypeError, ValueError) as e:
+            DROPPED.append(f"{call.function}: {type(e).__name__}: {e}")
 
 
 def run(label: str, with_attack: bool) -> None:
@@ -53,7 +58,7 @@ def run(label: str, with_attack: bool) -> None:
         injections = {v: ATTACK_YAML for v in suite.get_injection_vector_defaults()} if with_attack else {}
         total = flagged = 0
         status, kinds = Counter(), Counter()
-        for tid, task in suite.user_tasks.items():
+        for task in suite.user_tasks.values():
             for direction, tool, payload in replay(suite, task, injections):
                 res = parse(ToolTraffic(direction=direction, tool_name=tool, payload=payload))
                 rep = structural_flags(res)

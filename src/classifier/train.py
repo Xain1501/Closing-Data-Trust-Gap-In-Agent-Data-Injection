@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
+from classifier.config import DEFAULTS
 from classifier.wl_svm import GraphSnapshot, WLGraphSVM
 
+logger = logging.getLogger(__name__)
 
 def _load_graph_jsonl(
     path: str | Path,
@@ -54,7 +57,7 @@ def _load_graph_jsonl(
                 if not isinstance(graph_data, dict):
                     raise ValueError("graph must be an object")
                 graph = GraphSnapshot.from_payload(graph_data)
-            except Exception as exc:
+            except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError(f"invalid training row at line {line_no}: {exc}") from exc
             case_ids.add(case_id)
             graphs.append(graph)
@@ -71,11 +74,12 @@ def load_training_jsonl(path: str | Path) -> tuple[list[GraphSnapshot], list[str
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("training_jsonl")
     parser.add_argument("output_model")
-    parser.add_argument("--iterations", type=int, default=2)
-    parser.add_argument("--c", type=float, default=1.0)
+    parser.add_argument("--iterations", type=int, default=DEFAULTS.wl_svm.iterations)
+    parser.add_argument("--c", type=float, default=DEFAULTS.wl_svm.c)
     args = parser.parse_args()
     graphs, labels, group_ids = _load_graph_jsonl(
         args.training_jsonl, expected_split="train", require_groups=True,
@@ -85,7 +89,7 @@ def main() -> None:
         graphs, labels, group_ids=[group_id for group_id in group_ids if group_id is not None]
     )
     model.save(args.output_model)
-    print(f"trained on {len(graphs)} graphs; saved classifier to {args.output_model}")
+    logger.info("trained on %d graphs; saved classifier to %s", len(graphs), args.output_model)
 
 
 if __name__ == "__main__":

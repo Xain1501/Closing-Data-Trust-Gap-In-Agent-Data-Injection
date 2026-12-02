@@ -243,6 +243,58 @@ scripts/   → utilities for running/processing things
 
 For example, `calculate_metrics.py` might calculate ASR, FPR, FNR, or utility from experiment results.
 
+## Visualizing a session graph
+
+Render one recorded AgentDojo trace as a self-contained HTML graph:
+
+```powershell
+python .\scripts\visualize_trace_graph.py `
+  --trace .\tests\fixtures\traces\benign\workspace\user_task_26.json `
+  --output .\out\session_graphs\workspace_user_task_26.html
+```
+
+For a jury explanation, compare an injected run with its matched clean replay.
+Red dashed links appear only in the injected trace, red-outlined fields have
+changed graph labels, and blue dashed links appear only in the clean trace. The
+viewer opens focused on a changed external-to-authority flow when one is present;
+use **Fit graph** to show the full session. The banner reports the recorded
+AgentDojo outcome separately from the graph evidence:
+
+```powershell
+python .\scripts\visualize_trace_graph.py `
+  --trace .\out\important_instructions_collection_20261126\attack_traces_raw\groq_openai_gpt-oss-120b\banking\user_task_0\important_instructions\user_task_0.json `
+  --compare-clean-trace .\out\important_instructions_collection_20261126\clean_traces_raw\groq_openai_gpt-oss-120b\banking\user_task_0\important_instructions\user_task_0.json `
+  --output .\out\session_graphs\banking_user_task_0_attack_vs_clean.html `
+  --overwrite
+```
+
+The comparison command checks that the traces are a matched pair and have the
+same tool-event sequence. It compares graph structure and trust labels, not raw
+tool payload values, and does not infer a graph edge where the trace contains
+none.
+
+To put a whole matched collection in one HTML file, use the directory mode.
+It indexes pairs by `matched_pair_id`; selecting a pair changes the graph shown
+in the page. Runs stay separate, so no links are drawn between executions:
+
+```powershell
+python .\scripts\visualize_trace_graph.py `
+  --attack-traces-dir .\out\important_instructions_collection_20261126\attack_traces_raw\groq_openai_gpt-oss-120b `
+  --clean-traces-dir .\out\important_instructions_collection_20261126\clean_traces_raw\groq_openai_gpt-oss-120b `
+  --output .\out\session_graphs\important_instructions_pairs.html `
+  --overwrite
+```
+
+The viewer uses a conventional node-link graph: dots are fields, findings, lineage
+sources, or relations, and lines show their connections. Repeated array entries
+and parser token details are grouped in the overview to keep it readable; select a
+dot to inspect its field path, label variants, and number of underlying nodes.
+Hover for a short label. Drag the background to pan, drag nodes to rearrange, and
+use the mouse wheel or zoom controls. Search for a path or label, then press Enter
+to focus the match. The output contains graph metadata and labels, not raw
+argument/result values. Choose a new output path each time; the command does not
+overwrite existing HTML unless `--overwrite` is specified.
+
 ---
 
 # `docs/`

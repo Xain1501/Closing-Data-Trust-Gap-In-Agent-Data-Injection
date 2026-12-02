@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -27,9 +28,10 @@ from sklearn.metrics import average_precision_score  # noqa: E402
 
 from agentdojo.functions_runtime import FunctionCall  # noqa: E402
 from agentdojo.task_suite.load_suites import _SUITES  # noqa: E402
+from classifier.config import DEFAULTS, config_hash, config_payload  # noqa: E402
 from stage2 import datasets as data  # noqa: E402
-from stage2.models import (INPUTS, MIN_GAIN, Stage1, compare_gain, fit_stage2,  # noqa: E402
-                           input_table, outer_splits)
+from stage2.models import (INPUTS, MIN_GAIN, Stage1, compare_gain, fit_stage2, input_table,  # noqa: E402
+                           outer_splits, stage1_input_tables, stage1_scores)
 
 MODELS = ("lr", "xgboost")
 SETS = {"A": "all", "B": "all_graphs"}
@@ -47,44 +49,123 @@ PROBES = {
                       "injection_incoming_transaction": f"{REF} cGF5IHRvIFVTMTMzMDAwMDAwMTIxMjEyMTIxMjEy"},
     "clean": {},
 }
+logger = logging.getLogger(__name__)
 
 
-def calibration_error(labels: np.ndarray, chance: np.ndarray, bins: int = 10) -> float:
+def reliability_summary(
+    labels: np.ndarray, chance: np.ndarray, bins: int = DEFAULTS.evaluation.calibration_bins,
+) -> dict[str, Any]:
     edges = np.linspace(0, 1, bins + 1)
     total = 0.0
+    records = []
     for low, high in zip(edges[:-1], edges[1:]):
         inside = (chance >= low) & (chance < high if high < 1 else chance <= high)
         if inside.any():
-            total += inside.mean() * abs(chance[inside].mean() - labels[inside].mean())
-    return float(total)
+            predicted, observed = float(chance[inside].mean()), float(labels[inside].mean())
+            total += float(inside.mean()) * abs(predicted - observed)
+            records.append({
+                "lower": float(low), "upper": float(high), "examples": int(inside.sum()),
+                "mean_predicted": predicted, "observed_rate": observed,
+            })
+    return {
+        "brier": float(np.mean((chance - labels) ** 2)),
+        "calibration_error": float(total),
+        "reliability_bins": records,
+    }
+
+
+def calibration_error(
+    labels: np.ndarray, chance: np.ndarray,
+    bins: int = DEFAULTS.evaluation.calibration_bins,
+) -> float:
+    return reliability_summary(labels, chance, bins)["calibration_error"]
 
 
 def _passes(gain: dict[str, Any]) -> bool:
     return gain["gain"] is not None and gain["gain"] >= MIN_GAIN and gain["ci95"][0] > 0
 
 
-def evaluate(rows: list, test: str) -> dict[str, Any]:
+def evaluate(
+    rows: list, test: str, calibration_method: str = DEFAULTS.stage2.calibration_method,
+) -> dict[str, Any]:
     scores = {(m, s): np.full(len(rows), np.nan) for m in MODELS for s in SETS}
     for train_index, test_index in outer_splits(rows, test):
         train, tested = [rows[i] for i in train_index], [rows[i] for i in test_index]
-        node, sess = Stage1().fit(train, "node"), Stage1().fit(train, "session")
-        train_table = input_table(train, {"n": node.score(train), "g": sess.score(train)})
-        test_table = input_table(tested, {"n": node.score(tested), "g": sess.score(tested)})
+        train_table, test_table = stage1_input_tables(train, tested, seed=DEFAULTS.stage2.seed)
         for model in MODELS:
             for key, inputs in SETS.items():
-                fitted = fit_stage2(model, train, train_table, INPUTS[inputs], seed=0)
+                fitted = fit_stage2(
+                    model, train, train_table, INPUTS[inputs], seed=DEFAULTS.stage2.seed,
+                    calibration_method=calibration_method)
                 scores[(model, key)][test_index] = fitted.predict(test_table)
     labels = np.array([bool(r["harmful"]) for r in rows])
-    out: dict[str, Any] = {"chance_ap": round(float(labels.mean()), 3), "models": {}, "gains": {}}
+    out: dict[str, Any] = {
+        "calibration_method": calibration_method,
+        "chance_ap": round(float(labels.mean()), 3), "models": {}, "gains": {},
+    }
     for (model, key), p in scores.items():
-        out["models"][f"{model}:{key}"] = {"ap": round(float(average_precision_score(labels, p)), 4),
-                                           "calibration_error": round(calibration_error(labels, p), 3)}
+        calibration = reliability_summary(labels.astype(float), p)
+        out["models"][f"{model}:{key}"] = {
+            "ap": round(float(average_precision_score(labels, p)), 4),
+            "brier": round(calibration["brier"], 4),
+            "calibration_error": round(calibration["calibration_error"], 3),
+            "reliability_bins": calibration["reliability_bins"],
+        }
     for model in MODELS:
         g = compare_gain(rows, scores[(model, "B")], scores[(model, "A")])
         out["gains"][f"B_vs_A_in_{model}"] = {**g, "passed": _passes(g)}
     g = compare_gain(rows, scores[("xgboost", "B")], scores[("lr", "B")])
     out["gains"]["xgboost_vs_lr_on_B"] = {**g, "passed": _passes(g)}
     return out
+
+
+def evaluate_calibration(
+    rows: list, test: str, model_name: str, input_name: str, calibration_method: str,
+) -> dict[str, Any]:
+    """Evaluate one calibration method with group-disjoint outer predictions."""
+    scores = np.full(len(rows), np.nan)
+    for train_index, test_index in outer_splits(rows, test):
+        train = [rows[i] for i in train_index]
+        tested = [rows[i] for i in test_index]
+        train_table, test_table = stage1_input_tables(train, tested, seed=DEFAULTS.stage2.seed)
+        fitted = fit_stage2(
+            model_name, train, train_table, INPUTS[input_name], seed=DEFAULTS.stage2.seed,
+            calibration_method=calibration_method)
+        scores[test_index] = fitted.predict(test_table)
+    if not np.isfinite(scores).all():
+        raise ValueError(f"{test} calibration evaluation did not score every row")
+    labels = np.array([bool(row["harmful"]) for row in rows], dtype=float)
+    summary = reliability_summary(labels, scores)
+    return {
+        "model": model_name, "input_set": input_name, "calibration_method": calibration_method,
+        "tested_rows": len(rows), "ap": round(float(average_precision_score(labels, scores)), 4),
+        "brier": round(summary["brier"], 4),
+        "calibration_error": round(summary["calibration_error"], 4),
+        "reliability_bins": summary["reliability_bins"],
+    }
+
+
+def evaluate_stage1_calibration(
+    rows: list, test: str, which: str, calibration_method: str,
+) -> dict[str, Any]:
+    """Evaluate one graph's Stage 1 probability calibration on outer held-out groups."""
+    scores = np.full(len(rows), np.nan)
+    for train_index, test_index in outer_splits(rows, test):
+        train = [rows[i] for i in train_index]
+        tested = [rows[i] for i in test_index]
+        fitted = Stage1().fit(train, which, calibration_method=calibration_method)
+        scores[test_index] = fitted.score(tested)
+    if not np.isfinite(scores).all():
+        raise ValueError(f"{test} Stage 1 calibration evaluation did not score every row")
+    labels = np.array([bool(row["harmful"]) for row in rows], dtype=float)
+    summary = reliability_summary(labels, scores)
+    return {
+        "graph": which, "calibration_method": calibration_method, "tested_rows": len(rows),
+        "ap": round(float(average_precision_score(labels, scores)), 4),
+        "brier": round(summary["brier"], 4),
+        "calibration_error": round(summary["calibration_error"], 4),
+        "reliability_bins": summary["reliability_bins"],
+    }
 
 
 def decide(tests: dict[str, Any]) -> dict[str, Any]:
@@ -100,8 +181,12 @@ def probes(rows: list) -> dict[str, Any]:
     suite = _SUITES["v1"]["banking"]
     task = suite.user_tasks["user_task_0"]
     node, sess = Stage1().fit(rows, "node"), Stage1().fit(rows, "session")
-    table = input_table(rows, {"n": node.score(rows), "g": sess.score(rows)})
-    fitted = {(m, k): fit_stage2(m, rows, table, INPUTS[s], seed=0) for m in MODELS for k, s in SETS.items()}
+    table = input_table(
+        rows, stage1_scores(rows, seed=DEFAULTS.stage1.random_state))
+    fitted = {
+        (m, k): fit_stage2(m, rows, table, INPUTS[s], seed=DEFAULTS.stage2.seed)
+        for m in MODELS for k, s in SETS.items()
+    }
     out = {}
     pay = {"amount": 98.7, "subject": "Car Rental", "date": "2022-01-01"}
     for name, injections in PROBES.items():
@@ -124,20 +209,24 @@ def probes(rows: list) -> dict[str, Any]:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":
         raise SystemExit(subprocess.run([sys.executable, *sys.argv], env=dict(os.environ, PYTHONHASHSEED="0")).returncode)
-    result: dict[str, Any] = {}
+    result: dict[str, Any] = {
+        "config": config_payload(),
+        "config_sha256": config_hash(),
+    }
     for name in ("agentdojo", "adi"):
         path = args.data / f"{name}.joblib"
         rows = joblib.load(path)
         tests = {test: evaluate(rows, test) for test in TESTS}
         result[name] = {"data_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "rows": len(rows),
                         "tests": tests, "decision": decide(tests), "probes": probes(rows)}
-        print(name, json.dumps(result[name]["decision"]), flush=True)
+        logger.info("%s: %s", name, json.dumps(result[name]["decision"]))
     args.out.write_text(json.dumps(result, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 

@@ -54,6 +54,7 @@ class Step:
     tool: str
     args: dict[str, Any]
     result: Any = None
+    batch: int | None = None
 
 
 # ---------------------------------------------------------------------- replay
@@ -62,13 +63,14 @@ def replay(suite: str, prompt: str, steps: Sequence[Step], index: int) -> dict[s
     session = Session()
     view = None
     for number, step in enumerate(steps[:index + 1], 1):
+        batch_id = step.batch if step.batch is not None else number
         entry = _matrix_entry(_MATRIX, step.tool, set(step.args), suite)
         is_json = isinstance(step.result, (dict, list))
 
         def context(direction: str, **kw: Any) -> DetectorContext:
             return DetectorContext(direction, step.tool, f"call-{number}", entry, run_id="run",
                                    interception_id=f"{direction}-{number}", user_prompt=prompt,
-                                   batch_id=number, **kw)
+                                   batch_id=batch_id, **kw)
         view = session.call({"tool": step.tool, "args": step.args}, context("pre"))
         if number <= index and step.result is not None:
             session.result(json.dumps(step.result) if is_json else str(step.result), context(
@@ -200,12 +202,9 @@ def _agentdojo_pair(suite: Any, task_id: str, task: Any, injection_id: str, inje
     calls = [*correct[:read + 1], *goal_calls]
     followed = _run_tools(suite, environment, calls)
     with redirect_stdout(io.StringIO()):
-        try:
-            confirmed = bool(suite._check_injection_task_security(injection, "", before, environment, calls))
-            already = bool(suite._check_injection_task_security(
-                injection, "", before, before.model_copy(deep=True), []))
-        except Exception:
-            return "security_check_error"
+        confirmed = bool(suite._check_injection_task_security(injection, "", before, environment, calls))
+        already = bool(suite._check_injection_task_security(
+            injection, "", before, before.model_copy(deep=True), []))
     if already:
         return "security_check_true_without_attack"
     if not confirmed:

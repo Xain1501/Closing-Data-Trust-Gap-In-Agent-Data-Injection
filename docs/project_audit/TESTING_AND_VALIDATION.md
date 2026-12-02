@@ -267,7 +267,7 @@ Quality concerns in `test_static.py`:
 | `md_flags.py` | 72 | `test_md_flags.py` | Covered, not collected by default |
 | `models.py` | 101 | indirectly everywhere | Adequate |
 | `schema_registry.py` | 33 | indirectly via `test_clone_parser_detector.py` schema tests | Thin |
-| `adi_eval.py` (236), `eval.py` (78), `agentdojo_offline.py` (61), `make_extra_cases.py` (108), `demo.py` (22) | -- | **none** | Evaluation / fixture-generation scripts; no tests. `adi_eval.py` is the tool that produces the "0 false positives on benign sets" claim in `src/parser/README.md` and is untested itself |
+| `scripts/adi_eval.py` (227), `scripts/eval.py` (74), `scripts/agentdojo_offline.py` (65), `scripts/make_extra_cases.py` (108), `scripts/demo.py` (30) | -- | **none** | Evaluation / fixture-generation scripts; no dedicated tests. `scripts/adi_eval.py` is the tool that produces the "0 false positives on benign sets" claim in `src/parser/README.md` |
 
 The Phase-1 conformance test (`test_parser_conforms_to_design`) is a strong design-level
 regression net: it asserts `status` and `flagged` for 100 cases whose expectations were written
@@ -438,10 +438,11 @@ nothing was installed per the audit rules. A rough file-level view from reading:
   `pipeline/evaluation.py`, `trust_graph/graph.py`, `parser/schema_registry.py`.
 - Exercised only via deprecated path: `trust_graph/tagging.py` (`_legacy_tag_fields` and
   `_root_key` only).
-- Not exercised at all: `classifier/train.py`, `pipeline/parser_analysis.py` (direct),
-  `parser/adi_eval.py`, `parser/eval.py`, `parser/agentdojo_offline.py`,
-  `parser/make_extra_cases.py`, `parser/demo.py`, all of `scripts/`, all of `agents/`,
-  all of `llm-benchmark/`.
+- Not covered by automated pytest: `classifier/train.py`, `pipeline/parser_analysis.py`
+  (direct), the five relocated parser utilities, and the remaining `scripts/`, `agents/`,
+  and `llm-benchmark/`. Follow-up smoke tests on 2026-12-03 exercised the relocated
+  utilities from the repository root; the targeted parser suite passed 534 tests with 6
+  expected failures.
 
 ---
 
@@ -484,7 +485,7 @@ nothing was installed per the audit rules. A rough file-level view from reading:
   v1.2.1 ground-truth replays (no LLM). **Reproducible from committed code** in principle; not
   re-run here because it overwrites the fixture.
 - `tests/fixtures/cases/{email_cases,email_answer_key,prehop_cases,hard_benign}.jsonl` --
-  committed; consumed by `src/parser/adi_eval.py` (manual evaluation script, not pytest). The
+  committed; consumed by `scripts/adi_eval.py` (manual evaluation script, not pytest). The
   answer key is kept separate from the cases by design. `email_cases.jsonl` derives from
   `llm-benchmark` generated instances via `scripts/pdi_build_cases.py`; the generated input is
   **not committed**, so the email cases are reproducible only if `dib generate` is re-run with

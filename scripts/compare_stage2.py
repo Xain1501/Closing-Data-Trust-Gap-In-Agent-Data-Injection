@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 import json
+import logging
 from pathlib import Path
 import sys
 from time import time
@@ -21,6 +22,7 @@ import joblib  # noqa: E402
 import numpy as np  # noqa: E402
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score  # noqa: E402
 
+from classifier.config import DEFAULTS, config_hash, config_payload  # noqa: E402
 from stage2.models import (  # noqa: E402
     INPUTS, Stage1, compare_gain, fit_stage2, input_table, outer_splits, stage1_scores,
     usable_gain, value_added,
@@ -36,10 +38,12 @@ MODELS = {
     "xgboost_without_g": ("xgboost", "without_g"), "xgboost": ("xgboost", "all"),
 }
 MAIN = ("lr_without_t", "lr", "xgboost_without_t", "xgboost")
+logger = logging.getLogger(__name__)
 
 
 def calibration_error(labels: np.ndarray, chance: np.ndarray) -> float:
-    bins = np.minimum((chance * 10).astype(int), 9)
+    count = DEFAULTS.evaluation.calibration_bins
+    bins = np.minimum((chance * count).astype(int), count - 1)
     return float(sum((bins == b).mean() * abs(chance[bins == b].mean() - labels[bins == b].mean())
                      for b in np.unique(bins)))
 
@@ -65,20 +69,23 @@ def evaluate(rows: list, test: str, names: tuple[str, ...]) -> dict[str, Any]:
             skipped += 1
             continue
         began = time()
-        train_table = input_table(train, stage1_scores(train, seed=0))
+        train_table = input_table(
+            train, stage1_scores(train, seed=DEFAULTS.stage1.random_state))
         test_table = input_table(tested, {"n": Stage1().fit(train, "node").score(tested),
                                           "g": Stage1().fit(train, "session").score(tested)})
         impact = np.array([row["impact"] for row in tested])
         for name in names:
             kind, inputs = MODELS[name]
-            model = fit_stage2(kind, train, train_table, INPUTS[inputs], seed=0)
+            model = fit_stage2(
+                kind, train, train_table, INPUTS[inputs], seed=DEFAULTS.stage2.seed)
             p = model.predict(test_table)
             chance[name] += p.tolist()
             hold[name] += ((p * impact >= model.theta) & (impact >= 5)).tolist()
             thetas[name].append(round(model.theta, 4))
         order += test_index
         families += [next((r["family"] for r in tested if r["harmful"]), "none")] * len(tested)
-        print(f"  {test} {number}: train {len(train)}, test {len(tested)}, {time() - began:.0f} s", flush=True)
+        logger.info("%s fold %d: train %d, test %d (%.0f s)",
+                    test, number, len(train), len(tested), time() - began)
 
     tested = [rows[i] for i in order]
     labels = labels_all[order]
@@ -141,14 +148,20 @@ def decide(tests: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    summary: dict[str, Any] = {"note": "Scripted calls, no LLM. Not live attack success rates."}
+    settings = config_payload()
+    summary: dict[str, Any] = {
+        "note": "Scripted calls, no LLM. Not live attack success rates.",
+        "config": settings,
+        "config_sha256": config_hash(settings),
+    }
     for dataset in ("agentdojo", "adi"):
         rows = joblib.load(args.data / f"{dataset}.joblib")
-        print(dataset, len(rows), flush=True)
+        logger.info("%s: %d rows", dataset, len(rows))
         tests = {name: evaluate(rows, name, tuple(MODELS)) for name in ("groups", "suites")}
         if dataset == "adi":
             tests["families"] = evaluate(rows, "families", MAIN)

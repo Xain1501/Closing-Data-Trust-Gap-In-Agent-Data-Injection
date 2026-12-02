@@ -27,6 +27,7 @@ import joblib  # noqa: E402
 import numpy as np  # noqa: E402
 from sklearn.metrics import average_precision_score, roc_auc_score  # noqa: E402
 
+from classifier.config import DEFAULTS  # noqa: E402
 from stage2.models import (  # noqa: E402
     INPUTS, Stage1, compare_gain, fit_stage2, input_table, outer_splits, stage1_scores,
     usable_gain, value_added,
@@ -50,12 +51,14 @@ def evaluate(rows: list, test: str) -> dict[str, Any]:
     hold: dict[str, list[bool]] = {"lr": [], "xgboost": []}
     for number, (train_index, test_index) in enumerate(outer_splits(rows, test)):
         train, tested = [rows[i] for i in train_index], [rows[i] for i in test_index]
-        table = input_table(train, stage1_scores(train, seed=0))
+        table = input_table(
+            train, stage1_scores(train, seed=DEFAULTS.stage1.random_state))
         test_table = input_table(tested, {"n": Stage1().fit(train, "node").score(tested),
                                           "g": Stage1().fit(train, "session").score(tested)})
         impact = np.array([row["impact"] for row in tested])
         for name in chance:
-            model = fit_stage2(name, train, table, INPUTS["all"], seed=0)
+            model = fit_stage2(
+                name, train, table, INPUTS["all"], seed=DEFAULTS.stage2.seed)
             p = model.predict(test_table)
             chance[name] += p.tolist()
             hold[name] += (p * impact >= model.theta).tolist()

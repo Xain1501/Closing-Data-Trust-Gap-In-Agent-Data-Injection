@@ -10,5 +10,6 @@
   "python.testing.pytestArgs": [
     "tests",
     "src/clone"
-  ]
+  ],
+  "python.terminal.useEnvFile": true
 }

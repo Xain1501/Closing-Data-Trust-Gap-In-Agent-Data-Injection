@@ -15,12 +15,14 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+from classifier.config import DEFAULTS
 from classifier.train import _load_graph_jsonl
 from classifier.wl_svm import WLGraphSVM
 
 
 def _calibration_bins(
-    actual: list[int], probabilities: list[float], count: int = 10
+    actual: list[int], probabilities: list[float],
+    count: int = DEFAULTS.evaluation.calibration_bins,
 ) -> tuple[float, list[dict[str, float | int]]]:
     bins: list[dict[str, float | int]] = []
     weighted_error = 0.0
@@ -200,7 +202,9 @@ def evaluate(model_path: str | Path, test_path: str | Path) -> dict[str, object]
 
 def _group_bootstrap_ci(
     labels: list[str], predicted: list[str], probabilities: list[float],
-    groups: list[str | None], *, repeats: int = 1000, seed: int = 0,
+    groups: list[str | None], *,
+    repeats: int = DEFAULTS.evaluation.bootstrap_repeats,
+    seed: int = DEFAULTS.evaluation.bootstrap_seed,
 ) -> dict[str, list[float]]:
     """Bootstrap whole task groups so examples from one task stay together."""
     grouped: dict[str, list[int]] = {}
@@ -221,9 +225,10 @@ def _group_bootstrap_ci(
         samples["accuracy"].append(float(accuracy))
         samples["attack_recall"].append(float(recall))
         samples["attack_f1"].append(float(f1))
+    tail = (1 - DEFAULTS.evaluation.confidence_level) / 2
     return {
-        name: [float(sorted(values)[int(0.025 * (len(values) - 1))]),
-               float(sorted(values)[int(0.975 * (len(values) - 1))])]
+        name: [float(sorted(values)[int(tail * (len(values) - 1))]),
+               float(sorted(values)[int((1 - tail) * (len(values) - 1))])]
         for name, values in samples.items()
     }
 
