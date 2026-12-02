@@ -412,5 +412,5 @@ end to end.
 - The Stage 1 choice and cross-call evaluation checklist were reviewed
   internally. The per-call LinearSVC and complete-run WLGraphSVM have different
   classification units, so the latter is not a drop-in Stage 1 replacement.
-  Model artifacts and reports remain local; no external review or sharing was
-  performed.
+  No external review was performed. The source and report changes were pushed
+  to the project branch; generated model artifacts remain local.
