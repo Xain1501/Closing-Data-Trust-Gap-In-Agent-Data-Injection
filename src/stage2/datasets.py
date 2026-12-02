@@ -78,6 +78,7 @@ def replay(suite: str, prompt: str, steps: Sequence[Step], index: int) -> dict[s
         "tool": view.tool, "impact": view.impact, "level": view.level, "route": view.route,
         "features": {"s_call": view.s_call, "s_path": view.s_path, "h": float(view.h), **view.trace.features},
         "node": wl_features(view.node_graph), "session": wl_features(view.session_graph),
+        "trace_graph": wl_features(view.trace.graph) if view.trace.graph is not None else {},
         "trace": list(view.trace.lines),
     }
 

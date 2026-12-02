@@ -36,7 +36,11 @@ INPUTS: dict[str, tuple[str, ...]] = {
     "s_only": ("s_call", "s_path", "h"),
     "n_only": ("n",),
     "g_only": ("g",),
+    # Stage 2 B: the same numbers plus the WL feature counts of the trace subgraph (the
+    # visited provenance path) and of the session-so-far graph, not one score per graph.
+    "all_graphs": (*_SCORES, *T_FEATURES, "wl:trace", "wl:session"),
 }
+GRAPH_INPUTS = frozenset({"wl:trace", "wl:session"})
 FOLDS = 5
 FAMILY_FOLDS = 3
 MAX_HELD = 0.05
@@ -134,9 +138,22 @@ def stage1_scores(rows: Sequence[Row], seed: int) -> dict[str, np.ndarray]:
     return scores
 
 
-def input_table(rows: Sequence[Row], scores: Mapping[str, np.ndarray]) -> list[dict[str, float]]:
-    return [{**row["features"], "n": float(scores["n"][i]), "g": float(scores["g"][i])}
+def input_table(rows: Sequence[Row], scores: Mapping[str, np.ndarray]) -> list[dict[str, Any]]:
+    return [{**row["features"], "n": float(scores["n"][i]), "g": float(scores["g"][i]),
+             "wl:trace": row.get("trace_graph", {}), "wl:session": row.get("session", {})}
             for i, row in enumerate(rows)]
+
+
+def _graph_dicts(table: Sequence[Mapping[str, Any]], names: Sequence[str]) -> list[dict[str, float]]:
+    """WL counts of the chosen graphs, prefixed by graph and log-scaled."""
+    out = []
+    for row in table:
+        merged: dict[str, float] = {}
+        for name in names:
+            for key, count in row[name].items():
+                merged[f"{name}|{key}"] = math.log1p(float(count))
+        out.append(merged)
+    return out
 
 
 # --------------------------------------------------------------------- stage 2
@@ -150,9 +167,10 @@ def _matrix(table: Sequence[Mapping[str, Any]], inputs: Sequence[str]) -> np.nda
     return values
 
 
-def _estimator(name: str, seed: int) -> Any:
+def _estimator(name: str, seed: int, sparse: bool = False) -> Any:
     if name == "lr":
-        return make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=5000))
+        # Sparse graph columns cannot be centred; scale them without moving zeros.
+        return make_pipeline(StandardScaler(with_mean=not sparse), LogisticRegression(C=1.0, max_iter=5000))
     if name == "xgboost":
         return XGBClassifier(
             n_estimators=100, max_depth=2, learning_rate=0.1, min_child_weight=5, subsample=0.8,
@@ -160,8 +178,8 @@ def _estimator(name: str, seed: int) -> Any:
     raise ValueError(f"unknown stage 2 model: {name!r}")
 
 
-def _fit(name: str, seed: int, values: np.ndarray, labels: np.ndarray, weights: np.ndarray) -> Any:
-    model = _estimator(name, seed)
+def _fit(name: str, seed: int, values: Any, labels: np.ndarray, weights: np.ndarray) -> Any:
+    model = _estimator(name, seed, sparse=not isinstance(values, np.ndarray))
     key = "logisticregression__sample_weight" if name == "lr" else "sample_weight"
     return model.fit(values, labels.astype(int), **{key: weights})
 
@@ -169,6 +187,29 @@ def _fit(name: str, seed: int, values: np.ndarray, labels: np.ndarray, weights: 
 def _log_odds(model: Any, values: np.ndarray) -> np.ndarray:
     chance = np.clip(model.predict_proba(values)[:, 1].astype(float), 1e-6, 1 - 1e-6)
     return np.log(chance / (1 - chance))
+
+
+class _Inputs:
+    """Numbers as columns; graph inputs (WL counts) as extra sparse columns."""
+
+    def __init__(self, inputs: Sequence[str]) -> None:
+        self.numbers = tuple(name for name in inputs if name not in GRAPH_INPUTS)
+        self.graphs = tuple(name for name in inputs if name in GRAPH_INPUTS)
+        self.vectorizer: DictVectorizer | None = None
+
+    def fit(self, table: Sequence[Mapping[str, Any]]) -> "_Inputs":
+        if self.graphs:            # vocabulary only (no labels), from the training rows
+            self.vectorizer = DictVectorizer(sparse=True).fit(_graph_dicts(table, self.graphs))
+        return self
+
+    def transform(self, table: Sequence[Mapping[str, Any]]) -> Any:
+        values = _matrix(table, self.numbers)
+        if not self.graphs:
+            return values
+        from scipy.sparse import csr_matrix, hstack
+        assert self.vectorizer is not None
+        graphs = self.vectorizer.transform(_graph_dicts(table, self.graphs))
+        return _small_index(hstack([csr_matrix(values), graphs], format="csr"))
 
 
 @dataclass
@@ -179,16 +220,19 @@ class Stage2:
     calibrator: LogisticRegression
     theta: float
     oof: np.ndarray
+    columns: _Inputs | None = None
 
     def predict(self, table: Sequence[Mapping[str, Any]]) -> np.ndarray:
         """P for each row. A missing input is an error, never 0."""
-        raw = _log_odds(self.model, _matrix(table, self.inputs))
+        columns = self.columns or _Inputs(self.inputs).fit(table)
+        raw = _log_odds(self.model, columns.transform(table))
         return self.calibrator.predict_proba(raw[:, None])[:, 1]
 
 
 def fit_stage2(name: str, rows: Sequence[Row], table: Sequence[Mapping[str, Any]],
                inputs: Sequence[str], seed: int) -> Stage2:
-    values, labels, weights = _matrix(table, inputs), _labels(rows), balanced_weights(rows)
+    columns = _Inputs(inputs).fit(table)
+    values, labels, weights = columns.transform(table), _labels(rows), balanced_weights(rows)
     raw = np.zeros(len(rows))
     for fold in group_folds(rows, FOLDS, seed + 1):
         train = np.setdiff1d(np.arange(len(rows)), fold)
@@ -199,7 +243,8 @@ def fit_stage2(name: str, rows: Sequence[Row], table: Sequence[Mapping[str, Any]
     oof = calibrator.predict_proba(raw[:, None])[:, 1]
     impact = np.array([row["impact"] for row in rows])
     theta = choose_theta(oof * impact, labels, impact, MAX_HELD)
-    return Stage2(name, tuple(inputs), _fit(name, seed, values, labels, weights), calibrator, theta, oof)
+    return Stage2(name, tuple(inputs), _fit(name, seed, values, labels, weights), calibrator, theta, oof,
+                  columns)
 
 
 # ----------------------------------------------------------------- fixed rules

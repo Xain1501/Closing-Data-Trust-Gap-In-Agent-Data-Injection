@@ -28,6 +28,9 @@ def number_key(value: float | int) -> str:
     return str(int(as_float)) if as_float.is_integer() else repr(as_float)
 
 
+_TOKEN_EDGE = "@.,;:!?()[]{}<>\"'`*"
+
+
 # Retain the original exported type name for callers that only store EXTERNAL values.
 StoredExternalValue = StoredValue
 
@@ -126,22 +129,34 @@ class RunState:
 
         by_path = {f.path: f for f in fields}
         own = [(t, by_path.get(t.path)) for t in tags if ".@" not in t.path]
-        values = [(t, normalise(f.value)) for t, f in own
-                  if f is not None and f.key is not None and isinstance(f.value, str)
-                  and len(f.value.strip()) >= 4]
+        # F5: candidates are single-token field values (logins, emails, ids, URLs), looked
+        # up in a set while each untrusted field is read once, so the cost grows with the
+        # text, not with fields x fields. A multi-word value appearing in two fields is not
+        # treated as a mention.
+        candidates: dict[str, list[Any]] = {}
+        for t, f in own:
+            if f is None or f.key is None or not isinstance(f.value, str):
+                continue
+            value = normalise(f.value)
+            if len(value) >= 4 and not any(ch.isspace() for ch in value):
+                candidates.setdefault(value, []).append(t)
         found: list[tuple[str, str]] = []
         for leaf_tag, leaf in own:
-            if (leaf is None or not isinstance(leaf.value, str) or leaf_tag.provenance is not Provenance.EXTERNAL
-                    or len(found) >= 200):
+            if (not candidates or leaf is None or not isinstance(leaf.value, str)
+                    or leaf_tag.provenance is not Provenance.EXTERNAL or len(found) >= 200):
                 continue
             text = normalise(leaf.value)
-            for other_tag, value in values:
-                if other_tag.path == leaf_tag.path or value == text:
-                    continue
-                if other_tag.path.startswith(leaf_tag.path) or leaf_tag.path.startswith(other_tag.path):
-                    continue
-                if value in text:
-                    found.append((leaf_tag.tag_id, other_tag.tag_id))
+            seen_here: set[str] = set()
+            for token in text.split():
+                token = token.strip(_TOKEN_EDGE)
+                if token in candidates and token not in seen_here and token != text:
+                    seen_here.add(token)
+                    for other_tag in candidates[token]:
+                        if other_tag.path == leaf_tag.path:
+                            continue
+                        if other_tag.path.startswith(leaf_tag.path) or leaf_tag.path.startswith(other_tag.path):
+                            continue
+                        found.append((leaf_tag.tag_id, other_tag.tag_id))
         with self._lock:
             self.mentions.extend(found)
 

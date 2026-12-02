@@ -76,53 +76,74 @@ def _build_graph(
 ) -> GraphSnapshot:
     if not any(field_groups):
         raise ValueError("at least one tagged field is required to build a graph")
+    graph = RunGraph(trace=trace)
+    for fields, findings in zip(field_groups, finding_groups):
+        graph.add_group(fields, findings)
+    graph.add_mentions(mentions)
+    return graph.snapshot()
 
-    node_labels: dict[str, str] = {}
-    edges: list[tuple[str, str]] = []
-    tag_nodes: dict[str, str] = {}
-    group_nodes: list[dict[str, str]] = []
-    for group_index, fields in enumerate(field_groups):
-        prefix = f"event:{group_index}:" if trace else ""
+
+class RunGraph:
+    """A provenance graph that only grows: one group (interception) at a time.
+
+    The batch builders above use it too, so a graph built incrementally during a run
+    and one built from all groups at once come from the same code. Lineage edges point
+    to earlier groups; a source not (yet) in the graph gets a ``source:<n>`` node.
+    ``copy`` is cheap enough to take a per-call snapshot without changing the run's graph.
+    """
+
+    def __init__(self, *, trace: bool = True) -> None:
+        self.trace = trace
+        self.node_labels: dict[str, str] = {}
+        self.edges: dict[tuple[str, str], None] = {}
+        self.tag_nodes: dict[str, str] = {}
+        self.source_aliases: dict[str, str] = {}
+        self.groups = 0
+        self._mentions: dict[tuple[str, str], str] = {}
+
+    def copy(self) -> "RunGraph":
+        other = RunGraph(trace=self.trace)
+        other.node_labels, other.edges = dict(self.node_labels), dict(self.edges)
+        other.tag_nodes, other.source_aliases = dict(self.tag_nodes), dict(self.source_aliases)
+        other.groups, other._mentions = self.groups, dict(self._mentions)
+        return other
+
+    def _edge(self, left: str, right: str) -> None:
+        self.edges.setdefault((left, right), None)
+
+    def add_group(self, fields: Sequence[Tagged], findings: Sequence[Finding] = ()) -> None:
+        prefix = f"event:{self.groups}:" if self.trace else ""
+        self.groups += 1
         path_nodes = {field.path: f"{prefix}{field.path}" for field in fields}
-        group_nodes.append(path_nodes)
         for field in fields:
             node_id = path_nodes[field.path]
-            node_labels[node_id] = _label(field)
+            self.node_labels[node_id] = _label(field)
             tag_id = getattr(field, "tag_id", None)
             if isinstance(tag_id, str):
-                tag_nodes[tag_id] = node_id
+                self.tag_nodes[tag_id] = node_id
             if field.parent_path in path_nodes:
-                edges.append((path_nodes[field.parent_path], node_id))
-
-    source_aliases: dict[str, str] = {}
-    for group_index, fields in enumerate(field_groups):
-        path_nodes = group_nodes[group_index]
-        prefix = f"event:{group_index}:" if trace else ""
+                self._edge(path_nodes[field.parent_path], node_id)
         for field in fields:
             target = path_nodes[field.path]
             for evidence in getattr(field, "derived_from", ()):
                 source_tag_id = evidence.source_tag_id
                 if not source_tag_id:
                     continue
-                source = tag_nodes.get(source_tag_id)
+                source = self.tag_nodes.get(source_tag_id)
                 if source is None:
-                    source = source_aliases.setdefault(
-                        source_tag_id, f"source:{len(source_aliases)}"
-                    )
+                    source = self.source_aliases.setdefault(
+                        source_tag_id, f"source:{len(self.source_aliases)}")
                     source_provenance = getattr(evidence, "source_provenance", "EXTERNAL")
                     source_provenance = getattr(source_provenance, "value", source_provenance)
                     source_forgery = ("true" if getattr(evidence, "source_has_forgery", False)
                                       else "leaf" if getattr(evidence, "source_leaf_forged", False)
                                       else "false")
-                    node_labels.setdefault(
-                        source,
-                        f"source:{source_provenance}:string:forgery={source_forgery}",
-                    )
-                edges.append((source, target))
-
-        for index, finding in enumerate(finding_groups[group_index]):
+                    self.node_labels.setdefault(
+                        source, f"source:{source_provenance}:string:forgery={source_forgery}")
+                self._edge(source, target)
+        for index, finding in enumerate(findings):
             finding_id = f"{prefix}finding:{index}:{finding.path}:{finding.kind}"
-            node_labels[finding_id] = f"finding:{finding.kind}"
+            self.node_labels[finding_id] = f"finding:{finding.kind}"
             target_path = finding.path.split("#", 1)[0]
             target = path_nodes.get(target_path)
             if target is None:
@@ -136,7 +157,7 @@ def _build_graph(
                 ]
                 target = max(candidates, key=lambda item: len(item[0]))[1] if candidates else None
             if target is not None:
-                edges.append((target, finding_id))
+                self._edge(target, finding_id)
             # Mimicry: link the claim to the real field it copies.
             if finding.kind == "mimicry" and target is not None:
                 ref = getattr(finding, "ref_path", None)
@@ -146,17 +167,23 @@ def _build_graph(
                 real_node = path_nodes.get(ref) if ref else None
                 if real_node is not None:
                     rel = f"{prefix}rel:mimics:{finding.path}"
-                    node_labels[rel] = "rel:mimics"
-                    edges.append((target, rel))
-                    edges.append((rel, real_node))
+                    self.node_labels[rel] = "rel:mimics"
+                    self._edge(target, rel)
+                    self._edge(rel, real_node)
 
-    for index, (leaf_tag, other_tag) in enumerate(mentions):
-        leaf_node, other_node = tag_nodes.get(leaf_tag), tag_nodes.get(other_tag)
-        if leaf_node is None or other_node is None:
-            continue
-        rel = f"rel:mentions:{index}"
-        node_labels[rel] = "rel:mentions"
-        edges.append((leaf_node, rel))
-        edges.append((rel, other_node))
+    def add_mentions(self, mentions: Sequence[tuple[str, str]]) -> None:
+        """Mention relations whose two fields are both in the graph (each added once)."""
+        for pair in mentions:
+            if pair in self._mentions:
+                continue
+            leaf_node, other_node = self.tag_nodes.get(pair[0]), self.tag_nodes.get(pair[1])
+            if leaf_node is None or other_node is None:
+                continue
+            rel = f"rel:mentions:{len(self._mentions)}"
+            self._mentions[pair] = rel
+            self.node_labels[rel] = "rel:mentions"
+            self._edge(leaf_node, rel)
+            self._edge(rel, other_node)
 
-    return GraphSnapshot(node_labels=node_labels, edges=tuple(dict.fromkeys(edges)))
+    def snapshot(self) -> GraphSnapshot:
+        return GraphSnapshot(node_labels=dict(self.node_labels), edges=tuple(self.edges))

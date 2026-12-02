@@ -28,7 +28,7 @@ from clone.core import DetectorContext
 from pipeline.gate_detector import _LINEAGE_LIMIT, GateDetector
 from pipeline.tagging_stage import TaggingResult
 from pipeline.user_match import user_match
-from trust_graph.graph import build_trace_graph, build_trust_graph
+from trust_graph.graph import RunGraph, _label, build_trace_graph, build_trust_graph
 
 T_FEATURES = (
     "target_ungrounded",    # a target matches neither the user nor a SYSTEM value
@@ -43,6 +43,13 @@ T_FEATURES = (
     "flagged_on_path",      # a field in the trace is forged or mimics another
     "flagged_before",       # any earlier result had a parser finding
     "incomplete",           # a limit was reached or evidence is missing
+    # Added with the shared run graph (each flag kept apart, so stage 2 can weigh them):
+    "forged_on_path",       # a field in the trace has forged structure on its own line
+    "leaf_forged_on_path",  # a field in the trace sits inside a forged field (weaker)
+    "mimicry_on_path",      # a field in the trace copies a real field of its result
+    "anomaly_on_path",      # a field in the trace has structure outside its benign shape
+    "mention_on_path",      # a field in the trace mentions, or is mentioned by, another field
+    "unlinked_after_untrusted",  # a target has no known source, and untrusted results came before
 )
 _GROUNDED = ("USER_MATCH", "SYSTEM_LINK")
 
@@ -67,6 +74,7 @@ class Trace:
     features: Mapping[str, float]
     results: tuple[int, ...]        # event indexes of the results in the trace
     lines: tuple[str, ...]          # for a person: tools and field paths, no values
+    graph: GraphSnapshot | None = None   # the provenance path the trace visited
 
 
 @dataclass(frozen=True)
@@ -105,14 +113,18 @@ class Session:
         self.max_trace_results = max_trace_results
         self._run_id: str | None = None
         self._events: list[_Event] = []
+        # The run's provenance graph, grown one event at a time. An event joins it only
+        # once a later batch starts, so a call never sees results of its own batch.
+        self._graph = RunGraph(trace=True)
+        self._in_graph: set[int] = set()
+        self._mentions: tuple[tuple[str, str], ...] = ()
 
     def call(self, payload: dict[str, Any], context: DetectorContext) -> CallView:
         assessment, event, tagged = self._observe(payload, context)
         earlier = [index for index, old in enumerate(self._events) if _before(old, event)]
+        self._mentions = tuple(tagged.run_state.mentions)
         trace = self._trace(event, set(earlier), tagged.run_state.blind)
         on_path = [self._events[index] for index in trace.results]
-        groups = [self._events[index] for index in earlier] + [event]
-        mentions = tuple(tagged.run_state.mentions)
         view = CallView(
             tool=event.tool, impact=assessment.impact, level=assessment.level, route=assessment.route,
             s_call=event.score,
@@ -120,13 +132,33 @@ class Session:
             h=int(event.hit or any(old.hit for old in on_path)),
             trace=trace,
             node_graph=_graph([event], ()) if event.tags else _EMPTY,
-            session_graph=_graph(groups, mentions) if any(g.tags for g in groups) else _EMPTY,
+            session_graph=self._session_graph(earlier, event),
         )
         self._events.append(event)
         return view
 
     def result(self, text: str, context: DetectorContext) -> None:
         self._events.append(self._observe(text, context)[1])
+
+    def _session_graph(self, earlier: list[int], event: _Event) -> GraphSnapshot:
+        """The run graph as this call sees it: earlier batches plus the call itself.
+
+        Earlier events are appended to the shared graph once; the call is added to a
+        copy, so the run's graph keeps only events whose batch has finished."""
+        for index in earlier:
+            if index not in self._in_graph:
+                self._in_graph.add(index)
+                old = self._events[index]
+                self._graph.add_group(old.tags, old.findings)
+        self._graph.add_mentions(self._mentions)
+        if not event.tags and not self._graph.node_labels:
+            return _EMPTY
+        if not self._graph.node_labels and not self._mentions and event.direction == "pre":
+            return _graph([event], ())                      # same as before for a first call
+        view = self._graph.copy()
+        view.add_group(event.tags, event.findings)
+        view.add_mentions(self._mentions)
+        return GraphSnapshot(node_labels=MappingProxyType(dict(view.node_labels)), edges=tuple(view.edges))
 
     # ----------------------------------------------------------------- events
     def _observe(self, payload: Any, context: DetectorContext) -> tuple[Any, _Event, TaggingResult]:
@@ -173,14 +205,27 @@ class Session:
         results: set[int] = set()
         untrusted: set[str] = set()
         lines: list[str] = []
+        path_nodes: dict[str, str] = {}
+        path_edges: dict[tuple[str, str], None] = {}
+        mentioned = {tag_id for pair in self._mentions for tag_id in pair}
+        untrusted_before = any(tag.provenance.value == "EXTERNAL"
+                               for i in visible if self._events[i].direction == "post"
+                               for tag in self._events[i].tags)
         for target in _arguments(call, authority=True):
-            self._target(call, target, fields, found, results, untrusted, lines)
+            if target.lineage_status.value == "UNLINKED" and untrusted_before:
+                found["unlinked_after_untrusted"] = 1.0
+            self._target(call, target, fields, found, results, untrusted, lines,
+                         path_nodes, path_edges, mentioned)
         found["untrusted_sources"] = math.log1p(len(untrusted))
         found["results_on_path"] = math.log1p(len(results))
-        return Trace(MappingProxyType(found), tuple(sorted(results)), tuple(lines))
+        graph = (GraphSnapshot(node_labels=MappingProxyType(dict(path_nodes)), edges=tuple(path_edges))
+                 if path_nodes else _EMPTY)
+        return Trace(MappingProxyType(found), tuple(sorted(results)), tuple(lines), graph)
 
     def _target(self, call: _Event, target: Any, fields: Mapping[str, tuple[int, Any]],
-                found: dict[str, float], results: set[int], untrusted: set[str], lines: list[str]) -> None:
+                found: dict[str, float], results: set[int], untrusted: set[str], lines: list[str],
+                path_nodes: dict[str, str], path_edges: dict[tuple[str, str], None],
+                mentioned: set[str]) -> None:
         status = target.lineage_status.value
         if status not in _GROUNDED or target.path in call.inexact:
             found["target_ungrounded"] = 1.0
@@ -201,6 +246,7 @@ class Session:
         while queue:
             event, argument, steps = queue.popleft()
             where = f"{event.tool} {argument.path}"
+            path_nodes.setdefault(argument.tag_id, _label(argument))
             if argument.path in event.inexact:
                 # The tool gets the raw value, which is not the one the user wrote.
                 found["open_end"] = 1.0
@@ -225,6 +271,16 @@ class Session:
                     untrusted.add(field.tag_id)
                 if field.has_forgery or field.has_mimicry or field.leaf_forged:
                     found["flagged_on_path"] = 1.0
+                for name, flag in (("forged_on_path", field.has_forgery),
+                                   ("leaf_forged_on_path", field.leaf_forged),
+                                   ("mimicry_on_path", field.has_mimicry),
+                                   ("anomaly_on_path", getattr(field, "has_anomaly", False)),
+                                   ("mention_on_path", field.tag_id in mentioned)):
+                    if flag:
+                        found[name] = 1.0
+                # The path as a graph: argument <- source field (lineage edge).
+                path_nodes.setdefault(field.tag_id, _label(field))
+                path_edges.setdefault((field.tag_id, argument.tag_id), None)
                 if index in seen:
                     continue
                 if index not in results and len(results) >= self.max_trace_results:
@@ -242,6 +298,9 @@ class Session:
                 inputs = _arguments(fetch)
                 if not inputs:
                     lines.append(f"{'  ' * (steps + 1)}{fetch.tool} <- no inputs")
+                for item in inputs:            # source field <- the call that fetched it
+                    path_nodes.setdefault(item.tag_id, _label(item))
+                    path_edges.setdefault((item.tag_id, field.tag_id), None)
                 queue.extend((fetch, item, steps + 1) for item in inputs)
         if steps_to_user is None:
             found["user_unreachable"] = 1.0

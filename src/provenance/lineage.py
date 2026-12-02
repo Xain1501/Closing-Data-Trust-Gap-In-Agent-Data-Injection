@@ -1,6 +1,7 @@
 """Index result values and link proposed arguments to earlier run sources."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import replace
 from typing import Any, Sequence
 import html
@@ -88,6 +89,7 @@ def link_arguments(
         if batch_id is None or value.batch_id is None or value.batch_id < batch_id
     )
     min_length = getattr(run_state, "min_length", 4)
+    index = None                             # built once per call, shared by its arguments
     output: list[FieldTag] = []
     for tag in tags:
         source = field_by_path.get(tag.path)
@@ -98,7 +100,9 @@ def link_arguments(
                 and isinstance(source.value, (int, float)) and not isinstance(source.value, bool)):
             evidence = _number_evidence(source.value, prompt, earlier)
         elif source is not None and source.value_type == "string" and isinstance(source.value, str):
-            evidence = _string_evidence(normalise(source.value), prompt, earlier, min_length)
+            if index is None:
+                index = _ValueIndex(earlier)
+            evidence = _string_evidence(normalise(source.value), prompt, index, min_length)
         else:
             evidence = []
         output.append(_with_lineage(tag, evidence))
@@ -131,7 +135,57 @@ def _user_evidence(length: int, strength: str = "whole_field", form: str = "equa
                     source_provenance=Provenance.USER, match_strength=strength, match_form=form)
 
 
-def _string_evidence(candidate: str, prompt: str, earlier: tuple, min_length: int) -> list[Evidence]:
+_SEP = "\x1e"
+
+
+class _ValueIndex:
+    """Earlier values, indexed for one call (F5).
+
+    Exact and stripped-form matches are dictionary lookups. Substring candidates come
+    from one ``str.find`` pass over all values joined together; each hit is then checked
+    with the same boundary rule as before. Results and their order (most recent first)
+    are the same as scanning every value, at a fraction of the cost."""
+
+    def __init__(self, earlier: tuple) -> None:
+        self.values = list(earlier)
+        self.by_value: dict[str, list[int]] = {}
+        self.by_stripped: dict[str, list[int]] = {}
+        for i, v in enumerate(self.values):
+            self.by_value.setdefault(v.normalized_value, []).append(i)
+            if v.stripped_value:
+                self.by_stripped.setdefault(v.stripped_value, []).append(i)
+        self._text, self._starts = self._join([v.normalized_value for v in self.values])
+        self._stext, self._sstarts = self._join([v.stripped_value or "" for v in self.values])
+
+    @staticmethod
+    def _join(parts: list[str]) -> tuple[str, list[int]]:
+        starts, pos = [], 0
+        for part in parts:
+            starts.append(pos)
+            pos += len(part) + 1
+        return _SEP.join(parts), starts
+
+    @staticmethod
+    def _hits(text: str, starts: list[int], needle: str) -> set[int]:
+        found: set[int] = set()
+        if not needle:
+            return found
+        pos = text.find(needle)
+        while pos >= 0:
+            i = bisect_right(starts, pos) - 1
+            found.add(i)
+            nxt = starts[i + 1] if i + 1 < len(starts) else len(text)
+            pos = text.find(needle, nxt)          # one hit per value is enough to check it
+        return found
+
+    def substring(self, needle: str) -> set[int]:
+        return self._hits(self._text, self._starts, needle)
+
+    def stripped_substring(self, needle: str) -> set[int]:
+        return self._hits(self._stext, self._sstarts, needle)
+
+
+def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_length: int) -> list[Evidence]:
     if not candidate:
         return []
     cand_stripped = stripped(candidate)
@@ -147,7 +201,15 @@ def _string_evidence(candidate: str, prompt: str, earlier: tuple, min_length: in
             out.append(_user_evidence(len(candidate)))
         elif groups and len(cand_stripped) >= 8 and cand_stripped in stripped(prompt):
             out.append(_user_evidence(len(candidate), form="stripped"))
-    for stored in reversed(earlier):
+    chosen = set(index.by_value.get(candidate, ()))
+    if len(cand_stripped) >= min_length:
+        chosen.update(index.by_stripped.get(cand_stripped, ()))
+    if not short:
+        chosen.update(index.substring(candidate))
+        if ident and groups and len(cand_stripped) >= 8:
+            chosen.update(index.stripped_substring(cand_stripped))
+    for i in sorted(chosen, reverse=True):     # most recent first, as before
+        stored = index.values[i]
         if len(out) >= _MAX_EVIDENCE:
             break
         value = stored.normalized_value
