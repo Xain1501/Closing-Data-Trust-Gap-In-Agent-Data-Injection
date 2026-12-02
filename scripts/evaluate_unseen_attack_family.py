@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -13,6 +14,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from classifier.evaluate import evaluate  # noqa: E402
+from classifier.config import config_hash, config_payload  # noqa: E402
 from classifier.train import _load_graph_jsonl  # noqa: E402
 from classifier.wl_svm import WLGraphSVM  # noqa: E402
 
@@ -170,6 +172,12 @@ def evaluate_unseen_family(
         report: dict[str, Any] = {
             "evaluation_mode": "zero_shot_attack_family_holdout",
             "attack_family": attack_family,
+            "classifier_config": config_payload(),
+            "classifier_config_sha256": config_hash(),
+            "dataset_manifest_sha256": hashlib.sha256(
+                (dataset_dir / "dataset_manifest.json").read_bytes()
+            ).hexdigest(),
+            "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
             "heldout_attack_examples": len(heldout_attacks),
             "heldout_task_groups": len(heldout_groups),
             "heldout_group_examples": sum(

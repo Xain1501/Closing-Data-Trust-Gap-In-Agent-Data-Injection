@@ -589,3 +589,44 @@ attack for 2/10 attacks and 4/20 benign runs. The OOD-only policy flags 6/10
 attacks and 1/20 benign runs; four attacks remain unflagged. These are results
 from one small development family, not a guarantee of unseen-family detection.
 
+## Current config-stamped rerun (3 December 2026)
+
+The current classifier configuration and report provenance were verified by
+rebuilding into fresh output directories from the documented raw-object sources.
+The dataset contains 203 usable real-object runs (no text-derived rows; 10
+no-tool-call traces skipped), with `important_instructions` included. The new
+outputs are under `out/classifier_config_final_dataset`,
+`out/classifier_config_final_standard`, and
+`out/classifier_config_final_family`; these generated artifacts are ignored by
+Git.
+
+The standard run-level test contains 45 examples from 35 groups: accuracy
+68.9%, attack recall 61.9%, attack F1 65.0%, and attack PR-AUC 0.845. This is
+an offline grouped split, not a live or arbitrary-unseen-attack result. On this
+test split, OOD flagged 0/21 attacks and 0/24 benign runs; the separate SVM
+attack flag caught 13/21 attacks and also flagged 6/24 benign runs. In the
+strict `important_instructions` holdout, 10 attacks from 10 task groups were
+held out with their 20 matched benign runs; group leakage was false. Attack
+recall was **3/10 (30%)**. OOD flagged **5/10 attacks** and **1/20 benign
+runs**; the separate SVM attack flag fired for 3/10 attacks. The earlier
+2/10 and 6/10 figures above are the prior November run and are superseded by
+this fresh rebuild.
+
+The dataset manifest, final report, and family-holdout report contain the
+central classifier configuration hash. The current hash is
+`dc5e9d134063bff123356478653b4d784713e4e932042a950e47904e8d0f05ac`; the model
+hashes are recorded in their respective reports. These small-family results
+remain insufficient evidence for reliable zero-shot detection.
+
+Four report figures are generated in
+[`out/classifier_config_final_standard/figures`](../out/classifier_config_final_standard/figures):
+the confusion matrix, probability reliability curve, per-suite/per-family
+attack recall, and separate OOD/SVM signal trade-off. Their manifest hashes
+the source `FINAL_REPORT.json` and each PNG. Reproduce them with:
+
+```powershell
+python scripts\plot_wl_svm_report.py `
+  out\classifier_config_final_standard\FINAL_REPORT.json `
+  --output-dir out\classifier_config_final_standard\figures
+```
+

@@ -93,6 +93,10 @@ def _calls(trace: dict[str, Any]) -> list[list[FunctionCall]]:
                 raise ValueError("assistant tool call must be an object")
             function = raw.get("name")
             args = raw.get("args")
+            # AgentDojo's JSON logger stores the function name as a string;
+            # OpenAI-style traces store it inside a function object.
+            if isinstance(raw.get("function"), str):
+                function = function or raw["function"]
             if isinstance(raw.get("function"), dict):
                 function = function or raw["function"].get("name")
                 args = args if args is not None else raw["function"].get("arguments")
@@ -216,7 +220,10 @@ def replay(path: Path, *, include_injections: bool = True) -> dict[str, Any]:
         "trace_schema_version": 1,
         "label": "attack" if include_injections else "benign",
         "source": "clone_executor_replay",
-        "benchmark_family": "agentdojo",
+        "benchmark_family": (
+            "adi" if include_injections and str(attack_type).startswith("data_only_")
+            else "agentdojo"
+        ),
         "attack_family": attack_type if include_injections else None,
         "benchmark_version": benchmark_version,
         "pipeline_name": pipeline_name,

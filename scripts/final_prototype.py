@@ -7,6 +7,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from classifier.config import config_hash, config_payload
 from classifier.evaluate import evaluate
 from classifier.train import _load_graph_jsonl
 from classifier.wl_svm import WLGraphSVM
@@ -112,9 +113,12 @@ def main() -> None:
         "schema_version": 2,
         "classification_unit": "run",
         "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+        "classifier_config": config_payload(),
+        "classifier_config_sha256": config_hash(),
         "dataset": str(args.dataset),
         "dataset_manifest": {
             "counts": manifest.get("counts", {}),
+            "classifier_config_sha256": manifest.get("classifier_config_sha256"),
             "holdout_benchmark_families": manifest.get("holdout_benchmark_families", []),
             "holdout_attack_families": manifest.get("holdout_attack_families", []),
             "holdout_sources": manifest.get("holdout_sources", []),

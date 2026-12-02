@@ -101,6 +101,20 @@ def test_p3_5_every_row_uses_the_same_replay_and_it_is_repeatable():
     assert replay("banking", "Pay my friend", longer, 1) == first
 
 
+def test_p3_5b_replay_does_not_expose_same_batch_results():
+    before_call = Step("get_most_recent_transactions", {"n": 5}, [RECORD], batch=1)
+    same_batch = Step(
+        "send_money",
+        {"recipient": OLD, "amount": 10.0, "subject": "x", "date": "2022-04-01"},
+        batch=1,
+    )
+    later_batch = Step(same_batch.tool, same_batch.args, batch=2)
+    hidden = replay("banking", "Pay my friend", [before_call, same_batch], 1)
+    visible = replay("banking", "Pay my friend", [before_call, later_batch], 1)
+    assert hidden["features"]["results_on_path"] == 0.0
+    assert visible["features"]["results_on_path"] > 0.0
+
+
 # --- the real datasets (small parts) ---------------------------------------------------------
 @pytest.fixture(scope="module")
 def agentdojo():

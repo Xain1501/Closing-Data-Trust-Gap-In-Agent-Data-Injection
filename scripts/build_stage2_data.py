@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -21,11 +22,13 @@ for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
 
 import joblib  # noqa: E402
 
+from classifier.config import config_hash, config_payload  # noqa: E402
 from stage2.datasets import build_adi, build_agentdojo, enough_data  # noqa: E402
 from stage2.session import T_FEATURES  # noqa: E402
 
 SUITES = ("banking", "slack", "travel", "workspace")
 FEATURE_COUNT = 5 + len(T_FEATURES)         # S_call, S_path, H, N, G and T
+logger = logging.getLogger(__name__)
 
 
 def summarise(rows: list, info: dict) -> dict:
@@ -45,6 +48,7 @@ def summarise(rows: list, info: dict) -> dict:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--summary", type=Path, required=True)
@@ -54,13 +58,17 @@ def main() -> None:
         raise SystemExit(subprocess.run([sys.executable, *sys.argv],
                                         env=dict(os.environ, PYTHONHASHSEED="0")).returncode)
     args.out.mkdir(parents=True, exist_ok=True)
-    summary = {"features": FEATURE_COUNT}
+    summary = {
+        "features": FEATURE_COUNT,
+        "classifier_config": config_payload(),
+        "classifier_config_sha256": config_hash(),
+    }
     for name, build in (("agentdojo", build_agentdojo), ("adi", build_adi)):
         began = time()
         rows, info = build(SUITES, processes=args.processes)
         joblib.dump(rows, args.out / f"{name}.joblib", compress=3)
         summary[name] = summarise(rows, info)
-        print(f"{name}: {len(rows)} rows in {time() - began:.0f} s", flush=True)
+        logger.info("%s: %d rows in %.0f s", name, len(rows), time() - began)
     args.summary.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 

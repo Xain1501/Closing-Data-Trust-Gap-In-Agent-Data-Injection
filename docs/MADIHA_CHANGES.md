@@ -16,7 +16,7 @@ Base: `zain/experimental` with the anomaly check (commit "Parser: anomaly check 
 | **Risk gate** `src/pipeline/risk_gate.py`, `classifier_gate.py` | **Madiha** | counted-hit policy plus calibrated WL-feature novelty signal; known-feature unseen attacks can still evade it |
 | Data and reports (`out/`, `docs/wl-svm-teammate-report.md`, `docs/fyp1-offline-evaluation.md`) | **Madiha** | v4 results plus one new `important_instructions` pair; strict family holdout remains an experimental check |
 
-The offline run-level model has a conservative group-calibrated novelty-to-review path, but it does not solve unseen attacks whose graph features are already represented in training. The new `important_instructions` trace and its matched clean trace are one task group, currently present in the training split; the current `FINAL_REPORT.json` has no held-out attack families. That result cannot validate zero-shot performance for this family. The model is offline-only; live interception remains parser-only. More independent attack groups and natural benign runs remain necessary. The `out/new_attack_runs` task-ID ambiguity is resolved below: those traces are direct-goal controls, not valid new data-injection positives. Share the local v5 handoff archive only through an approved private channel. The primary v4 findings and supplemental-control limitations are in `docs/fyp1-offline-evaluation.md`. **Do not change** `graph.py`, `tagging.py`, `lineage.py`, `run_state.py` or `src/parser/*` without agreeing it with Tasbiha.
+The offline run-level model has a conservative group-calibrated novelty-to-review path, but it does not solve unseen attacks whose graph features are already represented in training. **At this 26 November handoff snapshot**, the new `important_instructions` trace and its matched clean trace formed one task group in the training split; that snapshot could not validate zero-shot performance for the family. The expanded ten-group collection and its current config-stamped rerun are recorded in the 3 December follow-up below and in `docs/fyp1-offline-evaluation.md`. The model is offline-only; live interception remains parser-only. More independent attack groups and natural benign runs remain necessary. The `out/new_attack_runs` task-ID ambiguity is resolved below: those traces are direct-goal controls, not valid new data-injection positives. Share the local v5 handoff archive only through an approved private channel. The primary v4 findings and supplemental-control limitations are in `docs/fyp1-offline-evaluation.md`. **Do not change** `graph.py`, `tagging.py`, `lineage.py`, `run_state.py` or `src/parser/*` without agreeing it with Tasbiha.
 
 ## Timing
 
@@ -376,3 +376,33 @@ unchanged. The SVM outputs (`predicted_label`, `attack_probability`) and OOD
 outputs (`novelty_score`, `ood_flag`) are available separately; any XGBoost
 fusion and final live action policy remain separate work and must be validated
 end to end.
+
+## Follow-up verification (3 December 2026)
+
+- The cross-call manifest, schema, split, and all 7,189 AgentDojo tool results
+  were revalidated. The development study used 1,327 tier-5/10 rows across 76
+  groups; the 19 held-out groups were not scored. See
+  `stage2_prototype/CROSSCALL_STUDY.md` for metrics, plots, and hashes.
+- Grouped out-of-fold Stage 1 scores are now used for Stage 2 training,
+  including the probe-training path. The corrected original AgentDojo/ADI
+  comparison has completed on fresh datasets; both datasets retain LR/A under
+  the fixed rules. Graph input B improves some group-held results but degrades
+  suite transfer, and the selected model does not review the cross-call attack
+  probes. Corrected metrics and data/config hashes are recorded in
+  `stage2_prototype/REPORT_B.md`; machine-readable results are in
+  `out/stage2_b_corrected/results_b.json`.
+- The run-level dataset, standard report, and strict-family report were rebuilt
+  into fresh config-stamped outputs. The current `important_instructions`
+  holdout caught 3/10 attacks with the SVM attack flag and 5/10 with OOD; 1/20
+  held-out benign runs was OOD-flagged. This remains a small offline
+  development result.
+- Logging and explicit error reporting were improved in the touched builders,
+  trainers, and comparison paths. The relocation audit found that offline
+  evaluation entry points already live under `src/classifier` and `src/stage2`
+  and are referenced by documented commands, scripts, and tests. The remaining
+  deprecated tag compatibility shim is exercised by callers/tests in
+  `src/trust_graph/tagging.py`, a protected owner-managed module. Moving it
+  without Tasbiha's approval would risk breaking its compatibility contract, so
+  no source relocation was made. No protected parser, graph, tagging, lineage,
+  or run-state code was changed.
+- The local Zain handoff is prepared but has not been sent or reviewed.

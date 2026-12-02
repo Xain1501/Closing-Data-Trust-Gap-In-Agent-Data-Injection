@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import joblib
 
+from classifier.config import config_hash
 from classifier.evaluate import evaluate
 from classifier.ablation import _write_jsonl
 from classifier.train import _load_graph_jsonl
@@ -131,7 +132,21 @@ def test_wl_svm_artifact_retains_training_groups(tmp_path):
     assert loaded.training_unit == "run"
     assert artifact["feature_schema_version"] == 2
     assert artifact["training_unit"] == "run"
+    assert artifact["config_sha256"] == config_hash(artifact["config"])
     assert loaded.ood_threshold == pytest.approx(model.ood_threshold)
+
+
+def test_wl_svm_rejects_artifact_configuration_hash_mismatch(tmp_path):
+    labels = ["benign"] * 6 + ["attack"] * 6
+    graphs = [_graph(label == "attack", index) for index, label in enumerate(labels)]
+    model_path = tmp_path / "wl_svm.joblib"
+    WLGraphSVM(iterations=1).fit(graphs, labels).save(model_path)
+    artifact = joblib.load(model_path)
+    artifact["config"]["wl_svm"]["c"] += 1
+    joblib.dump(artifact, model_path)
+
+    with pytest.raises(ValueError, match="unsupported or incompatible"):
+        WLGraphSVM.load(model_path)
 
 
 def test_unseen_graph_features_abstain_and_force_review():

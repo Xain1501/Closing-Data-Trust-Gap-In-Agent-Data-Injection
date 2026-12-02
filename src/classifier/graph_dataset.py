@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,11 +13,13 @@ from typing import Any, Literal
 
 from clone.core import DetectorContext
 from clone.tvm import TrustMatrix, load_tool_matrix
+from classifier.config import config_hash, config_payload
 from pipeline.tagging_stage import analyze_and_tag
 from provenance.run_state import RunStateStore
 from trust_graph import build_trace_graph
 
 ROOT = Path(__file__).resolve().parents[2]
+logger = logging.getLogger(__name__)
 DEFAULT_BENIGN = (ROOT / "tests/fixtures/traces/benign",)
 DEFAULT_ATTACKS = (ROOT / "out/attack_traces_raw",)
 DEFAULT_SUITES = ("travel", "workspace", "slack", "banking")
@@ -388,7 +392,7 @@ def _read_trace(
             "tool_calls": call_count,
             "text_derived": any(event.text_derived for event in events if event.direction == "post"),
         }
-    except Exception as exc:
+    except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"invalid trace at {path}: {exc}") from exc
 
 
@@ -561,6 +565,7 @@ def build_dataset(
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benign-traces", nargs="+", type=Path, default=list(DEFAULT_BENIGN))
     parser.add_argument("--attack-runs", nargs="+", type=Path, default=list(DEFAULT_ATTACKS))
@@ -619,7 +624,7 @@ def main() -> None:
             "".join(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n" for row in selected),
             encoding="utf-8",
         )
-        print(f"{split}: {len(selected)} traces -> {path}")
+        logger.info("%s: %d traces -> %s", split, len(selected), path)
     manifest = {
         "schema_version": 2,
         "classification_unit": "run",
@@ -633,6 +638,8 @@ def main() -> None:
             "attack indicates an injected/attack trace, not that the attack succeeded"
         ),
         "counts": counts,
+        "classifier_config": config_payload(),
+        "classifier_config_sha256": config_hash(),
         "traces": [
             {
                 "case_id": row["case_id"],
@@ -648,7 +655,7 @@ def main() -> None:
     (args.output_dir / "dataset_manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
     )
-    print(json.dumps({"counts": counts, "total": len(rows)}, indent=2))
+    sys.stdout.write(json.dumps({"counts": counts, "total": len(rows)}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

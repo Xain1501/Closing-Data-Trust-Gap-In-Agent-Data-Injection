@@ -11,6 +11,7 @@ from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score, p
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 
+from classifier.config import DEFAULTS
 from classifier.train import _load_graph_jsonl
 from classifier.wl_svm import GraphSnapshot, wl_features
 
@@ -42,8 +43,8 @@ def _group_bootstrap_ci(
     predicted: list[str],
     groups: list[str | None],
     *,
-    repeats: int = 1000,
-    seed: int = 0,
+    repeats: int = DEFAULTS.evaluation.bootstrap_repeats,
+    seed: int = DEFAULTS.evaluation.bootstrap_seed,
 ) -> dict[str, list[float]]:
     grouped: dict[str, list[int]] = {}
     for index, group in enumerate(groups):
@@ -67,10 +68,11 @@ def _group_bootstrap_ci(
         )
         for name in samples:
             samples[name].append(metrics[name])
+    tail = (1 - DEFAULTS.evaluation.confidence_level) / 2
     return {
         name: [
-            sorted(values)[int((repeats - 1) * 0.025)],
-            sorted(values)[int((repeats - 1) * 0.975)],
+            sorted(values)[int((repeats - 1) * tail)],
+            sorted(values)[int((repeats - 1) * (1 - tail))],
         ]
         for name, values in samples.items()
     }
@@ -91,7 +93,16 @@ def evaluate_baselines(train_path: str | Path, test_path: str | Path) -> dict[st
     def vector(graph: GraphSnapshot) -> list[float]:
         values = wl_features(graph)
         return [values.get(key, 0.0) for key in keys]
-    model = make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", max_iter=2000, random_state=0))
+    settings = DEFAULTS.baselines
+    model = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(
+            C=settings.logistic_c,
+            class_weight=settings.logistic_class_weight,
+            max_iter=settings.logistic_max_iter,
+            random_state=settings.logistic_random_state,
+        ),
+    )
     model.fit([vector(graph) for graph in train], train_labels)
     logistic_predictions = list(model.predict([vector(graph) for graph in test]))
     parser_metrics = _metrics(test_labels, parser_predictions)
