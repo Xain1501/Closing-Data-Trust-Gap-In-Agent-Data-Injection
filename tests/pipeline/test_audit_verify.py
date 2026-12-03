@@ -194,6 +194,8 @@ def test_t2_10c_denial_records_are_counted_separately():
     ("impact", 1, "impact_mismatch"), ("policy_sha256", "f" * 64, "policy_mismatch"),
     ("facts", {}, "decision_unreadable"), ("profile", "loose", "decision_unreadable"),
     ("reasons", [], "decision_mismatch"),
+    # A trial reason that the facts do not support (rule A, logged only).
+    ("logged_reasons", [{"code": "flagged_on_path", "level": 2, "path": "$.recipient"}], "decision_mismatch"),
 ])
 def test_t2_11_changed_decisions_are_found_even_after_a_rebuild(field, value, code):
     w = good(); events = copy.deepcopy(w.trail.events)

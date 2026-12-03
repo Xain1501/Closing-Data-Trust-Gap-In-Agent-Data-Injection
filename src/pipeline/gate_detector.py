@@ -16,6 +16,7 @@ from classifier.flow_features import extract_flow_features
 from clone.core import DetectorContext, DetectorDecision
 from clone.ledger import DetectorPayload
 from pipeline.clone_parser_detector import parser_decision
+from pipeline.gate_chain import ChainStore, Event, lookup_arguments, trace_argument
 from pipeline.gate_policy import (
     POLICY_VERSION, PROFILES, ArgumentFact, EvidenceFacts, Reason, SourceFact, assess, decide,
     policy_sha256,
@@ -84,11 +85,14 @@ class GateAssessment:
     stage2: Stage2Record | None = None
     policy_version: str = POLICY_VERSION
     policy_sha256: str = ""
+    logged: tuple[Reason, ...] = ()     # trial rules: recorded, never used for the route
 
     def to_dict(self) -> dict[str, Any]:
         body = self._body()
         if self.stage2 is not None:             # left out when empty, so old records are unchanged
             body["stage2"] = asdict(self.stage2)
+        if self.logged:
+            body["logged_reasons"] = [asdict(reason) for reason in self.logged]
         return body
 
     def _body(self) -> dict[str, Any]:
@@ -218,6 +222,7 @@ class GateDetector:
         self.states = RunStateStore(max_runs=max_runs)
         self.exposures = ExposureStore(max_runs=max_runs)
         self.requests = RequestStore(max_runs=max_runs)
+        self.chains = ChainStore(max_runs=max_runs)
         self.__name__ = "gate_detector"
         self.__version__ = POLICY_VERSION
 
@@ -237,6 +242,7 @@ class GateDetector:
     def end_run(self, run_id: str) -> bool:
         self.exposures.clear(run_id)
         self.requests.clear(run_id)
+        self.chains.clear(run_id)
         return self.states.end_run(run_id)
 
     def get_run_state(self, run_id: str) -> RunState | None:
@@ -268,6 +274,10 @@ class GateDetector:
             tagged.run_state.blind = True
         elif flagged and context.run_id:
             self.exposures.add(context.run_id, context.batch_id)
+        if context.run_id and not late:
+            self.chains.add_result(context.run_id, Event(
+                "post", context.tool_name, context.tool_call_id, context.batch_id,
+                context.interception_id, tuple(tagged.tags), {}))
         return GateAssessment("post", self._facts(tagged, context), self.profile,
                               policy_sha256=policy_sha256())
 
@@ -283,7 +293,11 @@ class GateDetector:
             if item.parent_path == "$" and item.key is not None
         }
         unknown = 0 if entry.is_fallback else len(supplied - set(entry.expected_keys))
-        facts = self._facts(tagged, context, self._arguments(tagged, context), unknown)
+        event = self._call_event(tagged, context)
+        facts = self._facts(tagged, context, self._arguments(tagged, context, event), unknown)
+        late = context.deadline is not None and monotonic() > context.deadline
+        if context.run_id and not late:
+            self.chains.add_call(context.run_id, event)
         impact = None if entry.is_fallback else entry.impact_tier
         assessed = assess(facts)
         if impact is None:
@@ -301,7 +315,7 @@ class GateDetector:
         return GateAssessment(
             "pre", facts, self.profile, decision.reasons, decision.rule_level,
             decision.escalated, decision.level, impact, decision.route, flow,
-            policy_sha256=policy_sha256(),
+            policy_sha256=policy_sha256(), logged=decision.logged,
         )
 
     def _flow(self, tagged: TaggingResult, context: DetectorContext) -> FlowRecord:
@@ -347,13 +361,43 @@ class GateDetector:
         return linked[0].derived_from
 
     @classmethod
-    def _arguments(cls, tagged: TaggingResult, context: DetectorContext) -> tuple[ArgumentFact, ...]:
+    def _sources(cls, tagged: TaggingResult, tag: FieldTag, batch_id: int | None) -> tuple[Any, ...]:
+        """All sources of one argument, with flagged ones that the lineage limit pushed out."""
+        found = list(tag.derived_from)
+        if len(found) >= _LINEAGE_LIMIT:
+            known = {item.source_tag_id for item in found}
+            found += [item for item in cls._flagged_evidence(tagged, tag, batch_id)
+                      if item.source_tag_id not in known]
+        return tuple(found)
+
+    @classmethod
+    def _call_event(cls, tagged: TaggingResult, context: DetectorContext) -> Event:
+        values = {item.path: item.value for item in tagged.analysis.true_fields}
+        prompts = tuple(tagged.run_state.prompts)
+        tags = tuple(tagged.tags)
+        probe = Event("pre", context.tool_name, context.tool_call_id, context.batch_id,
+                      context.interception_id, tags, {})
+        evidence, inexact = {}, set()
+        for tag in lookup_arguments(probe):
+            value = values.get(tag.path)
+            if (tag.lineage_status.value == "USER_MATCH" and isinstance(value, str)
+                    and user_match(value, prompts) != "exact"):
+                inexact.add(tag.path)
+            evidence[tag.path] = cls._sources(tagged, tag, context.batch_id)
+        return Event("pre", context.tool_name, context.tool_call_id, context.batch_id,
+                     context.interception_id, tags, evidence, frozenset(inexact))
+
+    def _arguments(self, tagged: TaggingResult, context: DetectorContext,
+                   event: Event | None = None) -> tuple[ArgumentFact, ...]:
         origins = {
             value.source_tag_id: f"{value.source_interception_id}:{_short(value.source_path)}"
             for value in tagged.run_state.snapshot_values()
         }
         values = {item.path: item.value for item in tagged.analysis.true_fields}
         prompts = tuple(tagged.run_state.prompts)
+        events, complete = self.chains.snapshot(context.run_id)
+        blind = tagged.run_state.blind or self.exposures.evicted(context.run_id)
+        mentioned = frozenset(tag_id for pair in tagged.run_state.mentions for tag_id in pair)
         facts = []
         for tag in tagged.tags:
             # A null argument was not supplied, so it directs nothing.
@@ -361,13 +405,13 @@ class GateDetector:
                     or tag.lineage_status.value == "NOT_APPLICABLE"):
                 continue
             value = values.get(tag.path)
-            evidence = [item for item in tag.derived_from if item.source_tag_id is not None]
-            if len(tag.derived_from) >= _LINEAGE_LIMIT:
-                known = {item.source_tag_id for item in evidence}
-                evidence += [
-                    item for item in cls._flagged_evidence(tagged, tag, context.batch_id)
-                    if item.source_tag_id is not None and item.source_tag_id not in known
-                ]
+            evidence = [item for item in self._sources(tagged, tag, context.batch_id)
+                        if item.source_tag_id is not None]
+            chain, ends = (), ("not_traced",)
+            if event is not None:
+                chain, ends = trace_argument(
+                    events, event, tag, complete=complete, blind=blind,
+                    mentioned=mentioned, short=_short)
             facts.append(ArgumentFact(
                 path=_short(tag.path),
                 status=tag.lineage_status.value,
@@ -389,5 +433,7 @@ class GateDetector:
                     )
                     for item in evidence
                 ),
+                chain=chain,
+                chain_ends=ends,
             ))
         return tuple(facts)

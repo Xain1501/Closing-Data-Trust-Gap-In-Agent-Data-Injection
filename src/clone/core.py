@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol
 
 from clone.canonical import canonical_json, text_sha256
 from clone.ledger import DetectorPayload, InterceptionLedger, InterceptionRecord
+from clone.evidence_card import render_card
 from clone.review import (
     DENIED_TEXT, EVIDENCE_ONLY_TEXT, ReviewProvider, ReviewRequest, ask_reviewer, evidence_text,
     options_for,
@@ -293,6 +294,7 @@ class InterceptionCore:
             impact=record.impact_tier, route=route, options=options, call_json=payload,
             user_prompt=user_prompt, evidence_json=evidence_text(_for_reviewer(assessment)),
             timeout_s=self.review_timeout_s, target_arguments=entry.authority_arguments,
+            evidence_card=render_card(_for_reviewer(assessment), tool_name=entry.tool_name),
         )
         self.ledger.transition(record, "held", label=decision.label)
         if not self._save("review_requested", record, {

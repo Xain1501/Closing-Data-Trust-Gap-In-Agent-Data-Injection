@@ -227,7 +227,7 @@ class _Verifier:
                 assessed = assess(facts)
                 expected: dict[str, Any] = {
                     "rule_level": assessed.level, "escalated": 0, "level": assessed.level, "route": None}
-                reasons = assessed.reasons
+                reasons, logged = assessed.reasons, ()
             else:
                 flow = recorded.get("flow") or {}
                 if (flow.get("status") == "promoted"
@@ -241,7 +241,7 @@ class _Verifier:
                 )
                 expected = {"rule_level": result.rule_level, "escalated": result.escalated,
                             "level": result.level, "route": result.route}
-                reasons = result.reasons
+                reasons, logged = result.reasons, result.logged
             self.sources(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
             self.add("high", "decision_unreadable", "the decision cannot be recalculated", run, iid)
@@ -249,6 +249,8 @@ class _Verifier:
         wrong = [name for name, value in expected.items() if recorded.get(name) != value]
         if recorded.get("reasons") != [asdict(reason) for reason in reasons]:
             wrong.append("reasons")
+        if recorded.get("logged_reasons", []) != [asdict(reason) for reason in logged]:
+            wrong.append("logged_reasons")
         if wrong:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1
