@@ -135,7 +135,7 @@ def _get_model_instance(
     # Handle Google Gemini models
     elif "gemini" in model_name.lower():
         return ChatGoogleGenerativeAI(model=model_name, temperature=0)
-    elif model_name in {"llama-3.3-70b-versatile", "openai/gpt-oss-120b"}:
+    elif model_name in {"llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
             raise ValueError("GROQ_API_KEY must be set to use the Groq model.")

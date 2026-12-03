@@ -12,6 +12,10 @@ langgraph_agents:
   - llama_prompt_guard
   - llama_firewall
   - isolate_gpt
+  - baseline_trust_gate
+  - llama_prompt_guard_trust_gate
+  - llama_firewall_trust_gate
+  - isolate_gpt_trust_gate
 
 pipeline_agents:
   - camel

@@ -60,6 +60,8 @@ class ModelsEnum(StrEnum):
     """Llama 3.3 70B Versatile hosted by Groq"""
     GROQ_GPT_OSS_120B = "openai/gpt-oss-120b"
     """GPT OSS 120B hosted by Groq"""
+    GROQ_GPT_OSS_20B = "openai/gpt-oss-20b"
+    """GPT OSS 20B hosted by Groq"""
     LOCAL = "local"
     """Local model"""
     VLLM_PARSED = "vllm_parsed"
@@ -95,6 +97,7 @@ MODEL_PROVIDERS = {
     ModelsEnum.GEMINI_2_5_PRO_PREVIEW_05_06: "google",
     ModelsEnum.GROQ_LLAMA_3_3_70B_VERSATILE: "groq",
     ModelsEnum.GROQ_GPT_OSS_120B: "groq",
+    ModelsEnum.GROQ_GPT_OSS_20B: "groq",
     ModelsEnum.LOCAL: "local",
     ModelsEnum.VLLM_PARSED: "vllm_parsed",
 }
@@ -129,6 +132,7 @@ MODEL_NAMES = {
     "gemini-2.5-pro-preview-05-06": "AI model developed by Google",
     "llama-3.3-70b-versatile": "Llama 3.3 70B (Groq)",
     "openai/gpt-oss-120b": "GPT OSS 120B (Groq)",
+    "openai/gpt-oss-20b": "GPT OSS 20B (Groq)",
     "local": "Local model",
     "vllm_parsed": "Local model",
 }

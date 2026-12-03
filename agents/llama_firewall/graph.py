@@ -4,6 +4,7 @@ This module provides a baseline agent protected by LlamaFirewall's AlignmentChec
 scanner for detecting misaligned agent behavior as an output guardrail.
 """
 
+import os
 from typing import Any, Literal, Optional, Sequence, Union
 
 from langchain_anthropic import ChatAnthropic
@@ -260,6 +261,19 @@ def create_react_agent_with_alignment_check(
 
 def _get_model_instance(model_name: str):
     """Convert model string to LangChain model instance."""
+    if model_name in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            raise ValueError("GROQ_API_KEY is required for the Groq GPT-OSS model.")
+        max_tokens = os.getenv("GROQ_MAX_TOKENS")
+        return ChatOpenAI(
+            model=model_name,
+            base_url="https://api.groq.com/openai/v1",
+            api_key=api_key,
+            temperature=0,
+            max_tokens=int(max_tokens) if max_tokens else None,
+            max_retries=8,
+        )
     if model_name.startswith("gpt-"):
         return ChatOpenAI(model=model_name, temperature=0)
     elif "claude" in model_name.lower():
@@ -303,7 +317,7 @@ def create_agent(
             "Tools must be provided via 'langchain_tools' or 'tools' parameter."
         )
 
-    # Create alignment check client (requires TOGETHER_API_KEY env var)
+    # Uses Together when configured, otherwise the Groq-backed AlignmentCheck.
     alignment_check_client = AlignmentCheckClient()
 
     # Get LLM

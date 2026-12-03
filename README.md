@@ -25,25 +25,31 @@ Open this repository root as the VS Code workspace. The workspace settings expos
 both `src/` and the vendored AgentDojo source to Pylance, and `pytest.ini` adds
 those same paths when running tests from the repository root.
 
-Select `llm-benchmark/.venv` as the VS Code interpreter, then run these commands
-from the repository root in PowerShell:
+Select the repository-root `.venv` as the VS Code interpreter. This project pins
+Python 3.13 and requires NumPy 2.5.4 for the Stage 2 models. For a new
+environment, create it once, then install or update packages from PowerShell:
 
 ```powershell
-& .\llm-benchmark\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
-& .\llm-benchmark\.venv\Scripts\python.exe -m pip install --no-deps -e .\agentdojo
+uv venv --python 3.13 .venv
+uv pip install --python .venv\Scripts\python.exe -r .\requirements.txt
+uv pip install --python .venv\Scripts\python.exe --no-deps -e .\agentdojo
 ```
 
-AgentDojo is installed editable from this repository. `--no-deps` avoids
-`llamafirewall`'s Semgrep dependency, which does not support native Windows;
-the interception code and static tests do not use that optional firewall.
-Because of `--no-deps`, `requirements.txt` pins every package the detector, the
-tests and the vendored AgentDojo task suites need (Python 3.13). Everyone on the
-team installs from it, so all machines run the same versions. If a new import is
-added, pin it there in the same commit.
+Skip the `uv venv` command if `.venv` already exists.
+
+AgentDojo is installed editable from this repository. `--no-deps` keeps its
+optional, heavyweight dependencies out of the base environment. The detector,
+tests, and task suites use the pinned packages in `requirements.txt`. To run the
+LlamaFirewall arm on Windows, install its optional stack with
+`uv pip install --python .venv\Scripts\python.exe -r .\requirements-firewall.txt`;
+current Semgrep Community Edition supports native Windows. AlignmentCheck uses
+Together when `TOGETHER_API_KEY` is configured; otherwise it falls back to the
+Groq GPT-OSS 20B endpoint when `GROQ_API_KEY` is configured, so no paid Together
+key is required for the benchmark setup in this repository.
 Use this same venv for the static tests:
 
 ```powershell
-& .\llm-benchmark\.venv\Scripts\python.exe -m pytest -s -q .\tests\clone\test_static.py
+& .\.venv\Scripts\python.exe -m pytest -s -q .\tests\clone\test_static.py
 ```
 
 ---
