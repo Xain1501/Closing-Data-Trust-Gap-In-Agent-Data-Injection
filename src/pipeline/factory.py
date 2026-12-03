@@ -17,6 +17,7 @@ from clone.core import Mode
 from clone.interceptor import TrustVerificationToolsExecutor
 from clone.ledger import InterceptionLedger
 from clone.review import ReviewProvider
+from pipeline.answer_check import AnswerCheck
 from pipeline.audit_trail import AuditTrail
 from pipeline.code_version import run_metadata
 from pipeline.gate_detector import GateDetector
@@ -64,6 +65,7 @@ def build_trust_pipeline(
     detector_timeout_s: float = DETECTOR.detector_timeout_s,
     review_timeout_s: float = DETECTOR.review_timeout_s,
     max_iters: int = DETECTOR.max_iters,
+    answer_check: str = DETECTOR.answer_check,
     audit_metadata: Mapping[str, Any] | None = None,
     ledger: InterceptionLedger | None = None,
     audit: AuditTrail | None = None,
@@ -106,6 +108,7 @@ def build_trust_pipeline(
         InitQuery(),
         llm,
         ToolsExecutionLoop([executor, llm], max_iters=max_iters),
+        AnswerCheck(executor, answer_check if mode != "off" else "off"),
     ])
     pipeline.name = "trust-gate"
     return TrustPipeline(pipeline, executor, detector, run_ledger, run_audit, stage2_info)

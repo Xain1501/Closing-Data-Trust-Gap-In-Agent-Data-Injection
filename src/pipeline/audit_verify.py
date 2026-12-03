@@ -257,6 +257,7 @@ class _Verifier:
                     facts, recorded["impact"], recorded.get("profile"),  # type: ignore[arg-type]
                     score=flow.get("score"), threshold=flow.get("threshold"),
                     promoted=flow.get("status") == "promoted",
+                    enforce_path_rule=recorded.get("trace_rule_enforced") is True,
                 )
                 expected = {"rule_level": result.rule_level, "escalated": result.escalated,
                             "level": result.level, "route": result.route}

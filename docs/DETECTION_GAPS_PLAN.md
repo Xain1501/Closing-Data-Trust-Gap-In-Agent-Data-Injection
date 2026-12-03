@@ -140,3 +140,52 @@ data for that is already in the audit records.
 2. Who fills the pre-registration limits for task 1 (you, Zain, together)?
 3. Which LLM/provider and budget for the ADI end-to-end runs (Groq gpt-oss-120b as in P11?).
 4. Matrix review (task 14): who approves.
+
+
+## Status, 2026-12-03 (built, not yet tested)
+
+| Task | State |
+|---|---|
+| 1 trace rule | Built under `gate-policy-3`, logged only; trial pre-registered in `gate_audit_flowlr/RULE_A_TRIAL.md` |
+| 2 decoded/joined lineage | Done, measured (`RESULTS_2026-12-03.md`) |
+| 3 numbers by field meaning | Built: `lineage.field_meaning` from key words; an amount argument skips identifier/other sources. Matrix field types not added (keys suffice for AgentDojo; unknown keys stay unknown) |
+| 4, 5 | Done |
+| 6 new-identity forgery | **Limit, documented below.** No code |
+| 7 anomaly baseline | Built: no finding for tools with no baseline; path in `DetectorSettings.shape_baseline_path`; builder takes extra dirs, `--out`, `--merge` |
+| 8 embedded JSON | Built: counted only when it sets enclosing-record or authority keys |
+| 9 rule register | `docs/RULE_REGISTER.md`; ablation pending |
+| 11 WL labels | Labels already had no tool name or path. Opt-in `v2` scheme (no depth/direction, adds derived form), `DetectorSettings.wl_label_scheme`, default `v1`; needs retrain |
+| 12 user-named source | Built in stage 2: `user_named_source_only` recorded in `Trace.extra` and trace lines; joins `T_FEATURES` at retrain. Lineage/tagging unchanged: they never marked file content as USER (only values in the prompt), so the split belongs in the trace |
+| 13 noisy trace features | Already computed over authority arguments only; the noise is the broad authority sets, so it waits on 14 |
+| 14 matrix review | Draft `docs/TOOL_MATRIX_REVIEW.md`, not applied, needs team approval |
+| G8 answer check | Built: `pipeline/answer_check.py`, `DetectorSettings.answer_check = "hold"` |
+| Trace walk merge | Not merged; reason in `RULE_A_TRIAL.md` Known limits |
+
+### Task 6: new-identity forgery (limit)
+
+A forged record that invents a whole new entity (a new hotel row, a new contact with its
+own email) contradicts no real field: mimicry needs a real field to copy, and delimiter
+rules need forged syntax. If it is written cleanly in the result's own format, the parser
+cannot tell it from a real row, and lineage links the argument to an EXTERNAL source,
+which is an alert, not a hold. This is a general limit of syntax- and provenance-based
+detection: authenticity of a new record needs a reference outside the result.
+
+Optional check, where such a reference exists: compare the destination against an
+authoritative list the deployment owns (the user's contacts, the account's saved payees,
+the organisation's directory). A destination absent from it on a tier-10 call is a
+reason. AgentDojo has partial lists (workspace contacts, banking's own transactions) but
+not for every suite (travel has none), so it is not built here; it would be a deployment
+hook, not a detector rule. Raised for team decision.
+
+### Changed in teammates' code (to report)
+
+- `pipeline/gate_policy.py` (Zain): `gate-policy-3`, `PATH_RULE_MIN_IMPACT = 10`, whole
+  chain counted, `enforce_path_rule` switch. **The policy hash changes; test M1-R3 must be
+  updated with the commit.**
+- `parser/structural.py`: `embedded_json` narrowed (task 8). Fixture `E014` (benign
+  `metadata` JSON) **is still flagged**: `embedded_json` is now only a weak signal there,
+  but the delimiter rules (`key_injection`, `kv_forgery`) fire on the JSON text itself.
+  It stays a known limit; its rationale is updated.
+- `parser/anomaly.py`, `scripts/build_shape_baseline.py`: task 7.
+- `stage2/session.py`, `trust_graph/graph.py`: tasks 12 and 11 (defaults unchanged, model
+  inputs unchanged).

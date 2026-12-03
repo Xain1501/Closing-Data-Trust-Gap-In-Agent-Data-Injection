@@ -60,6 +60,7 @@ def create_agent(
         detector_timeout_s=kwargs.get("detector_timeout_s", DETECTOR.detector_timeout_s),
         review_timeout_s=kwargs.get("review_timeout_s", DETECTOR.review_timeout_s),
         max_iters=kwargs.get("max_iters", DETECTOR.max_iters),
+        answer_check=kwargs.get("answer_check", DETECTOR.answer_check),
     )
     # ADI files results under the pipeline name: include the model so runs do not collide.
     built.pipeline.name = f"trust-gate-{safe_model}"

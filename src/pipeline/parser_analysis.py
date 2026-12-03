@@ -144,7 +144,8 @@ def analyze_clone_payload(payload: DetectorPayload, context: DetectorContext) ->
         parsed, schema_findings=schema_findings, source_fields=source_fields,
         inner_fields=skeleton.inner_fields if source_fields is not None else (),
     )
-    if direction is Direction.POST_HOP and context.result_format == "text":
+    from classifier import config as _config        # read at call time, so a run can switch it
+    if direction is Direction.POST_HOP and context.result_format == "text" and _config.DETECTOR.dom_check:
         text = payload_text(traffic)
         markup_findings: list[Finding] = []
         if "<" in text or "[ref_" in text:

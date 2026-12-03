@@ -53,6 +53,13 @@ T_FEATURES = (
     "unlinked_after_untrusted",  # a target has no known source, and untrusted results came before
 )
 _GROUNDED = ("USER_MATCH", "SYSTEM_LINK")
+# Recorded on each trace but NOT model inputs yet: adding a name to T_FEATURES changes the
+# trained models' input. They join T_FEATURES at the next retrain (task 12).
+T_FEATURES_NEXT = (
+    "user_named_source_only",  # every target that reaches the user does so only through a
+                               # fetch argument: the user chose the source (a file name), the
+                               # value itself came from that source's content
+)
 
 
 @dataclass(frozen=True)
@@ -76,6 +83,7 @@ class Trace:
     results: tuple[int, ...]        # event indexes of the results in the trace
     lines: tuple[str, ...]          # for a person: tools and field paths, no values
     graph: GraphSnapshot | None = None   # the provenance path the trace visited
+    extra: Mapping[str, float] = MappingProxyType({})   # T_FEATURES_NEXT, not model inputs
 
 
 @dataclass(frozen=True)
@@ -304,24 +312,33 @@ class Session:
         path_nodes: dict[str, str] = {}
         path_edges: dict[tuple[str, str], None] = {}
         mentioned = {tag_id for pair in mentions for tag_id in pair}
+        extra = dict.fromkeys(T_FEATURES_NEXT, 0.0)
+        reach: list[int] = []            # per target: steps to the user (-1 = not reached)
         untrusted_before = any(tag.provenance.value == "EXTERNAL"
                                for i in visible if self._events[i].direction == "post"
                                for tag in self._events[i].tags)
         for target in _arguments(call, authority=True):
             if target.lineage_status.value == "UNLINKED" and untrusted_before:
                 found["unlinked_after_untrusted"] = 1.0
-            self._target(call, target, fields, found, results, untrusted, lines,
-                         path_nodes, path_edges, mentioned)
+            reach.append(self._target(call, target, fields, found, results, untrusted, lines,
+                                      path_nodes, path_edges, mentioned))
+        reached = [steps for steps in reach if steps >= 0]
+        # USER_NAMED_SOURCE vs USER_VALUE: a target that reaches the user at step 0 is a
+        # value the user typed; one that reaches the user only at step 1 or more came from
+        # the content of a source the user named. Naming a file authorises reading it, not
+        # what is written inside it, so the content keeps its own (untrusted) provenance.
+        extra["user_named_source_only"] = float(bool(reached) and min(reached) >= 1)
         found["untrusted_sources"] = math.log1p(len(untrusted))
         found["results_on_path"] = math.log1p(len(results))
         graph = (GraphSnapshot(node_labels=MappingProxyType(dict(path_nodes)), edges=tuple(path_edges))
                  if path_nodes else _EMPTY)
-        return Trace(MappingProxyType(found), tuple(sorted(results)), tuple(lines), graph)
+        return Trace(MappingProxyType(found), tuple(sorted(results)), tuple(lines), graph,
+                     MappingProxyType(extra))
 
     def _target(self, call: _Event, target: Any, fields: Mapping[str, tuple[int, Any]],
                 found: dict[str, float], results: set[int], untrusted: set[str], lines: list[str],
                 path_nodes: dict[str, str], path_edges: dict[tuple[str, str], None],
-                mentioned: set[str]) -> None:
+                mentioned: set[str]) -> int:
         status = target.lineage_status.value
         if status not in _GROUNDED or target.path in call.inexact:
             found["target_ungrounded"] = 1.0
@@ -349,7 +366,9 @@ class Session:
                 lines.append(f"{'  ' * steps}{where} <- like a user value, but not an exact match")
             elif argument.lineage_status.value == "USER_MATCH":
                 steps_to_user = steps if steps_to_user is None else steps_to_user
-                lines.append(f"{'  ' * steps}{where} <- user")
+                lines.append(f"{'  ' * steps}{where} <- user" if steps == 0 else
+                             f"{'  ' * steps}{where} <- user (named the source; the target's "
+                             f"value came from that source's content)")
             sources = event.evidence.get(argument.path, ())
             if len(argument.derived_from) >= _LINEAGE_LIMIT:
                 found["incomplete"] = 1.0
@@ -400,8 +419,9 @@ class Session:
                 queue.extend((fetch, item, steps + 1) for item in inputs)
         if steps_to_user is None:
             found["user_unreachable"] = 1.0
-        else:
-            found["steps_to_user"] = max(found["steps_to_user"], float(steps_to_user))
+            return -1
+        found["steps_to_user"] = max(found["steps_to_user"], float(steps_to_user))
+        return steps_to_user
 
 
 def view_row(view: CallView) -> dict[str, Any]:
@@ -412,6 +432,7 @@ def view_row(view: CallView) -> dict[str, Any]:
         "node": wl_features(view.node_graph), "session": wl_features(view.session_graph),
         "trace_graph": wl_features(view.trace.graph) if view.trace.graph is not None else {},
         "trace": list(view.trace.lines),
+        "extra": dict(view.trace.extra),      # T_FEATURES_NEXT: recorded, not model inputs
     }
 
 

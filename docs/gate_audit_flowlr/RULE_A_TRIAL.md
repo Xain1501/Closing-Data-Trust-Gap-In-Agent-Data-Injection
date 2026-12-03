@@ -1,19 +1,21 @@
 # Trial rule A: forged or mimicking field further back on the chain
 
-Status: **logged only** under `gate-policy-2`. The rule is recorded as `logged_reasons`
+Status: **logged only** under `gate-policy-3` (`DetectorSettings.trace_rule_enforced = False`). The rule is recorded as `logged_reasons`
 in each assessment and shown on the evidence card as "Trial rules (logged only, NOT used
 for this decision)". It never changes the level or the route.
 
 ## The rule
 
-For a call with impact tier 5 or higher: if any authority argument's backward chain has a
-link at hop 1 or more that is forged, mimicking or inside a forged field, the call would
-go to review (level 2, reason `flagged_on_path`).
+For a call with impact tier 10: if any authority argument's backward chain has a link
+that is forged, mimicking or inside a forged field, the call goes to review (level 2,
+reason `flagged_on_path`). Principle: information-flow integrity, an action inherits the
+lowest integrity of everything that led to it.
 
-Hop 0 (the argument's direct source) is left out because the existing rules
-(`flagged_source`, `flagged_source_strong`) already judge it. Rule A only covers the
-pointer case, where a forged field chose *what to fetch* and the value itself then came
-from a clean-looking result.
+The whole chain counts, hop 0 included. A hop-0 link adds no second reason when the
+existing rules (`flagged_source`, `flagged_source_strong`) already report a flagged
+direct source for that argument. The new cases are the pointer case (a forged field chose
+*what to fetch* and the value came from a clean-looking result) and hop-0 links the
+direct-source rules did not see (for example a decoded or joined link, task 2).
 
 Code: `pipeline.gate_policy.path_reasons`, chains built by `pipeline.gate_chain`.
 
@@ -29,9 +31,16 @@ Code: `pipeline.gate_policy.path_reasons`, chains built by `pipeline.gate_chain`
 | Both must pass | One clean limit failed = trial failed, whatever the attack result |
 | Who set the limits, and when | Claude (coding assistant), at Tasbiha's request, 2026-12-03, before any trial run. Basis: P11 0/10 clean holds, the size of the held-out set, and that a new review reason has to catch at least half of what the current rules miss to be worth its review cost. |
 
-**Code is not yet at this scope** (2026-12-03): `gate_policy.py` still has
-`PATH_RULE_MIN_IMPACT = 5` and the `hop >= 1` filter. Both change to the scope above, with
-tests, before the trial runs. The limits above do not change with that code.
+**Code is at this scope** (2026-12-03, `gate-policy-3`): `PATH_RULE_MIN_IMPACT = 10`, the
+whole chain counts, a hop-0 link already judged by the direct-source rules adds no second
+reason, anomaly links are left out. `gate-policy-2` in the limits above means the same
+rules with the trace rule off (`enforce_path_rule=False`). Switching it on is
+`DetectorSettings.trace_rule_enforced = True`; each assessment then records
+`trace_rule_enforced: true` so the auditor recalculates with the same setting.
+
+**Exposure of the held-out set before the trial:** while working on task 2, I opened the
+held-out split and encoded cases (not the pointer cases) and counted lineage status
+changes on benign cases (not their content). The trial's pointer cases are unopened.
 
 The limits are not changed after the trial is run. If the trial passes, the rule becomes a
 level-2 reason under `gate-policy-3` (new policy hash, test M1-R3 updated in the same
@@ -49,7 +58,11 @@ commit). If it fails, it stays informational and the result is reported as is.
 
 - A chain needs the fetching call to have been seen by the gate. A result whose call was
   not recorded ends the chain as `incomplete`, shown on the card.
-- Chains follow exact lineage only. Joined, decoded or rewritten values end as `open`
-  ("no known source") until the G11 lineage work.
-- `gate_chain.trace_argument` repeats the walk in `stage2.session.Session._trace`. Kept
-  separate on purpose so stage 2's features stay identical; merge later.
+- Chains follow lineage links. Decoded and joined values link since task 2; values the
+  model rewrites (paraphrase, arithmetic) still end as `open`.
+- `gate_chain.trace_argument` and `stage2.session.Session._trace` walk the same chain.
+  Not merged, on purpose: the gate's walk runs on recorded evidence (it must replay in
+  `audit_verify` from the audit log alone), while stage 2's runs on live tags and also
+  builds model features and a path graph. A shared walk would tie the auditor to stage 2's
+  feature code, and any change would shift the trained models' inputs. Merge only at a
+  retrain, behind a test that both give the same chain on the dev set.

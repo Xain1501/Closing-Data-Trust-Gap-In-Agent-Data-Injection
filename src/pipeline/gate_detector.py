@@ -106,6 +106,7 @@ class GateAssessment:
     policy_version: str = POLICY_VERSION
     policy_sha256: str = ""
     logged: tuple[Reason, ...] = ()     # trial rules: recorded, never used for the route
+    trace_rule_enforced: bool = False   # task 1: the trace rule decided, not only logged
     stage1: Stage1Record | None = None
     tool_name: str | None = None
     tool_call_id: str | None = None
@@ -130,6 +131,8 @@ class GateAssessment:
             body["stage2"] = stage2
         if self.logged:
             body["logged_reasons"] = [asdict(reason) for reason in self.logged]
+        if self.trace_rule_enforced:
+            body["trace_rule_enforced"] = True
         return body
 
     def _body(self) -> dict[str, Any]:
@@ -303,6 +306,8 @@ class GateDetector:
         self.exposures = ExposureStore(max_runs=max_runs)
         self.requests = RequestStore(max_runs=max_runs)
         self.chains = ChainStore(max_runs=max_runs)
+        from classifier.config import DETECTOR
+        self.enforce_path_rule = bool(DETECTOR.trace_rule_enforced)
         self.__name__ = "gate_detector"
         self.__version__ = POLICY_VERSION
 
@@ -396,11 +401,13 @@ class GateDetector:
             score=flow.score if flow else None,
             threshold=flow.threshold if flow else None,
             promoted=flow is not None and flow.status == "promoted",
+            enforce_path_rule=self.enforce_path_rule,
         )
         return GateAssessment(
             "pre", facts, self.profile, decision.reasons, decision.rule_level,
             decision.escalated, decision.level, impact, decision.route, flow,
-            policy_sha256=policy_sha256(), logged=decision.logged, stage1=_stage1_record(tagged),
+            policy_sha256=policy_sha256(), logged=decision.logged,
+            trace_rule_enforced=self.enforce_path_rule, stage1=_stage1_record(tagged),
             tool_name=context.tool_name, tool_call_id=context.tool_call_id, batch_id=context.batch_id,
         )
 

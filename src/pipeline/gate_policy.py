@@ -28,7 +28,8 @@ from typing import Any
 
 from pipeline.user_match import USER_MATCHES
 
-POLICY_VERSION = "gate-policy-2"     # 2: disguised or partial user values and odd addresses are E2
+POLICY_VERSION = "gate-policy-3"     # 2: disguised or partial user values and odd addresses are E2
+# 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
@@ -151,9 +152,10 @@ class GateDecision:
     logged: tuple[Reason, ...] = ()
 
 
-# Trial rule A: a forged or mimicking field further back on the chain, at impact >= 5,
-# would send the call to review (level 2). Logged only until its trial passes.
-PATH_RULE_MIN_IMPACT = 5
+# Trace rule (task 1): at impact 10, an authority argument whose backward chain reaches a
+# forged, mimicking or leaf-forged field goes to review (level 2). Logged only unless
+# ``decide(enforce_path_rule=True)``; RULE_A_TRIAL.md holds its pre-registered trial.
+PATH_RULE_MIN_IMPACT = 10
 
 
 def _typed(value: Any, kinds: type | tuple[type, ...], name: str) -> Any:
@@ -277,14 +279,19 @@ def assess(facts: EvidenceFacts) -> Assessment:
 
 
 def path_reasons(facts: EvidenceFacts) -> tuple[Reason, ...]:
-    """Trial rule A, without the impact condition (``decide`` applies it).
+    """The trace rule, without the impact condition (``decide`` applies it).
 
-    Hop 0 is the direct source, which the rules above already judge, so only links
-    further back count: the pointer case, where a forged field chose what to fetch."""
-    return tuple(
-        Reason("flagged_on_path", 2, argument.path) for argument in facts.arguments
-        if any(link.hop >= 1 and link.flagged for link in argument.chain)
-    )
+    Information-flow principle: an action inherits the lowest integrity of everything
+    that led to it, so the whole backward chain counts, hop 0 included. A hop-0 link
+    whose flag the direct-source rules already report (a flagged source of the same
+    argument) adds no second reason. Anomaly-only links do not count: the anomaly check
+    still fires on tools with no baseline."""
+    out = []
+    for argument in facts.arguments:
+        direct = any(source.flagged for source in argument.sources)
+        if any(link.flagged and (link.hop >= 1 or not direct) for link in argument.chain):
+            out.append(Reason("flagged_on_path", 2, argument.path))
+    return tuple(out)
 
 
 def route_for(level: int, impact: int | None, profile: str = "balanced") -> str:
@@ -318,14 +325,21 @@ def decide(
     score: float | None = None,
     threshold: float | None = None,
     promoted: bool = False,
+    enforce_path_rule: bool = False,
 ) -> GateDecision:
     assessed = assess(facts)
     route_for(assessed.level, impact, profile)          # validates the inputs first
     raised = escalation(assessed.level, impact, score, threshold, promoted)
     level = max(assessed.level, 2 * raised)
     logged = assessed.logged if impact >= PATH_RULE_MIN_IMPACT else ()
-    return GateDecision(assessed.level, raised, level, impact, profile,
-                        route_for(level, impact, profile), assessed.reasons, logged)
+    reasons = assessed.reasons
+    rule_level = assessed.level
+    if enforce_path_rule and logged:
+        reasons, logged = reasons + logged, ()
+        rule_level = max(rule_level, 2)
+        level = max(level, 2)
+    return GateDecision(rule_level, raised, level, impact, profile,
+                        route_for(level, impact, profile), reasons, logged)
 
 
 @lru_cache(maxsize=1)

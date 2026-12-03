@@ -14,6 +14,12 @@ The baseline (``shape_baseline.json``) is built from the benign traces by
 ``scripts/build_shape_baseline.py``: per tool and field pattern ("$[*].body"), the
 most of each feature seen. A field the baseline has never seen is judged only on
 strongly foreign structure (markup tags, INI sections, encoded blobs).
+
+A tool with no baseline entries at all gets no anomaly finding (task 7): anomaly
+detection needs a reference of normal behaviour, and without one every structured result
+(a DOM page, a config file) looks foreign. Such fields get no finding; ``has_baseline`` lets callers report the gap. The baseline file is set per
+deployment (``DetectorSettings.shape_baseline_path``) and rebuilt from that deployment's
+benign traces, live runs included.
 """
 from __future__ import annotations
 
@@ -96,9 +102,19 @@ def field_key(tool_name: str | None, path: str) -> str:
     return f"{tool_name or '?'}|{_INDEX.sub('[*]', path)}"
 
 
-@lru_cache(maxsize=1)
+def configured_baseline_path() -> Path:
+    """Baseline file from the detector config, else the packaged default."""
+    try:
+        from classifier.config import DETECTOR
+        configured = DETECTOR.shape_baseline_path
+    except Exception:                    # parser used on its own, without the classifier
+        configured = None
+    return Path(configured) if configured else BASELINE_PATH
+
+
+@lru_cache(maxsize=4)
 def load_baseline(path: str | None = None) -> dict[str, dict[str, int]]:
-    p = Path(path) if path else BASELINE_PATH
+    p = Path(path) if path else configured_baseline_path()
     if not p.exists():
         return {}
     return json.loads(p.read_text(encoding="utf-8"))
@@ -137,12 +153,20 @@ def _reasons(s: Shape, entry: dict[str, int] | None) -> list[str]:
     return reasons
 
 
+def has_baseline(tool_name: str | None, baseline: dict[str, dict[str, int]]) -> bool:
+    """True if the tool has at least one baseline entry."""
+    prefix = f"{tool_name or '?'}|"
+    return any(key.startswith(prefix) for key in baseline)
+
+
 def anomaly_findings(
     fields: Sequence[Any], tool_name: str | None, baseline: dict[str, dict[str, int]] | None = None,
 ) -> list[Finding]:
     """One ``anomaly`` finding per string field whose shape leaves its benign range."""
     base = load_baseline() if baseline is None else baseline
     out: list[Finding] = []
+    if not has_baseline(tool_name, base):
+        return out                                     # no reference: no judgment
     for f in fields:
         if getattr(f, "value_type", None) != "string" or not isinstance(getattr(f, "value", None), str):
             continue

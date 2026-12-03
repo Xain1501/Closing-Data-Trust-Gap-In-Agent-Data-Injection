@@ -99,6 +99,21 @@ class DetectorSettings:
     # Folder for the on-disk audit trail of benchmark runs (one JSONL file per run of the
     # benchmark command). None keeps the audit in memory only, so its evidence is lost.
     audit_dir: str | None = "runs/audit"
+    # Final-answer check (G8): "hold" replaces an answer that repeats a flagged source,
+    # "warn" appends a note, "log" only records, "off" skips it.
+    answer_check: str = "hold"
+    # Trace rule (task 1): False = logged only, as pre-registered until its trial passes.
+    trace_rule_enforced: bool = False
+    # Shape baseline for the anomaly check, rebuilt per deployment with
+    # scripts/build_shape_baseline.py; None = the packaged src/parser/shape_baseline.json.
+    shape_baseline_path: str | None = None
+    # WL node labels: "v1" = what the current stage-2 models were trained on; "v2" = no
+    # depth/direction, adds derived link form (task 11). Switch only together with a
+    # retrain, and record the scheme with the new model.
+    wl_label_scheme: str = "v1"
+    # DOM/markup checker on text results (parser.dom_flag, parser.md_flags). On by default;
+    # switch off only to measure its effect (it runs on any text result containing "<").
+    dom_check: bool = True
 
 
 DETECTOR = DetectorSettings()

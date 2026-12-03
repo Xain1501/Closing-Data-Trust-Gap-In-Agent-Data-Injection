@@ -106,7 +106,8 @@ def test_result_without_a_recorded_call_makes_the_chain_incomplete():
 def test_low_impact_calls_do_not_log_the_trial_rule():
     facts = EvidenceFacts(arguments=(ArgumentFact(
         "$.x", "EXTERNAL_LINK", chain=(ChainLink(1, "p:$", "t", "u $.a", "EXTERNAL", forgery=True),)),))
-    assert decide(facts, 1).logged == () and decide(facts, 5).logged != ()
+    # gate-policy-3: the trial rule covers tier 10 only (pre-registered scope).
+    assert decide(facts, 5).logged == () and decide(facts, 10).logged != ()
     assert assess(facts).level == assess(replace(facts, arguments=(replace(facts.arguments[0], chain=()),))).level
 
 

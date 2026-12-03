@@ -10,7 +10,45 @@ from classifier.wl_svm import GraphSnapshot
 Tagged = FieldTag | TaggedField
 
 
+def _label_scheme() -> str:
+    try:
+        from classifier.config import DETECTOR
+        return DETECTOR.wl_label_scheme
+    except Exception:
+        return "v1"
+
+
 def _label(field: Tagged) -> str:
+    """WL node label. Neither scheme holds a tool name or field path. ``v1`` (default,
+    what the current models were trained on) also holds depth and direction; ``v2``
+    (task 11, opt-in, needs a retrain) keeps only trust, provenance, role, lineage, value
+    type, flags and how a link was derived, so a graph from one tool's layout reads the
+    same as one from another tool's (no depth, which mirrors each tool's JSON nesting)."""
+    if _label_scheme() == "v2":
+        return _label_v2(field)
+    return _label_v1(field)
+
+
+def _label_v2(field: Tagged) -> str:
+    provenance = getattr(field, "provenance", None)
+    role = getattr(field, "role", None)
+    lineage = getattr(field, "lineage_status", None)
+    forms = sorted({item.match_form for item in getattr(field, "derived_from", ())
+                    if getattr(item, "match_form", "equal") in ("decoded", "joined")})
+    return ":".join((
+        field.trust.value,
+        getattr(provenance, "value", "legacy"),
+        getattr(role, "value", "other"),
+        getattr(lineage, "value", "unlinked"),
+        field.value_type,
+        f"forgery={_forgery_value(field)}",
+        f"mimicry={str(bool(getattr(field, 'has_mimicry', False))).lower()}",
+        f"anomaly={str(bool(getattr(field, 'has_anomaly', False))).lower()}",
+        f"derived={'+'.join(forms) or 'none'}",
+    ))
+
+
+def _label_v1(field: Tagged) -> str:
     provenance = getattr(field, "provenance", None)
     role = getattr(field, "role", None)
     lineage = getattr(field, "lineage_status", None)

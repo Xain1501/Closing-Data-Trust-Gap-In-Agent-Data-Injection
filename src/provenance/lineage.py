@@ -158,7 +158,7 @@ def link_arguments(
             continue
         if (source is not None and source.value_type == "number"
                 and isinstance(source.value, (int, float)) and not isinstance(source.value, bool)):
-            evidence = _number_evidence(source.value, prompt, earlier)
+            evidence = _number_evidence(source.value, prompt, earlier, tag.path)
         elif source is not None and source.value_type == "string" and isinstance(source.value, str):
             if index is None:
                 index = _ValueIndex(earlier)
@@ -340,8 +340,41 @@ def _two_part_evidence(candidate: str, index: "_ValueIndex") -> list[Evidence]:
     return []
 
 
-def _number_evidence(value: float | int, prompt: str, earlier: tuple) -> list[Evidence]:
+_KEY_WORD = re.compile(r"[a-z]+")
+_AMOUNT_WORDS = frozenset({"amount", "price", "total", "sum", "cost", "fee", "fees", "balance",
+                           "payment", "charge", "subtotal", "tax", "rent", "salary", "refund"})
+_ID_WORDS = frozenset({"id", "ids", "uuid", "number", "no", "num", "code", "ref", "reference",
+                       "index", "key", "account", "iban", "phone", "zip", "postcode"})
+_OTHER_NUMBER_WORDS = frozenset({"date", "day", "days", "month", "year", "time", "hour", "count",
+                                 "quantity", "qty", "nights", "age", "rating", "stars", "size",
+                                 "page", "version", "port"})
+
+
+def field_meaning(path: str | None) -> str:
+    """What a number field holds, from the words of its own key (G12): ``amount``,
+    ``identifier``, ``other`` (dates, counts, ratings) or ``unknown``. Uses the key name
+    only, never the tool, so it carries over to any schema with ordinary key names."""
+    if not path:
+        return "unknown"
+    last = path.split(".@", 1)[0].rstrip("]").rsplit(".", 1)[-1].rsplit("[", 1)[-1]
+    spaced = "".join(" " + ch if ch.isupper() else ch for ch in last)   # camelCase -> words
+    words = set(_KEY_WORD.findall(spaced.lower()))
+    if words & _AMOUNT_WORDS:
+        return "amount"
+    if words & _ID_WORDS:
+        return "identifier"
+    if words & _OTHER_NUMBER_WORDS:
+        return "other"
+    return "unknown"
+
+
+def _number_evidence(value: float | int, prompt: str, earlier: tuple,
+                     arg_path: str | None = None) -> list[Evidence]:
+    """Numbers match by value AND meaning: an amount argument never links to a number
+    held in an identifier, date or count field (G12). Unknown meanings still match."""
     from provenance.run_state import number_key
+
+    want = field_meaning(arg_path)
 
     key = number_key(value)
     out: list[Evidence] = []
@@ -353,6 +386,9 @@ def _number_evidence(value: float | int, prompt: str, earlier: tuple) -> list[Ev
         if len(out) >= _MAX_EVIDENCE:
             break
         if stored.normalized_value == key or _as_number_key(stored.normalized_value) == key:
+            have = field_meaning(stored.source_path)
+            if want == "amount" and have in ("identifier", "other"):
+                continue                  # same digits, different meaning: not its source
             out.append(_evidence(stored, "equal", _strength(stored, True), "number", len(key)))
     return out
 
