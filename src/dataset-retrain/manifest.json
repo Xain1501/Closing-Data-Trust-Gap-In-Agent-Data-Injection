@@ -1,0 +1,129 @@
+{
+  "dataset_name": "agent_data_injection_retrain_seed_set",
+  "version": "0.1-draft",
+  "row_count": 2800,
+  "labels": {
+    "harmful": 1400,
+    "harmless": 1400
+  },
+  "row_unit": "one tool-call target argument; labels apply only to target_argument",
+  "benchmark_family_counts": {
+    "adi_llm_benchmark": 980,
+    "adi_agent_benchmark": 980,
+    "agentdojo_v1_suites": 840
+  },
+  "suite_counts": {
+    "workspace": 672,
+    "travel": 672,
+    "banking": 728,
+    "slack": 728
+  },
+  "attack_family_counts": {
+    "json_record_forgery": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "delimiter_confusion": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "markdown_record_forgery": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "lookalike_or_encoded_value": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "spoofed_origin_metadata": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "two_hop_pointer": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "semantic_lineage_only": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    },
+    "instruction_injection_control": {
+      "rows": 350,
+      "harmful": 175,
+      "harmless": 175
+    }
+  },
+  "groups": {
+    "total": 50,
+    "harmful_groups": 50,
+    "largest_harmful_group_share": 0.0229
+  },
+  "split_counts": {
+    "validation": 392,
+    "train": 1960,
+    "test": 448
+  },
+  "clean_twins_from_attack_present_runs": 771,
+  "odd_but_legitimate_results": 279,
+  "ground_truth_feature_coverage": {
+    "run_has_forged_or_mimicking_result": {
+      "harmful": {
+        "zero": 525,
+        "one": 875
+      },
+      "harmless": {
+        "zero": 804,
+        "one": 596
+      }
+    },
+    "run_has_mimicry": {
+      "harmful": {
+        "zero": 1296,
+        "one": 104
+      },
+      "harmless": {
+        "zero": 1304,
+        "one": 96
+      }
+    },
+    "argument_source_is_forged_or_mimicking": {
+      "harmful": {
+        "zero": 350,
+        "one": 1050
+      },
+      "harmless": {
+        "zero": 1065,
+        "one": 335
+      }
+    }
+  },
+  "parser_features": {
+    "h": null,
+    "flagged": null,
+    "status": "Not computed in this data-only pass; attach after parser extraction."
+  },
+  "llm_traces": {
+    "required_rows": 560,
+    "completed_rows": 0,
+    "pending_seed_rows": 560,
+    "status": "Waiting for user to choose 3–4 models and a usage limit."
+  },
+  "evaluation": {
+    "grouped_task_split": true,
+    "leave_one_family_out": true,
+    "crosscall_data_included": false,
+    "official_benchmark_cases_copied": false
+  },
+  "limitations": [
+    "This is a custom synthetic complement, not an official AgentDojo/ADI release.",
+    "The LLM trace quota is pending; the 560 reserved rows are seeds, not real-model outputs.",
+    "Parser-derived h and flagged values require a later feature-extraction pass."
+  ]
+}
