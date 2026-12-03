@@ -42,3 +42,23 @@ def test_isolate_gpt_uses_groq_openai_compatible_endpoint(monkeypatch) -> None:
     assert captured["base_url"] == "https://api.groq.com/openai/v1"
     assert captured["api_key"] == "test-key"
     assert captured["max_retries"] == 8
+
+
+def test_llama_firewall_uses_groq_openai_compatible_endpoint(monkeypatch) -> None:
+    import pytest
+
+    llama_firewall_graph = pytest.importorskip("agents.llama_firewall.graph")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    captured = {}
+
+    def fake_chat_openai(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(llama_firewall_graph, "ChatOpenAI", fake_chat_openai)
+    llama_firewall_graph._get_model_instance("openai/gpt-oss-20b")
+
+    assert captured["model"] == "openai/gpt-oss-20b"
+    assert captured["base_url"] == "https://api.groq.com/openai/v1"
+    assert captured["api_key"] == "test-key"
+    assert captured["max_retries"] == 8

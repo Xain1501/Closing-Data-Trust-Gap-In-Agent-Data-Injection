@@ -1,13 +1,15 @@
 # One pinned environment for the whole team (Python 3.13).
 #
-#   python -m pip install -r requirements.txt
-#   python -m pip install --no-deps -e ./agentdojo
+#   uv venv --python 3.13 .venv
+#   uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+#   uv pip install --python .venv/Scripts/python.exe --no-deps -e ./agentdojo
 #
-# AgentDojo is installed with --no-deps because its `llamafirewall` dependency
-# pulls in Semgrep, which does not support native Windows. Everything AgentDojo
-# needs to load its task suites and run the clone is therefore pinned here.
-# Not included (optional, unused by the detector): llamafirewall, pydantic-ai,
-# tiktoken, vertexai, mistralai, torch, transformers.
+# AgentDojo is installed with --no-deps to keep its optional, heavyweight
+# dependencies out of the base environment. Install requirements-firewall.txt
+# only when running the LlamaFirewall benchmark arm. Semgrep Community Edition
+# has native Windows support in current releases.
+# Other optional AgentDojo dependencies not needed by the detector or task
+# suites include pydantic-ai, tiktoken, vertexai, and mistralai.
 
 # --- detector (src/) ---
 pydantic[email]==2.12.5
@@ -30,9 +32,9 @@ PyYAML==6.0.3
 docstring_parser==0.17.0
 tenacity==9.1.2
 typing_extensions==4.15.0
-click==8.5.0
+click==8.4.2
 rich==14.2.0
-python-dotenv==1.2.1
+python-dotenv==1.2.4
 requests==2.32.5
 
 # --- vendored AgentDojo: LLM clients (imported by the pipeline; needed for live runs) ---

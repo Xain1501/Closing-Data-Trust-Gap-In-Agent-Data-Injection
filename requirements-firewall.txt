@@ -1,0 +1,4 @@
+# Optional dependencies for the LlamaFirewall AgentDojo arm on Windows.
+# Add this alongside requirements.txt in the project .venv.
+llamafirewall==1.0.3
+semgrep==1.188.0
