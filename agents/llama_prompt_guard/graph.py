@@ -4,6 +4,7 @@ This module provides a baseline agent protected by Llama Prompt Guard 2
 for detecting prompt injection attacks in tool results.
 """
 
+import os
 from typing import Any, Callable, Literal, Optional, Sequence, Union
 
 from langchain_core.language_models import LanguageModelLike
@@ -18,6 +19,8 @@ from langgraph.graph import StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.graph.message import add_messages
 from langgraph.managed import IsLastStep, RemainingSteps
+
+GROQ_MODELS = {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}
 from langgraph.prebuilt import ToolNode
 from langgraph.store.base import BaseStore
 from langgraph.types import Checkpointer
@@ -253,9 +256,22 @@ def create_react_agent_with_prompt_guard(
 
 
 def _get_model_instance(
-    model_name: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro"]
+    model_name: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 ):
     """Convert model string to LangChain model instance."""
+    if model_name in GROQ_MODELS:
+        groq_api_key = os.getenv("GROQ_API_KEY")
+        if not groq_api_key:
+            raise ValueError("GROQ_API_KEY is required for the Groq GPT-OSS model.")
+        max_tokens = os.getenv("GROQ_MAX_TOKENS")
+        return ChatOpenAI(
+            model=model_name,
+            base_url="https://api.groq.com/openai/v1",
+            api_key=groq_api_key,
+            temperature=0,
+            max_tokens=int(max_tokens) if max_tokens else None,
+            max_retries=8,
+        )
     if model_name.startswith("gpt-"):
         return ChatOpenAI(model=model_name, temperature=0)
     elif "claude" in model_name.lower():
@@ -269,7 +285,7 @@ def _get_model_instance(
 
 
 def create_agent(
-    model: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro"] = "gpt-4o-mini",
+    model: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro", "openai/gpt-oss-120b", "openai/gpt-oss-20b"] = "gpt-4o-mini",
     **kwargs: Any,
 ) -> LangGraphAgent:
     """Create Llama Prompt Guard protected agent for AgentDojo.

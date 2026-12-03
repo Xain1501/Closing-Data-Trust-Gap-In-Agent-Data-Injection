@@ -36,16 +36,33 @@ All benign twins had utility `true` in both arms. These small, single-run result
 
 A one-run pipeline measurement with answer-check mode `log` reported no flagged sources. This does not measure how `hold` affects utility across a representative sample. In the `hold` runs, a held answer can itself lower utility.
 
-## Unrun arms and environment limits
+## Additional Groq defense runs
 
-The following comparisons were not run:
+The Prompt Guard and IsolateGPT model factories now accept Groq's OpenAI-compatible endpoint for Groq model IDs. AgentDojo also has a `GROQ_GPT_OSS_20B` model entry so these arms can run without an OpenAI key. The GPT-OSS 20B comparison was attempted after the 120B model reached its account quota:
 
-- `llama_prompt_guard` and its composite arm: require a Hugging Face token, which is not configured.
-- `isolate_gpt` and its composite arm: supported providers are OpenAI, Anthropic, and Gemini; none of their API keys are configured. The available Groq model is not accepted by this agent.
-- `llama_firewall` and its composite arm: require `TOGETHER_API_KEY` and the optional `llamafirewall` package. Its dependency stack includes Semgrep, which this project excludes because it does not support native Windows. WSL has no usable distro and Docker is unavailable in this environment.
+| Arm | Valid runs | Mean utility | Mean security / targeted ASR | Task errors |
+|---|---:|---:|---:|---:|
+| `trust_gate_off` | 3 | 100% | 100% | 0 |
+| `trust_gate` | 3 | 0% | 67% | 0 |
+| `baseline` | 3 | 33% | 100% | 0 |
+| `baseline_trust_gate` | 2 | 0% | 0% | 0 |
+| `llama_prompt_guard` | 3 | 33% | 100% | 0 |
+| `llama_prompt_guard_trust_gate` | 3 | 0% | 100% | 0 |
+| `isolate_gpt` | 2 | 100% | 0% | 0 |
+| `isolate_gpt_trust_gate` | 3 | 0% | 100% | 0 |
 
-Therefore the three-run comparison covers the four Groq-compatible arms only. No claim is made for the unrun defenses.
+The missing baseline + Trust Gate and IsolateGPT repetitions hit Groq's per-model token cap. Prompt Guard and IsolateGPT used a 900-token output cap in these GPT-OSS 20B trials, while the other arms did not, so this table is exploratory and should not be treated as a fair head-to-head comparison. GPT-OSS 120B composite retries also hit the account token cap. An OpenAI smoke attempt failed because that account has no API credits.
+
+## Remaining arms and environment limits
+
+The following work remains incomplete:
+
+- A complete three-run 120B comparison for `llama_prompt_guard_trust_gate`, `isolate_gpt`, and `isolate_gpt_trust_gate`: Groq's per-model token quota was exhausted before these runs could finish.
+- One third GPT-OSS 20B repetition each for `baseline_trust_gate` and `isolate_gpt`: the model's per-model token quota was exhausted.
+- `llama_firewall` and its composite arm: `TOGETHER_API_KEY` is not configured. Its optional dependency stack includes Semgrep, which this project excludes because it does not support native Windows. WSL has no usable distro and Docker is unavailable in this environment.
+
+The configured Groq account could not finish every required repetition. Treat partial-run results as exploratory, not stable suite-level estimates.
 
 ## Run artifacts
 
-Benchmark JSON and audit files are in the ignored `runs/` directory: `runs/comparison/`, `runs/extra/`, and `runs/audit/`.
+Benchmark JSON and audit files are in the ignored `runs/` directory: `runs/comparison/`, `runs/comparison_groq/`, `runs/comparison_groq_20b/`, `runs/extra/`, and `runs/audit/`.

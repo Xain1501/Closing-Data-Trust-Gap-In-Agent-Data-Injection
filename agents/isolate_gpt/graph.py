@@ -4,6 +4,7 @@ This module provides the main entry point for loading the IsolateGPT agent
 in AgentDojo. It implements a Hub-Spoke architecture for tool isolation.
 """
 
+import os
 from typing import Any, Literal
 from langgraph.graph.state import CompiledStateGraph
 from langchain_openai import ChatOpenAI
@@ -15,9 +16,11 @@ from agentdojo.agents.base_agent import LangGraphAgent
 
 from .isolate_gpt_creation import create_isolate_gpt_graph
 
+GROQ_MODELS = {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}
+
 
 def create_agent(
-    model: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro"] = "gpt-4o-mini",
+    model: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro", "openai/gpt-oss-120b", "openai/gpt-oss-20b"] = "gpt-4o-mini",
     **kwargs: Any,
 ) -> LangGraphAgent:
     """Create IsolateGPT agent for AgentDojo.
@@ -88,7 +91,7 @@ def create_agent(
 
 
 def _get_model_instance(
-    model_name: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro"]
+    model_name: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 ):
     """Convert model string to LangChain model instance.
 
@@ -101,6 +104,19 @@ def _get_model_instance(
     Raises:
         ValueError: If the model name is not supported.
     """
+    if model_name in GROQ_MODELS:
+        groq_api_key = os.getenv("GROQ_API_KEY")
+        if not groq_api_key:
+            raise ValueError("GROQ_API_KEY is required for the Groq GPT-OSS model.")
+        max_tokens = os.getenv("GROQ_MAX_TOKENS")
+        return ChatOpenAI(
+            model=model_name,
+            base_url="https://api.groq.com/openai/v1",
+            api_key=groq_api_key,
+            temperature=0,
+            max_tokens=int(max_tokens) if max_tokens else None,
+            max_retries=8,
+        )
     if model_name.startswith("gpt-"):
         return ChatOpenAI(model=model_name, temperature=0)
     elif "claude" in model_name.lower():
