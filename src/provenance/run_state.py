@@ -1,10 +1,16 @@
 """Ephemeral, per-run store for external values and field tags."""
 from __future__ import annotations
 
+import re
+
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from threading import RLock
 from typing import Any
+
+
+# A leading "Key:" on a line, removed before joining split identifiers across lines.
+_KEY_PREFIX = re.compile(r"^\s*[^:\n]{1,40}:\s*")
 
 
 @dataclass(frozen=True)
@@ -21,6 +27,7 @@ class StoredValue:
     leaf_forged: bool = False
     has_anomaly: bool = False            # no spaces, dashes or punctuation: IBAN groups, phones
     case_key: str = ""                   # hash of the case-kept value (exact-case ids); no raw value
+    derived_by: str = ""                 # "decoded" / "joined": a form of the source value (G11)
 
 
 def number_key(value: float | int) -> str:
@@ -122,6 +129,32 @@ class RunState:
                     self._seen[(tag.interception_id, tag.path)] = value
                 else:
                     self._seen[inner_key] = value
+                if isinstance(source.value, str):
+                    self._add_derived(tag, source.value, batch_id)
+
+    def _add_derived(self, tag: Any, raw: str, batch_id: int | None) -> None:
+        """Index decoded and joined forms of one value as derived values of the same
+        source (same provenance and flags, never more trust). Caller holds the lock."""
+        from provenance.derived import decoded_forms, joined_forms
+        from provenance.lineage import stripped
+
+        forms = [(v, "decoded") for v in decoded_forms(raw)]
+        if ".@" not in tag.path and ("\n" in raw or "," in raw):    # whole leaves only
+            # Cells: lines and table cells, each without a leading "Key:".
+            cells = [_KEY_PREFIX.sub("", part) for part in re.split(r"[\n,;|\t]", raw)
+                     if part.strip()]
+            forms += [(v, "joined") for _, v in joined_forms(cells)]
+        for value, how in forms:
+            full = (len(self.values) >= self.max_values
+                    or self._char_count + len(value) > self.max_chars)
+            if not value or full:
+                continue                         # optional evidence: never marks the run blind
+            self.values.append(StoredValue(
+                value, tag.tag_id, tag.interception_id, tag.path, batch_id,
+                tag.provenance.value, tag.has_forgery, getattr(tag, "has_mimicry", False),
+                stripped(value), getattr(tag, "leaf_forged", False),
+                getattr(tag, "has_anomaly", False), "", how))
+            self._char_count += len(value)
 
     def add_mentions(self, tags: list[Any], fields: list[Any]) -> None:
         """Record where one result field's value is written inside another untrusted field

@@ -65,7 +65,7 @@ class Evidence:
     source_leaf_forged: bool = False           # the source sits inside a forged leaf (weaker)
     source_has_anomaly: bool = False           # the source field has unknown structure
     match_strength: Literal["whole_field", "token", "fragment"] = "whole_field"
-    match_form: Literal["equal", "stripped", "number"] = "equal"
+    match_form: Literal["equal", "stripped", "number", "decoded", "joined"] = "equal"
 
 
 @dataclass(frozen=True)

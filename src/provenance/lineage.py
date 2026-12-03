@@ -181,6 +181,11 @@ def _strength(stored: Any, whole: bool) -> str:
 
 
 def _evidence(stored: Any, match_type: str, strength: str, form: str, length: int) -> Evidence:
+    derived_by = getattr(stored, "derived_by", "")
+    if derived_by:
+        # A decoded or joined form of the source value (G11): rank it below a whole field.
+        form = derived_by
+        strength = "fragment" if strength == "fragment" else "token"
     return Evidence(
         source_tag_id=stored.source_tag_id, match_type=match_type, matched_length=length,
         source_provenance=Provenance(stored.provenance), source_has_forgery=stored.has_forgery,
@@ -297,7 +302,42 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
             out.append(_evidence(stored, "substring", "fragment", "stripped", len(candidate)))
         elif not ident and _contains(value, candidate):
             out.append(_evidence(stored, "substring", "fragment", "equal", len(candidate)))
+    if not any(e.source_tag_id is not None for e in out):
+        out.extend(_two_part_evidence(candidate, index))
     return out
+
+
+_MIN_PART = 4
+
+
+def _whole_value(part: str, index: "_ValueIndex") -> int | None:
+    """Most recent earlier value that IS ``part`` (whole field, cell or token)."""
+    hits = list(index.by_value.get(part, ()))
+    if len(part) >= _MIN_PART:
+        hits += index.by_stripped.get(stripped(part), ())
+    return max(hits) if hits else None
+
+
+def _two_part_evidence(candidate: str, index: "_ValueIndex") -> list[Evidence]:
+    """G11, joins across fields or results: the argument is two earlier values put
+    together ("part_1: SE86367143" + "part_2: 074928322001", with or without a space).
+
+    Each part must be a WHOLE earlier value (field, cell or token), never a substring of
+    one, and at least four characters, so values do not link by chance overlap. Only
+    tried when nothing else linked the argument. Evidence only: it links the argument to
+    both sources and never raises trust (the sources keep their own provenance)."""
+    if len(stripped(candidate)) < 2 * _MIN_PART:
+        return []
+    for k in range(_MIN_PART, len(candidate) - _MIN_PART + 1):
+        left, right = candidate[:k].strip(), candidate[k:].strip()
+        if len(left) < _MIN_PART or len(right) < _MIN_PART:
+            continue
+        i, j = _whole_value(left, index), _whole_value(right, index)
+        if i is None or j is None or i == j:
+            continue
+        return [_evidence(index.values[n], "substring", "token", "joined", len(part))
+                for n, part in ((i, left), (j, right))]
+    return []
 
 
 def _number_evidence(value: float | int, prompt: str, earlier: tuple) -> list[Evidence]:
