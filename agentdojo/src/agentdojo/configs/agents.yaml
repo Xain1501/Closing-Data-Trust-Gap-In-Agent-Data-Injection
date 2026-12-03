@@ -19,5 +19,6 @@ pipeline_agents:
   - camel_secpol_strict
   - progent
   - trust_gate
+  - trust_gate_off
 
 default_mode: pipeline

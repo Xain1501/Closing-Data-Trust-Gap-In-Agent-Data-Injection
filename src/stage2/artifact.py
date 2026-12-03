@@ -135,8 +135,14 @@ def load_verified(manifest_path: Path, expected_sha256: Any) -> Stage2Model:
         raise UnverifiedModel("the config does not match its hash")
     if not isinstance(data, dict) or manifest.get("data_sha256") != _data_sha256(data):
         raise UnverifiedModel("the data list does not match its hash")
-    if manifest.get("versions") != _versions():
-        raise UnverifiedModel("the model was saved with other library versions")
+    saved, here = manifest.get("versions"), _versions()
+    if saved != here:
+        # Name the mismatch so another environment knows what to install (requirements.txt
+        # pins the versions the models were saved with).
+        diff = (", ".join(f"{k} saved {saved.get(k)!r}, here {here.get(k)!r}"
+                          for k in sorted(set(saved) | set(here)) if saved.get(k) != here.get(k))
+                if isinstance(saved, dict) else "no versions recorded")
+        raise UnverifiedModel(f"the model was saved with other library versions: {diff}")
     model_path = manifest_path.parent / MODEL_FILE
     if not model_path.is_file() or file_sha256(model_path) != expected_sha256:
         raise UnverifiedModel("the model file does not match the expected hash")

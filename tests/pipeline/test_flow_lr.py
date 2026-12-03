@@ -318,7 +318,10 @@ def test_score_matches_the_logistic_formula():
 
 
 # --- review findings (M4) -------------------------------------------------------
-@pytest.mark.parametrize("text", ["a" * 400_000, "a." * 200_000, "x@" + "a." * 200_000, "ab12" * 100_000])
+# Short ids: pytest copies each id into PYTEST_CURRENT_TEST, and Windows caps an
+# environment variable at 32767 characters.
+@pytest.mark.parametrize("text", ["a" * 400_000, "a." * 200_000, "x@" + "a." * 200_000, "ab12" * 100_000],
+                         ids=["letters", "dots", "email_dots", "hex_like"])
 def test_m4_r2_long_attacker_text_cannot_slow_the_detector(text):
     from time import perf_counter
     from types import SimpleNamespace as NS

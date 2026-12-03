@@ -25,7 +25,8 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
-_RUN_EVENTS = frozenset({"run_started", "run_closed"})
+# answer_checked: the final-answer check (G8), once per run, after the last call.
+_RUN_EVENTS = frozenset({"run_started", "run_closed", "answer_checked"})
 _CALL_EVENTS = frozenset({
     "evidence_recorded", "assessment_recorded", "review_requested", "review_resolved",
     "outcome_recorded",
@@ -154,6 +155,23 @@ class AuditTrail:
                 self._record(event_type, run_id, interception_id, body)
             except AuditError:
                 self._incomplete.add(run_id)        # a refused event is missing evidence
+                raise
+
+    def record_answer_check(self, run_id: str, body: Mapping[str, Any]) -> None:
+        """Run-level record of the final-answer check: no interception id, since the
+        answer is not a tool call and has no ledger entry. At most once per run."""
+        with self._lock:
+            try:
+                if run_id not in self._started or run_id in self._closed:
+                    raise AuditError("the audit run has not started or is already closed")
+                seen = self._seen.setdefault((run_id, ""), set())
+                if "answer_checked" in seen:
+                    raise AuditError("duplicate audit event: answer_checked")
+                self._append("answer_checked", run_id, None, body)
+                seen.add("answer_checked")
+                self._started[run_id] += 1
+            except AuditError:
+                self._incomplete.add(run_id)
                 raise
 
     def _record(self, event_type: str, run_id: str, interception_id: str | None,

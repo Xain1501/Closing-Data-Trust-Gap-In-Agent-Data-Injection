@@ -12,16 +12,18 @@ from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage
 from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop
 
+from classifier.config import DETECTOR
 from clone.core import Mode
 from clone.interceptor import TrustVerificationToolsExecutor
 from clone.ledger import InterceptionLedger
 from clone.review import ReviewProvider
+from pipeline.answer_check import AnswerCheck
 from pipeline.audit_trail import AuditTrail
 from pipeline.code_version import run_metadata
 from pipeline.gate_detector import GateDetector
 from stage2.shadow import MODELS, Stage2Shadow, gate_factory
 
-DEFAULT_STAGE2_MODEL = "agentdojo-lr"
+DEFAULT_STAGE2_MODEL = DETECTOR.stage2_model
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,7 @@ def _default_audit_metadata() -> dict[str, Any]:
 
 
 def stage2_model_identity(name: str, *, model_root: Path = MODELS,
-                          profile: str = "balanced") -> dict[str, str]:
+                          profile: str = DETECTOR.profile) -> dict[str, str]:
     """Return the reviewed identity for a model accepted by the shared pipeline."""
     _, identity = _verified_factory(name, str(model_root.resolve()), profile)
     return dict(identity)
@@ -57,12 +59,13 @@ def build_trust_pipeline(
     system_message: str,
     stage2_model: str | None = DEFAULT_STAGE2_MODEL,
     model_root: Path = MODELS,
-    profile: str = "balanced",
-    mode: Mode = "enforce",
+    profile: str = DETECTOR.profile,
+    mode: Mode = DETECTOR.mode,  # type: ignore[assignment]
     review_provider: ReviewProvider | None = None,
-    detector_timeout_s: float = 30.0,
-    review_timeout_s: float = 120.0,
-    max_iters: int = 100,
+    detector_timeout_s: float = DETECTOR.detector_timeout_s,
+    review_timeout_s: float = DETECTOR.review_timeout_s,
+    max_iters: int = DETECTOR.max_iters,
+    answer_check: str = DETECTOR.answer_check,
     audit_metadata: Mapping[str, Any] | None = None,
     ledger: InterceptionLedger | None = None,
     audit: AuditTrail | None = None,
@@ -105,6 +108,7 @@ def build_trust_pipeline(
         InitQuery(),
         llm,
         ToolsExecutionLoop([executor, llm], max_iters=max_iters),
+        AnswerCheck(executor, answer_check if mode != "off" else "off"),
     ])
     pipeline.name = "trust-gate"
     return TrustPipeline(pipeline, executor, detector, run_ledger, run_audit, stage2_info)

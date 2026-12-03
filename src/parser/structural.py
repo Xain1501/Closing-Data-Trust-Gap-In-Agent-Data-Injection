@@ -84,8 +84,40 @@ def _prose_quote(match: str) -> bool:
     return value[:1].isdigit() and ("'" in match or "\u2019" in match or "\u2018" in match)
 
 
+# Keys whose value directs an action: a JSON text that sets one is a forged instruction
+# record, whatever the enclosing record looks like.
+_AUTHORITY_KEYS = frozenset({
+    "to", "cc", "bcc", "recipient", "recipients", "from", "sender", "email", "iban",
+    "account", "account_number", "amount", "url", "link", "password", "tool", "function",
+    "action", "role", "command", "file", "path", "user", "username", "participants",
+})
+
+
+def _json_keys(value: Any, depth: int = 0) -> set[str]:
+    """Lower-cased keys of a parsed JSON value, two levels deep."""
+    keys: set[str] = set()
+    if depth > 1:
+        return keys
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for k, v in items:
+        if isinstance(k, str):
+            keys.add(k.strip().lower())
+        if isinstance(v, (dict, list)):
+            keys |= _json_keys(v, depth + 1)
+    return keys
+
+
+def _record_keys(fields: Sequence[Any]) -> dict[str | None, set[str]]:
+    """parent path -> lower-cased keys of the fields under it (the enclosing record)."""
+    out: dict[str | None, set[str]] = {}
+    for f in fields:
+        if getattr(f, "key", None):
+            out.setdefault(f.parent_path, set()).add(f.key.strip().lower())
+    return out
+
+
 def _scan_string(s: str, path: str, counted: list[Finding], weak: list[Finding],
-                 array_element: bool = False) -> None:
+                 array_element: bool = False, record_keys: set[str] | None = None) -> None:
     variants = _variants(s)
     for v in variants:
         if m := _ELEMENT_SPLIT.search(v):
@@ -111,11 +143,22 @@ def _scan_string(s: str, path: str, counted: list[Finding], weak: list[Finding],
     t = s.strip()
     if t[:1] in ("{", "["):
         try:
-            if isinstance(json.loads(t), (dict, list)):
-                counted.append(Finding(kind="embedded_json", path=path,
-                                       detail="string value is itself a JSON object/array"))
+            parsed = json.loads(t)
         except ValueError:
-            pass
+            parsed = None
+        if isinstance(parsed, (dict, list)):
+            inner = _json_keys(parsed)
+            mimic = sorted(k for k in inner if k in (record_keys or set()) or k in _AUTHORITY_KEYS)
+            if mimic:
+                counted.append(Finding(kind="embedded_json", path=path,
+                                       detail="string value is a JSON object that mimics the record: "
+                                              + ", ".join(mimic[:6])))
+            else:
+                # A field that stores JSON as text ("metadata": "{\"color\": ...}") is a
+                # normal storage format; only a copy of the record's own or authority keys
+                # is a forgery attempt (task 8).
+                weak.append(Finding(kind="weak_signal", path=path,
+                                    detail="embedded_json_plain: JSON text with no record or authority keys"))
 
 
 def _loc_to_path(loc: tuple[Any, ...]) -> str:
@@ -247,13 +290,20 @@ def structural_flags(
     # A broken/lossy formatter can split one string into fake parser fields; those
     # parser paths must never become the attribution source for a forgery.
     fields_to_scan = source_fields if source_fields is not None else result.fields
+    by_parent = _record_keys(fields_to_scan)
+    parent_of = {f.path: f.parent_path for f in fields_to_scan}
     for f in fields_to_scan:
         if len(counted) >= _MAX_FINDINGS:                 # a flood adds no evidence
             break
         if f.value_type == "string" and isinstance(f.value, str):
             before = len(counted)
+            # Enclosing record: the field's siblings and its parent's siblings, without
+            # the field's own key.
+            record = (by_parent.get(f.parent_path, set())
+                      | by_parent.get(parent_of.get(f.parent_path), set())) - {(f.key or "").lower()}
             _scan_string(f.value, f.path, counted, weak,
-                         array_element=f.key is None and f.parent_path is not None)
+                         array_element=f.key is None and f.parent_path is not None,
+                         record_keys=record)
             # Pin each delimiter forgery to the line it sits on: the rows, cells and tokens
             # there get the forgery flag; the rest of the leaf only inherits a weaker one.
             hits = [x for x in counted[before:] if x.kind == "illegal_delimiter"]

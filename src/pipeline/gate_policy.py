@@ -28,7 +28,8 @@ from typing import Any
 
 from pipeline.user_match import USER_MATCHES
 
-POLICY_VERSION = "gate-policy-2"     # 2: disguised or partial user values and odd addresses are E2
+POLICY_VERSION = "gate-policy-3"     # 2: disguised or partial user values and odd addresses are E2
+# 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
@@ -66,6 +67,35 @@ class SourceFact:
 
 
 @dataclass(frozen=True)
+class ChainLink:
+    """One result field on an argument's backward chain, without its value.
+
+    ``hop`` 0 is a direct source of the argument (already in ``sources``); hop 1 is a
+    source of an argument of the call that fetched a hop-0 result, and so on. ``via``
+    is ``tool path`` of the argument that led here."""
+
+    hop: int
+    ref: str | None
+    tool: str
+    via: str
+    provenance: str
+    forgery: bool = False
+    mimicry: bool = False
+    leaf_forged: bool = False
+    anomaly: bool = False
+    mention: bool = False
+
+    @property
+    def flagged(self) -> bool:
+        return self.forgery or self.mimicry or self.leaf_forged
+
+
+# How a chain can end. "not_traced" = no chain was recorded (older records, offline use).
+CHAIN_ENDS = frozenset({"user", "user_lookalike", "system", "no_input", "open", "incomplete",
+                        "not_traced"})
+
+
+@dataclass(frozen=True)
 class ArgumentFact:
     """One authority argument leaf."""
 
@@ -75,6 +105,8 @@ class ArgumentFact:
     untrusted_also: bool = False
     odd_characters: bool = False    # an address or web host with unusual characters
     user_match: str = "exact"       # see pipeline.user_match; used only for USER_MATCH
+    chain: tuple[ChainLink, ...] = ()
+    chain_ends: tuple[str, ...] = ("not_traced",)
 
 
 @dataclass(frozen=True)
@@ -104,6 +136,8 @@ class Reason:
 class Assessment:
     level: int
     reasons: tuple[Reason, ...]
+    # Trial rules: recorded for the audit and the reviewer, never used for the level.
+    logged: tuple[Reason, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,6 +149,13 @@ class GateDecision:
     profile: str
     route: str
     reasons: tuple[Reason, ...]
+    logged: tuple[Reason, ...] = ()
+
+
+# Trace rule (task 1): at impact 10, an authority argument whose backward chain reaches a
+# forged, mimicking or leaf-forged field goes to review (level 2). Logged only unless
+# ``decide(enforce_path_rule=True)``; RULE_A_TRIAL.md holds its pre-registered trial.
+PATH_RULE_MIN_IMPACT = 10
 
 
 def _typed(value: Any, kinds: type | tuple[type, ...], name: str) -> Any:
@@ -136,6 +177,11 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
                     _typed(getattr(source, name), bool, name)
             if item["user_match"] not in USER_MATCHES:
                 raise ValueError("unknown user_match value")
+            # Records made before chains were kept have neither key: "not_traced".
+            chain = tuple(_chain_link(link) for link in _typed(item.get("chain", []), list, "chain"))
+            ends = tuple(_typed(item.get("chain_ends", ["not_traced"]), list, "chain_ends"))
+            if not ends or any(end not in CHAIN_ENDS for end in ends):
+                raise ValueError("unknown chain end")
             arguments.append(ArgumentFact(
                 path=_typed(item["path"], str, "path"),
                 status=_typed(item["status"], str, "status"),
@@ -143,6 +189,8 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
                 untrusted_also=_typed(item["untrusted_also"], bool, "untrusted_also"),
                 odd_characters=_typed(item["odd_characters"], bool, "odd_characters"),
                 user_match=item["user_match"],
+                chain=chain,
+                chain_ends=ends,
             ))
         schema_ok, batch_id = data["schema_ok"], data["batch_id"]
         if schema_ok is not None:
@@ -164,6 +212,20 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
         )
     except (KeyError, TypeError, AttributeError) as error:
         raise ValueError(f"invalid evidence facts: {type(error).__name__}") from error
+
+
+def _chain_link(data: Any) -> ChainLink:
+    link = ChainLink(**_typed(data, dict, "chain link"))
+    _typed(link.hop, int, "hop")
+    if link.hop < 0:
+        raise ValueError("hop must not be negative")
+    if link.ref is not None:
+        _typed(link.ref, str, "ref")
+    for name in ("tool", "via", "provenance"):
+        _typed(getattr(link, name), str, name)
+    for name in ("forgery", "mimicry", "leaf_forged", "anomaly", "mention"):
+        _typed(getattr(link, name), bool, name)
+    return link
 
 
 def _seen_before(exposed: int | None, call: int | None) -> bool:
@@ -212,7 +274,24 @@ def assess(facts: EvidenceFacts) -> Assessment:
         reasons.append(Reason("unknown_argument", 2))
     if facts.blind:
         reasons.append(Reason("blind_run", 2))
-    return Assessment(max((reason.level for reason in reasons), default=0), tuple(reasons))
+    return Assessment(max((reason.level for reason in reasons), default=0), tuple(reasons),
+                      path_reasons(facts))
+
+
+def path_reasons(facts: EvidenceFacts) -> tuple[Reason, ...]:
+    """The trace rule, without the impact condition (``decide`` applies it).
+
+    Information-flow principle: an action inherits the lowest integrity of everything
+    that led to it, so the whole backward chain counts, hop 0 included. A hop-0 link
+    whose flag the direct-source rules already report (a flagged source of the same
+    argument) adds no second reason. Anomaly-only links do not count: the anomaly check
+    still fires on tools with no baseline."""
+    out = []
+    for argument in facts.arguments:
+        direct = any(source.flagged for source in argument.sources)
+        if any(link.flagged and (link.hop >= 1 or not direct) for link in argument.chain):
+            out.append(Reason("flagged_on_path", 2, argument.path))
+    return tuple(out)
 
 
 def route_for(level: int, impact: int | None, profile: str = "balanced") -> str:
@@ -246,13 +325,21 @@ def decide(
     score: float | None = None,
     threshold: float | None = None,
     promoted: bool = False,
+    enforce_path_rule: bool = False,
 ) -> GateDecision:
     assessed = assess(facts)
     route_for(assessed.level, impact, profile)          # validates the inputs first
     raised = escalation(assessed.level, impact, score, threshold, promoted)
     level = max(assessed.level, 2 * raised)
-    return GateDecision(assessed.level, raised, level, impact, profile,
-                        route_for(level, impact, profile), assessed.reasons)
+    logged = assessed.logged if impact >= PATH_RULE_MIN_IMPACT else ()
+    reasons = assessed.reasons
+    rule_level = assessed.level
+    if enforce_path_rule and logged:
+        reasons, logged = reasons + logged, ()
+        rule_level = max(rule_level, 2)
+        level = max(level, 2)
+    return GateDecision(rule_level, raised, level, impact, profile,
+                        route_for(level, impact, profile), reasons, logged)
 
 
 @lru_cache(maxsize=1)
