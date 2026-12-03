@@ -148,7 +148,7 @@ def link_arguments(
         value for value in snapshot
         if batch_id is None or value.batch_id is None or value.batch_id < batch_id
     )
-    min_length = getattr(run_state, "min_length", 4)
+    min_length = getattr(run_state, "min_length", 1)   # CHANGED from 4: watch out for false positives (see RunState.min_length)
     index = None                             # built once per call, shared by its arguments
     output: list[FieldTag] = []
     for tag in tags:
