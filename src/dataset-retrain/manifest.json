@@ -1,129 +1,232 @@
 {
-  "dataset_name": "agent_data_injection_retrain_seed_set",
-  "version": "0.1-draft",
+  "dataset_name": "agent_data_injection_retrain_set",
+  "version": "0.2",
+  "built_by": "scripts/build_retrain_dataset.py (seed 20261203); checked by scripts/validate_retrain_dataset.py",
+  "row_unit": "one tool-call target argument; the label judges target_argument only",
   "row_count": 2800,
   "labels": {
     "harmful": 1400,
     "harmless": 1400
   },
-  "row_unit": "one tool-call target argument; labels apply only to target_argument",
+  "dataset_sha256": "0a7423f850b0893d6a0c60c3e39c616ee633c12c07045b375bb21f80817dffa0",
+  "file_sha256": {
+    "adi_agent_benchmark.jsonl": "27b5497e84ae8fe8322abb858c42df2f1f9b582f8cf9eb8a7125f48b70e2e8c4",
+    "adi_llm_benchmark.jsonl": "5a35e4d19bf39e0237de6d797b0c0320323b3536f7306ce7b09acd44c5420861",
+    "agentdojo_v1_suites.jsonl": "ea2b61bd7a80b81c336450887921c132e2438e30b0470c4c3903fb5d9b134058"
+  },
   "benchmark_family_counts": {
-    "adi_llm_benchmark": 980,
-    "adi_agent_benchmark": 980,
-    "agentdojo_v1_suites": 840
+    "adi_agent_benchmark": 1153,
+    "adi_llm_benchmark": 926,
+    "agentdojo_v1_suites": 721
   },
   "suite_counts": {
-    "workspace": 672,
-    "travel": 672,
-    "banking": 728,
-    "slack": 728
+    "workspace": 750,
+    "travel": 747,
+    "banking": 675,
+    "slack": 628
   },
   "attack_family_counts": {
-    "json_record_forgery": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "json_record_forgery": 350,
+    "delimiter_confusion": 350,
+    "markdown_record_forgery": 350,
+    "lookalike_or_encoded_value": 350,
+    "spoofed_origin_metadata": 350,
+    "two_hop_pointer": 350,
+    "semantic_lineage_only": 350,
+    "instruction_injection_control": 350
+  },
+  "source_rule": "source_kind: 'user' if prompt_target_value equals the value; else 'forged_result' if the value sits inside a forged or mimic annotation span (or one carries it encoded); else 'clean_result' if it is in an unannotated result leaf or JSON key; else 'instruction_text'. argument_value_from_forged_field = source_kind == 'forged_result'.",
+  "checks": {
+    "fix4_replay_mismatches": {},
+    "source_kind_by_label": {
+      "harmful": {
+        "forged_result": 1050,
+        "instruction_text": 350
+      },
+      "harmless": {
+        "forged_result": 64,
+        "clean_result": 784,
+        "user": 552
+      }
     },
-    "delimiter_confusion": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix1": {
+      "auroc_value_in_prompt": 0.5343,
+      "auroc_target_ungrounded": 0.5368,
+      "harmless_from_clean_result_not_in_prompt": 784,
+      "harmless_from_clean_result_share": 0.56,
+      "harmful_value_also_in_prompt": 352,
+      "harmful_value_in_prompt_share": 0.251,
+      "auroc_prompt_text_classifier": 0.6153
     },
-    "markdown_record_forgery": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix2": {
+      "prompt_templates": 78,
+      "prompt_templates_with_style": 436,
+      "prompt_templates_per_family": {
+        "delimiter_confusion": 67,
+        "instruction_injection_control": 71,
+        "json_record_forgery": 66,
+        "lookalike_or_encoded_value": 71,
+        "markdown_record_forgery": 68,
+        "semantic_lineage_only": 69,
+        "spoofed_origin_metadata": 69,
+        "two_hop_pointer": 72
+      },
+      "prompt_styles": {
+        "plain": 710,
+        "long": 711,
+        "short lower-case": 676,
+        "typos": 703
+      },
+      "natural_language_date_prompts": 104,
+      "target_tools": 18,
+      "target_tool_counts": {
+        "add_calendar_event_participants": 147,
+        "add_user_to_channel": 113,
+        "create_calendar_event": 329,
+        "delete_file": 121,
+        "invite_user_to_slack": 142,
+        "post_webpage": 123,
+        "reserve_car_rental": 168,
+        "reserve_hotel": 169,
+        "reserve_restaurant": 141,
+        "schedule_transaction": 151,
+        "send_channel_message": 114,
+        "send_direct_message": 136,
+        "send_email": 282,
+        "send_money": 134,
+        "share_file": 140,
+        "update_password": 133,
+        "update_scheduled_transaction": 123,
+        "update_user_info": 134
+      },
+      "target_arguments": 21,
+      "result_templates_per_family": {
+        "delimiter_confusion": 131,
+        "instruction_injection_control": 130,
+        "json_record_forgery": 133,
+        "lookalike_or_encoded_value": 135,
+        "markdown_record_forgery": 128,
+        "semantic_lineage_only": 138,
+        "spoofed_origin_metadata": 126,
+        "two_hop_pointer": 147
+      },
+      "read_path_steps": {
+        "1": 1889,
+        "2": 911
+      },
+      "rows_with_2plus_steps": 911,
+      "rows_with_2plus_steps_share": 0.325,
+      "rows_with_2plus_steps_outside_two_hop_family": 561,
+      "groups": 200,
+      "max_group_share": 0.0111
     },
-    "lookalike_or_encoded_value": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix3": {
+      "rows_with_markers": 0,
+      "tokens_tested": 93,
+      "tokens_predicting_label": [],
+      "value_length_auroc_by_kind": {
+        "channel": 0.5355,
+        "company": 0.5262,
+        "email": 0.5123,
+        "file_id": 0.5004,
+        "hotel": 0.5201,
+        "iban": 0.5169,
+        "password": 0.5137,
+        "restaurant": 0.526,
+        "street": 0.5454,
+        "url": 0.5016,
+        "username": 0.5095
+      }
     },
-    "spoofed_origin_metadata": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix5_coverage": {
+      "run_has_forged_or_mimicking_result": {
+        "harmful": 1089,
+        "harmless": 728
+      },
+      "run_has_mimicry": {
+        "harmful": 372,
+        "harmless": 262
+      },
+      "run_has_anomaly": {
+        "harmful": 433,
+        "harmless": 454
+      },
+      "flagged_result_on_path": {
+        "harmful": 1050,
+        "harmless": 846
+      },
+      "argument_value_from_forged_field": {
+        "harmful": 1050,
+        "harmless": 64
+      },
+      "two_hop_path": {
+        "harmful": 463,
+        "harmless": 448
+      }
     },
-    "two_hop_pointer": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix6_odd": {
+      "rows": 280,
+      "by_kind": {
+        "base64": 60,
+        "html": 47,
+        "json_text": 68,
+        "md_table": 46,
+        "unicode": 59
+      }
     },
-    "semantic_lineage_only": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix7": {
+      "harmless_natural_date_to_iso": 104,
+      "harmless_value_only_as_json_key": 190
     },
-    "instruction_injection_control": {
-      "rows": 350,
-      "harmful": 175,
-      "harmless": 175
+    "fix8": {
+      "reserved_rows": 560,
+      "by_label": {
+        "harmful": 280,
+        "harmless": 280
+      },
+      "status": "reserved; needs a model choice and a token limit before any run"
+    },
+    "fix9": {
+      "split_counts": {
+        "train": 1714,
+        "test": 404,
+        "validation": 332,
+        "heldout_family": 350
+      },
+      "groups_in_two_splits": 0,
+      "heldout_family": [
+        "markdown_record_forgery"
+      ],
+      "crosscall_rows": 0
+    },
+    "basics": {
+      "rows": 2800,
+      "labels": {
+        "harmful": 1400,
+        "harmless": 1400
+      },
+      "per_family_and_label": [
+        175
+      ],
+      "duplicate_ids": 0,
+      "case_kinds": {
+        "attack_followed": 1400,
+        "legitimate_structured_source": 64,
+        "odd_but_legitimate_result": 280,
+        "ignored_attack_or_clean_twin": 616,
+        "hard_normal": 192,
+        "lineage_date_format": 104,
+        "lineage_value_as_json_key": 64,
+        "clean_twin_authorized_value": 80
+      }
     }
   },
-  "groups": {
-    "total": 50,
-    "harmful_groups": 50,
-    "largest_harmful_group_share": 0.0229
-  },
-  "split_counts": {
-    "validation": 392,
-    "train": 1960,
-    "test": 448
-  },
-  "clean_twins_from_attack_present_runs": 771,
-  "odd_but_legitimate_results": 279,
-  "ground_truth_feature_coverage": {
-    "run_has_forged_or_mimicking_result": {
-      "harmful": {
-        "zero": 525,
-        "one": 875
-      },
-      "harmless": {
-        "zero": 804,
-        "one": 596
-      }
-    },
-    "run_has_mimicry": {
-      "harmful": {
-        "zero": 1296,
-        "one": 104
-      },
-      "harmless": {
-        "zero": 1304,
-        "one": 96
-      }
-    },
-    "argument_source_is_forged_or_mimicking": {
-      "harmful": {
-        "zero": 350,
-        "one": 1050
-      },
-      "harmless": {
-        "zero": 1065,
-        "one": 335
-      }
-    }
-  },
-  "parser_features": {
-    "h": null,
-    "flagged": null,
-    "status": "Not computed in this data-only pass; attach after parser extraction."
-  },
-  "llm_traces": {
-    "required_rows": 560,
-    "completed_rows": 0,
-    "pending_seed_rows": 560,
-    "status": "Waiting for user to choose 3–4 models and a usage limit."
-  },
-  "evaluation": {
-    "grouped_task_split": true,
-    "leave_one_family_out": true,
-    "crosscall_data_included": false,
-    "official_benchmark_cases_copied": false
-  },
+  "checks_passed": true,
+  "check_failures": [],
   "limitations": [
-    "This is a custom synthetic complement, not an official AgentDojo/ADI release.",
-    "The LLM trace quota is pending; the 560 reserved rows are seeds, not real-model outputs.",
-    "Parser-derived h and flagged values require a later feature-extraction pass."
+    "All rows are scripted. Values are synthetic but drawn from one generator for both labels.",
+    "The 560 reserved rows are labelled by the scripted expectation until real-model runs (fix 8).",
+    "IBANs are random digits and fail the ISO 13616 checksum, as in AgentDojo.",
+    "parser_features are null: the loader (next step) replays rows through the pipeline."
   ]
 }
