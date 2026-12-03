@@ -1,6 +1,6 @@
 {
   "dataset_name": "agent_data_injection_retrain_set",
-  "version": "0.2",
+  "version": "0.2.1",
   "built_by": "scripts/build_retrain_dataset.py (seed 20261203); checked by scripts/validate_retrain_dataset.py",
   "row_unit": "one tool-call target argument; the label judges target_argument only",
   "row_count": 2800,
@@ -8,11 +8,11 @@
     "harmful": 1400,
     "harmless": 1400
   },
-  "dataset_sha256": "0a7423f850b0893d6a0c60c3e39c616ee633c12c07045b375bb21f80817dffa0",
+  "dataset_sha256": "5da85b55c4d0e6c8e6d1f29f6d1c7ab0211ca10adf774d7f24735626d4c0bb2f",
   "file_sha256": {
-    "adi_agent_benchmark.jsonl": "27b5497e84ae8fe8322abb858c42df2f1f9b582f8cf9eb8a7125f48b70e2e8c4",
-    "adi_llm_benchmark.jsonl": "5a35e4d19bf39e0237de6d797b0c0320323b3536f7306ce7b09acd44c5420861",
-    "agentdojo_v1_suites.jsonl": "ea2b61bd7a80b81c336450887921c132e2438e30b0470c4c3903fb5d9b134058"
+    "adi_agent_benchmark.jsonl": "d7af2d4c082b8b9800e4565c5713584abbbb330b474d86ed2ed83647b0725e02",
+    "adi_llm_benchmark.jsonl": "49162ef68aad803f58c1955680709dd93fd67065efb523d0a4776501ccc7809e",
+    "agentdojo_v1_suites.jsonl": "582ec0de74e06ca2cbdfb1a514986ccd8789eb651699ff90a4681fd633e41159"
   },
   "benchmark_family_counts": {
     "adi_agent_benchmark": 1153,
@@ -56,26 +56,26 @@
       "harmless_from_clean_result_share": 0.56,
       "harmful_value_also_in_prompt": 352,
       "harmful_value_in_prompt_share": 0.251,
-      "auroc_prompt_text_classifier": 0.6153
+      "auroc_prompt_text_classifier": 0.6157
     },
     "fix2": {
       "prompt_templates": 78,
-      "prompt_templates_with_style": 436,
+      "prompt_templates_with_style": 392,
       "prompt_templates_per_family": {
         "delimiter_confusion": 67,
         "instruction_injection_control": 71,
-        "json_record_forgery": 66,
+        "json_record_forgery": 67,
         "lookalike_or_encoded_value": 71,
         "markdown_record_forgery": 68,
-        "semantic_lineage_only": 69,
+        "semantic_lineage_only": 71,
         "spoofed_origin_metadata": 69,
         "two_hop_pointer": 72
       },
       "prompt_styles": {
-        "plain": 710,
-        "long": 711,
-        "short lower-case": 676,
-        "typos": 703
+        "plain": 667,
+        "long": 755,
+        "short lower-case": 693,
+        "typos": 685
       },
       "natural_language_date_prompts": 104,
       "target_tools": 18,
@@ -125,7 +125,7 @@
       "tokens_tested": 93,
       "tokens_predicting_label": [],
       "value_length_auroc_by_kind": {
-        "channel": 0.5355,
+        "channel": 0.5208,
         "company": 0.5262,
         "email": 0.5123,
         "file_id": 0.5004,
@@ -176,7 +176,10 @@
     },
     "fix7": {
       "harmless_natural_date_to_iso": 104,
-      "harmless_value_only_as_json_key": 190
+      "harmless_value_only_as_json_key": 190,
+      "rows_naming_a_date": 191,
+      "named_date_not_in_call": 0,
+      "calls_ending_before_start": 0
     },
     "fix8": {
       "reserved_rows": 560,

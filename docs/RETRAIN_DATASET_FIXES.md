@@ -1,4 +1,4 @@
-# Retraining dataset v0.2: what changed and how to check it
+# Retraining dataset v0.2.1: what changed and how to check it
 
 v0.1 (commit c09746f) is in Git history. v0.2 is rebuilt from scratch by a script, following
 the dataset review's fixes 1 to 9. All counts and check results are in
@@ -20,7 +20,7 @@ The validator exits 1 if any check fails.
 | 4 source field | `argument_value_from_forged_field`, `source_kind`, `feature_truth` match an independent replay for every row | 0 mismatches |
 | 5 coverage | every feature ≥ 64 rows per side; mimicry 372 harmful / 262 harmless | 50 (150 mimicry) |
 | 6 odd but legitimate | 280 rows: HTML, base64 references, Markdown tables, JSON in text, non-Latin names | ~280 |
-| 7 lineage rows | 104 natural-date → ISO rows; 190 rows where the clean value is only a JSON key | 100 / 50 |
+| 7 lineage rows | 104 natural-date → ISO rows; 190 rows where the clean value is only a JSON key; every date named in a prompt is a date of the call (191 rows name one), no call ends before it starts | 100 / 50 / 0 / 0 |
 | 8 real-model traces | 560 rows reserved (35 per family and label), not run | needs models + token limit |
 | 9 splits | group-wise; held-out family `markdown_record_forgery` (350 rows); no cross-call rows; dataset SHA-256 in the manifest | |
 
@@ -42,3 +42,12 @@ The validator exits 1 if any check fails.
 - IBANs are random digits (fail the ISO 13616 checksum, as in AgentDojo).
 - The review's own audit script (`audit_retrain.py`) is on Tasbiha's PC and was not run here.
   `validate_retrain_dataset.py` implements the same checks from the review text.
+
+## v0.2.1 (2026-12-03)
+
+Found by Tasbiha while writing the loader: in v0.2 the *other* dates were random. 272 of
+319 prompts that named a date in words named one the call did not use (end dates, the
+second date of "from X to Y", and dates added to prompts for variety), and 52 calls ended
+before they started. The tested date in the 104 lineage rows was right in v0.2. v0.2.1
+draws each call's dates first and uses them for both the call and the prompt; the
+validator now checks it. Dataset SHA-256: see the manifest.

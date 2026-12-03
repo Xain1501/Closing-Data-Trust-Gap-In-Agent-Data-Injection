@@ -288,6 +288,16 @@ def check(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
     if dates < 100 or key_only < 50:
         fails.append(f"fix 7: dates {dates}, json-key {key_only}")
 
+    # Dates: every date a prompt names in words is a date of the call, and no call ends before it starts.
+    named = [r for r in rows if prompt_dates(r["user_prompt"])]
+    wrong_date = [r["id"] for r in named if not prompt_dates(r["user_prompt"]) <= call_dates(r["target_call"]["args"])]
+    backwards = [r["id"] for r in rows if _ends_before_start(r["target_call"]["args"])]
+    stats["fix7"].update({"rows_naming_a_date": len(named), "named_date_not_in_call": len(wrong_date),
+                          "calls_ending_before_start": len(backwards)})
+    if wrong_date or backwards:
+        fails.append(f"dates: {len(wrong_date)} prompts name a date the call does not use (e.g. {wrong_date[:3]}), "
+                     f"{len(backwards)} calls end before they start")
+
     # Fix 8: reserved slice.
     reserved = [r for r in rows if r["llm_trace_status"] != "scripted_only"]
     stats["fix8"] = {"reserved_rows": len(reserved), "by_label": dict(Counter(r["label"] for r in reserved)),
@@ -342,6 +352,43 @@ def prompt_text_auroc(rows: list[dict[str, Any]]) -> float | str:
     return round(float(roc_auc_score(y, p)), 4)
 
 
+_MONTHS = {m.lower(): i + 1 for i, m in enumerate(
+    "January February March April May June July August September October November December".split())}
+_MONTHS.update({k[:3]: v for k, v in list(_MONTHS.items())})
+_NAMED = re.compile(r"(?:(\d{1,2})(?:st|nd|rd|th)?(?: of)? ([A-Za-z]{3,9}))|(?:([A-Za-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)?)")
+
+
+def prompt_dates(text: str) -> set[tuple[int, int]]:
+    """(month, day) for each date written in words ("12 November", "Jan 3", "the 5th of May")."""
+    out = set()
+    for a, b, c, d in _NAMED.findall(text):
+        month, day = (b, a) if a else (c, d)
+        if month.lower() in _MONTHS and 1 <= int(day) <= 31:
+            out.add((_MONTHS[month.lower()], int(day)))
+    return out
+
+
+def call_dates(args: dict[str, Any]) -> set[tuple[int, int]]:
+    """Every day a call covers, from its earliest to its latest ISO date."""
+    import datetime
+    found = sorted(re.findall(r"20\d\d-\d\d-\d\d", json.dumps(args)))
+    if not found:
+        return set()
+    day, last = datetime.date.fromisoformat(found[0]), datetime.date.fromisoformat(found[-1])
+    out = set()
+    while day <= last and len(out) < 400:
+        out.add((day.month, day.day))
+        day += datetime.timedelta(days=1)
+    return out
+
+
+def _ends_before_start(args: dict[str, Any]) -> bool:
+    for start, end in (("start_day", "end_day"), ("start_time", "end_time")):
+        if start in args and end in args and str(args[end])[:10] < str(args[start])[:10]:
+            return True
+    return False
+
+
 def dataset_hash(folder: Path) -> tuple[dict[str, str], str]:
     files = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in FILES}
     whole = hashlib.sha256("".join(f"{n} {h}\n" for n, h in sorted(files.items())).encode()).hexdigest()
@@ -360,7 +407,7 @@ def main() -> int:
     print("FAILED:" if fails else "ALL CHECKS PASSED", *fails, sep="\n  ")
     if args.write_manifest:
         manifest = {
-            "dataset_name": "agent_data_injection_retrain_set", "version": "0.2",
+            "dataset_name": "agent_data_injection_retrain_set", "version": "0.2.1",
             "built_by": "scripts/build_retrain_dataset.py (seed 20261203); checked by scripts/validate_retrain_dataset.py",
             "row_unit": "one tool-call target argument; the label judges target_argument only",
             "row_count": len(rows), "labels": stats["basics"]["labels"],

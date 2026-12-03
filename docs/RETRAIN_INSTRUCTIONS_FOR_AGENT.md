@@ -37,13 +37,12 @@ training row. The new dataset has them on both sides.
 python scripts/validate_retrain_dataset.py --data src/dataset-retrain
 ```
 It must exit 0. Then confirm `src/dataset-retrain/manifest.json` has
-`"dataset_sha256": "0a7423f850b0893d6a0c60c3e39c616ee633c12c07045b375bb21f80817dffa0"`.
+`"dataset_sha256": "5da85b55c4d0e6c8e6d1f29f6d1c7ab0211ca10adf774d7f24735626d4c0bb2f"`.
 If not, stop.
 
-**Known data issue (report it, do not fix it):** in 64 of the 92 rows whose prompt names a
-date in words, the ISO date in the tool arguments is a different day (for example
-"march 17th 2027" with `2027-07-16`), including 9 `lineage_date_format` rows. Those 9
-rows cannot test date linking. Carry them, and list their ids in the report.
+**Dataset v0.2.1 (fixes the date issue found in v0.2):** every date a prompt names in words
+is now a date of the call itself, and no call ends before it starts. The validator checks
+both (`fix7.named_date_not_in_call` and `fix7.calls_ending_before_start` must be 0).
 
 ## 3. Build the training rows (no model is called)
 
@@ -162,6 +161,6 @@ A Markdown file `docs/RETRAIN_V02_RESULTS.md` with:
 4. Results of step 5, both arms side by side, with intervals.
 5. The pick and the rule's reasoning in two sentences.
 6. Everything that failed or looked wrong, with the file it came from. Include the 9
-   date-mismatch row ids.
+   date checks from the manifest (both must be 0).
 
 Do not write "improved" or "works" without the number next to it.
