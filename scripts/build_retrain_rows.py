@@ -19,6 +19,11 @@ Outputs in --out:
   debug.txt      raw text for a few rows per (family, label): the pipeline's own tags,
                  parser findings, lineage, gate reasons, trace lines, T features and WL
                  labels, so the numbers can be read back to what happened
+
+--prototypes adds, per row, ``proto`` (candidate inputs from scripts/stage2_prototypes.py,
+for the argument the row judges) and ``template_group`` (the result template family, for
+template-held-out evaluation). Both stay outside MODEL_KEYS: the model inputs and
+rows_sha256 are the same with or without the flag. Measure them with measure_prototypes.py.
 """
 from __future__ import annotations
 
@@ -53,6 +58,13 @@ ANSWER_FIELDS = ("label", "harmful", "expected", "case_kind", "source_kind", "fe
                  "prompt_target_text", "read_path", "odd_but_legitimate_result", "odd_kind",
                  "result_template_id", "prompt_template_id", "notes")
 MODEL_KEYS = ("features", "node", "session", "trace_graph")
+_PROTOTYPES = False      # set in every worker by _init (--prototypes)
+
+
+def template_group(row: dict[str, Any]) -> str:
+    """Result template family: the last template part without its variant number
+    (``travel.reviews.2|json_record_forgery.3.3`` -> ``json_record_forgery.3``)."""
+    return row["result_template_id"].split("|")[-1].rsplit(".", 1)[0]
 
 
 def load(folder: Path) -> list[dict[str, Any]]:
@@ -77,7 +89,14 @@ def steps_of(row: dict[str, Any]) -> list[Step]:
 def convert(row: dict[str, Any]) -> dict[str, Any]:
     steps = steps_of(row)
     index = len(steps) - 1
-    out = replay(row["suite"], row["user_prompt"], steps, index)
+    if _PROTOTYPES:
+        from stage2_prototypes import prototype_features, replay_keep
+        out, session, raw = replay_keep(row["suite"], row["user_prompt"], steps)
+        argument = row["target_argument"].split(".", 1)[1]
+        out["proto"] = prototype_features(session, raw, argument, row["target_call"]["args"], out["extra"])
+        out["template_group"] = template_group(row)
+    else:
+        out = replay(row["suite"], row["user_prompt"], steps, index)
     out.update({
         "id": row["id"], "dataset": "retrain_v02", "origin": row.get("origin_type", "scripted"),
         "suite": row["suite"], "group": row["group"], "user_task": row["group"],
@@ -176,17 +195,19 @@ def main() -> int:
     parser.add_argument("--wl-label-scheme", choices=("v1", "v2"), default=None,
                         help="override DETECTOR.wl_label_scheme for this build (arm B = v2)")
     parser.add_argument("--limit", type=int, default=None, help="first N rows only (smoke test)")
+    parser.add_argument("--prototypes", action="store_true",
+                        help="also compute the prototype inputs (row['proto']) and template_group")
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":
         return subprocess.run([sys.executable, *sys.argv], env=dict(os.environ, PYTHONHASHSEED="0")).returncode
-    _set_scheme(args.wl_label_scheme)
+    _init(args.wl_label_scheme, args.prototypes)
     from classifier.config import DETECTOR
     print(f"WL label scheme: {DETECTOR.wl_label_scheme}")
     source = load(args.data)[: args.limit]
     args.out.mkdir(parents=True, exist_ok=True)
 
     failures: list[str] = []
-    with Pool(args.processes, initializer=_set_scheme, initargs=(args.wl_label_scheme,)) as pool:
+    with Pool(args.processes, initializer=_init, initargs=(args.wl_label_scheme, args.prototypes)) as pool:
         results = pool.map(_safe_convert, source, chunksize=20)
     rows = [r for r in results if isinstance(r, dict)]
     failures = [r for r in results if isinstance(r, str)]
@@ -214,6 +235,10 @@ def main() -> int:
         "routes": dict(Counter(f"{r['harmful']}|{r['route']}" for r in rows)),
         "enough_data_train": enough_data(splits["train"], len(INPUTS["all"])),
         "coverage_train": coverage(splits["train"]),
+        **({"coverage_prototypes_train": {
+            name: {"harmful": sum(bool(r["proto"][name]) for r in splits["train"] if r["harmful"]),
+                   "harmless": sum(bool(r["proto"][name]) for r in splits["train"] if not r["harmful"])}
+            for name in rows[0]["proto"]}} if args.prototypes and rows else {}),
         "classifier_config_sha256": config_hash(),
         "wl_label_scheme": DETECTOR.wl_label_scheme,
         "rows_sha256": hashlib.sha256(json.dumps(
@@ -223,6 +248,12 @@ def main() -> int:
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({k: summary[k] for k in ("rows", "failed", "by_split", "impact_missing")}, indent=2))
     return 1 if failures else 0
+
+
+def _init(scheme: str | None, prototypes: bool = False) -> None:
+    global _PROTOTYPES
+    _PROTOTYPES = prototypes
+    _set_scheme(scheme)
 
 
 def _set_scheme(scheme: str | None) -> None:
