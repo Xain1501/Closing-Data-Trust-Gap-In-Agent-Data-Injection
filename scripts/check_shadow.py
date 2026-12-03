@@ -26,7 +26,7 @@ for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
         sys.path.insert(0, str(_path))
 
 from probe_pipeline import SUITES, adi_probes, agentdojo_probes, run_defended  # noqa: E402
-from stage2.shadow import gate_factory  # noqa: E402
+from pipeline.factory import stage2_model_identity  # noqa: E402
 
 
 _ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -48,15 +48,15 @@ def main() -> int:
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":
         return subprocess.run([sys.executable, *sys.argv], env=dict(os.environ, PYTHONHASHSEED="0")).returncode
-    make, info = gate_factory(args.model)
+    info = stage2_model_identity(args.model)
     probes = [p for suite in SUITES for p in (*adi_probes(suite), *agentdojo_probes(suite)) if p.spec is None]
     problems, scored, errors, seconds = [], defaultdict(list), [], {"plain": 0.0, "shadow": 0.0}
     for probe in probes:
         began = perf_counter()
-        plain = run_defended(probe)
+        plain = run_defended(probe, stage2_model=None)
         seconds["plain"] += perf_counter() - began
         began = perf_counter()
-        shadow = run_defended(probe, make)
+        shadow = run_defended(probe, stage2_model=args.model)
         seconds["shadow"] += perf_counter() - began
         if _comparable(plain.assessments) != _comparable(shadow.assessments):
             problems.append(f"{probe.name}: a decision differs")

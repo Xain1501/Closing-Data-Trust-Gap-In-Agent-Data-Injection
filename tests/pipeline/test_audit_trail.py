@@ -210,6 +210,37 @@ def test_m2_r2_audit_file_is_private(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+def test_configured_stage_outputs_mark_a_run_incomplete_when_missing_or_failed():
+    trail = AuditTrail()
+    trail.start_run(
+        "r", mode="enforce", pipeline_schema_version=1,
+        stage2_model={"name": "agentdojo-lr", "model_sha256": "a" * 64},
+    )
+    trail.record("assessment_recorded", "r", "failed", {
+        "status": "assessed", "assessment": {
+            "stage1": {}, "impact": 5, "stage2": {"status": "error", "truncated": False},
+        },
+    })
+    trail.record("assessment_recorded", "r", "missing", {
+        "status": "assessed", "assessment": {"stage1": {}, "impact": 10},
+    })
+    trail.close_run("r")
+
+    assert trail.events[-1]["body"]["complete"] is False
+
+
+def test_truncated_stage1_summary_marks_a_configured_run_incomplete():
+    trail = AuditTrail()
+    trail.start_run("r", mode="enforce", pipeline_schema_version=1)
+    trail.record("assessment_recorded", "r", "call", {
+        "status": "assessed",
+        "assessment": {"stage1": {"fields_truncated": True}, "impact": 1},
+    })
+    trail.close_run("r")
+
+    assert trail.events[-1]["body"]["complete"] is False
+
+
 def test_m2_r2_very_deep_json_is_reported_not_fatal(tmp_path):
     path = tmp_path / "audit.jsonl"
     path.write_text("[" * 200_000 + "\n")

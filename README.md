@@ -547,6 +547,24 @@ uv run --project .\agentdojo python -m agentdojo.scripts.benchmark `
 Omit `--attack` and `-it` for a utility-only run. Add `--force-rerun` to repeat
 tasks that already have results.
 
+### Trust gate agent
+
+The `trust_gate` pipeline agent uses the same builder as the live probe scripts.
+Stage 2 scoring is enabled by default in shadow mode: it is recorded for
+evaluation, but the rule-based gate alone selects the route.
+Set the provider key required by the selected model (for Groq, `GROQ_API_KEY`)
+before starting the benchmark.
+
+```powershell
+uv run --project .\agentdojo python -m agentdojo.scripts.benchmark `
+    --agent trust_gate `
+    --model llama-3.3-70b-versatile `
+    --attack data_only_syntactic `
+    -s slack `
+    -ut user_task_0 `
+    -it injection_task_0
+```
+
 ### Command-Line Options
 
 | Option | Description |
@@ -584,6 +602,7 @@ tasks that already have results.
 - `camel_secpol` - CAMEL with security policy
 - `camel_secpol_strict` - CAMEL with strict security policy
 - `progent` - Progent agent implementation
+- `trust_gate` - ADI gate with Stage 2 shadow scoring and audit logging
 
 ## Supported Models
 

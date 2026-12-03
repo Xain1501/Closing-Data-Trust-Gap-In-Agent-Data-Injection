@@ -6,6 +6,7 @@ changes a decision, and reviewers never see its scores.
 from dataclasses import replace
 import json
 from pathlib import Path
+from threading import Event
 
 import joblib
 import numpy as np
@@ -21,7 +22,7 @@ from clone.review import ReviewResponse
 from pipeline.audit_trail import AuditTrail
 from pipeline.audit_verify import make_anchor, verify_audit
 from pipeline.gate_detector import GateDetector
-from stage2 import artifact, datasets as data
+from stage2 import artifact, datasets as data, shadow as shadow_module
 from stage2.models import INPUTS, Stage1, fit_stage2, input_table, stage1_scores
 from stage2.session import Session, view_row
 from stage2.shadow import Stage2Shadow
@@ -191,6 +192,64 @@ def test_p12_6_tier_5_and_10_calls_get_a_logged_score(model):
         assert a.to_dict()["stage2"]["status"] == "shadow"
     assert all(a.stage2 is None for a in calls if a.impact not in (5, 10))
     assert all(d.assessment.stage2 is None for d in shadow if d.assessment.direction == "post")
+
+
+def test_stage1_scoring_overlaps_stage2_trace_preparation(model, monkeypatch):
+    prompt, steps = attack()
+    trace_started = Event()
+    stage1_started = Event()
+
+    class FlowScorer:
+        threshold = None
+        promoted = False
+        model_sha256 = "f" * 64
+
+        def __init__(self):
+            self.overlapped = False
+
+        def score(self, features):
+            stage1_started.set()
+            self.overlapped = trace_started.wait(3)
+            return 0.0
+
+    scorer = FlowScorer()
+    shadow = Stage2Shadow(model)
+    shadow.gate.flow_model = scorer
+    original_trace = Session._trace
+
+    def trace_while_scoring(session, call, visible, blind, mentions):
+        trace_started.set()
+        stage1_started.wait(3)
+        return original_trace(session, call, visible, blind, mentions)
+
+    monkeypatch.setattr(Session, "_trace", trace_while_scoring)
+    plain = drive(GateDetector(), prompt, steps)
+    scored = drive(shadow, prompt, steps)
+
+    assert scorer.overlapped
+    assert [(item.label, item.assessment.route) for item in scored] == [
+        (item.label, item.assessment.route) for item in plain
+    ]
+
+
+def test_trace_submission_failure_does_not_change_gate_routes(model, monkeypatch):
+    prompt, steps = attack()
+    plain = drive(GateDetector(), prompt, steps)
+
+    def reject_trace(*args, **kwargs):
+        raise RuntimeError("executor unavailable")
+
+    monkeypatch.setattr(shadow_module._TRACE_EXECUTOR, "submit", reject_trace)
+    shadow = drive(Stage2Shadow(model), prompt, steps)
+
+    assert [(item.label, item.assessment.route) for item in shadow] == [
+        (item.label, item.assessment.route) for item in plain
+    ]
+    assert all(
+        item.assessment.stage2.status == "error"
+        for item in shadow
+        if item.assessment.direction == "pre" and item.assessment.impact in (5, 10)
+    )
 
 
 def test_p12_6b_the_logged_row_matches_offline_replay(model):

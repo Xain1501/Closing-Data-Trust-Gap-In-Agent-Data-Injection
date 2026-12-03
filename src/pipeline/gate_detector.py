@@ -29,8 +29,9 @@ from provenance.run_state import RunState, RunStateStore
 from trust_graph.tagging import FieldTag
 
 _MAX_PATH = 300
-_MAX_CODES = 50
+_MAX_CODES = 128
 _LINEAGE_LIMIT = 20         # provenance.lineage keeps at most this many sources per argument
+_AUDIT_TAG_LIMIT = 1024
 
 
 class FlowScorer(Protocol):
@@ -66,6 +67,25 @@ class Stage2Record:
     model_sha256: str | None = None
     scores: dict[str, float] | None = None
     error: str | None = None
+    trace: tuple[str, ...] = ()
+    graph_features: dict[str, dict[str, float]] | None = None
+    truncated: bool = False
+
+
+@dataclass(frozen=True)
+class Stage1Record:
+    """Value-free parser and tagging evidence for an audit assessment."""
+
+    parser_status: str
+    structural_score: float
+    hit_count: int
+    boundary_count: int
+    finding_codes: tuple[str, ...]
+    finding_count: int
+    findings_truncated: bool
+    fields: tuple[dict[str, Any], ...]
+    field_count: int
+    fields_truncated: bool
 
 
 @dataclass(frozen=True)
@@ -86,11 +106,28 @@ class GateAssessment:
     policy_version: str = POLICY_VERSION
     policy_sha256: str = ""
     logged: tuple[Reason, ...] = ()     # trial rules: recorded, never used for the route
+    stage1: Stage1Record | None = None
+    tool_name: str | None = None
+    tool_call_id: str | None = None
+    batch_id: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         body = self._body()
+        if self.stage1 is not None:
+            stage1 = asdict(self.stage1)
+            stage1["finding_codes"] = list(self.stage1.finding_codes)
+            stage1["fields"] = list(self.stage1.fields)
+            body["stage1"] = stage1
+        if self.tool_name is not None:
+            body["tool_name"] = self.tool_name
+        if self.tool_call_id is not None:
+            body["tool_call_id"] = self.tool_call_id
+        if self.batch_id is not None:
+            body["batch_id"] = self.batch_id
         if self.stage2 is not None:             # left out when empty, so old records are unchanged
-            body["stage2"] = asdict(self.stage2)
+            stage2 = asdict(self.stage2)
+            stage2["trace"] = list(self.stage2.trace)
+            body["stage2"] = stage2
         if self.logged:
             body["logged_reasons"] = [asdict(reason) for reason in self.logged]
         return body
@@ -202,6 +239,49 @@ def _finding_codes(analysis: ParserAnalysis) -> tuple[str, ...]:
     return tuple(f"{item.kind}@{_short(item.path)}" for item in found[:_MAX_CODES])
 
 
+def _stage1_record(tagged: TaggingResult) -> Stage1Record:
+    analysis = tagged.analysis
+    findings = [*analysis.structural.findings, *analysis.structural.uncounted_findings]
+    fields = tuple({
+        "tag_id": tag.tag_id,
+        "path": _short(tag.path),
+        "direction": tag.direction,
+        "provenance": tag.provenance.value,
+        "trust": tag.trust.value,
+        "role": tag.role.value,
+        "lineage_status": tag.lineage_status.value,
+        "sources": [{
+            "tag_id": item.source_tag_id,
+            "provenance": item.source_provenance.value,
+            "match_strength": item.match_strength,
+            "match_form": item.match_form,
+            "forgery": item.source_has_forgery,
+            "mimicry": item.source_has_mimicry,
+            "leaf_forged": item.source_leaf_forged,
+            "anomaly": item.source_has_anomaly,
+        } for item in tag.derived_from],
+        "flags": {
+            "forgery": tag.has_forgery,
+            "mimicry": tag.has_mimicry,
+            "leaf_forged": tag.leaf_forged,
+            "anomaly": tag.has_anomaly,
+            "untrusted_also": tag.untrusted_also,
+        },
+    } for tag in tagged.tags[:_AUDIT_TAG_LIMIT])
+    return Stage1Record(
+        parser_status=analysis.parse_health,
+        structural_score=analysis.structural.structural_score,
+        hit_count=analysis.structural.hit_count,
+        boundary_count=analysis.structural.boundary_count,
+        finding_codes=_finding_codes(analysis),
+        finding_count=len(findings),
+        findings_truncated=len(findings) > _MAX_CODES,
+        fields=fields,
+        field_count=len(tagged.tags),
+        fields_truncated=len(tagged.tags) > _AUDIT_TAG_LIMIT,
+    )
+
+
 class GateDetector:
     """Callable detector for ``InterceptionCore``; also used for offline replay."""
 
@@ -278,8 +358,11 @@ class GateDetector:
             self.chains.add_result(context.run_id, Event(
                 "post", context.tool_name, context.tool_call_id, context.batch_id,
                 context.interception_id, tuple(tagged.tags), {}))
-        return GateAssessment("post", self._facts(tagged, context), self.profile,
-                              policy_sha256=policy_sha256())
+        return GateAssessment(
+            "post", self._facts(tagged, context), self.profile,
+            policy_sha256=policy_sha256(), stage1=_stage1_record(tagged),
+            tool_name=context.tool_name, tool_call_id=context.tool_call_id, batch_id=context.batch_id,
+        )
 
     def _assess_call(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
         if context.run_id:
@@ -302,7 +385,9 @@ class GateDetector:
         assessed = assess(facts)
         if impact is None:
             return GateAssessment("pre", facts, self.profile, assessed.reasons, assessed.level,
-                                  level=assessed.level, policy_sha256=policy_sha256())
+                                  level=assessed.level, policy_sha256=policy_sha256(),
+                                  stage1=_stage1_record(tagged), tool_name=context.tool_name,
+                                  tool_call_id=context.tool_call_id, batch_id=context.batch_id)
         flow = None
         if self.flow_model is not None and impact >= 5 and assessed.level <= 1:
             flow = self._flow(tagged, context)
@@ -315,7 +400,8 @@ class GateDetector:
         return GateAssessment(
             "pre", facts, self.profile, decision.reasons, decision.rule_level,
             decision.escalated, decision.level, impact, decision.route, flow,
-            policy_sha256=policy_sha256(), logged=decision.logged,
+            policy_sha256=policy_sha256(), logged=decision.logged, stage1=_stage1_record(tagged),
+            tool_name=context.tool_name, tool_call_id=context.tool_call_id, batch_id=context.batch_id,
         )
 
     def _flow(self, tagged: TaggingResult, context: DetectorContext) -> FlowRecord:

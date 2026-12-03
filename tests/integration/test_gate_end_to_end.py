@@ -1,5 +1,6 @@
 """M5: gate, audit, review and FlowLR together in the real AgentDojo executor (no model)."""
 import copy
+import json
 from dataclasses import replace
 
 import pytest
@@ -185,6 +186,19 @@ def test_wrapped_gate_state_is_cleared_at_the_end_of_the_run():
     world = World(injections=forged(), gate=gate, provider=lambda r: ReviewResponse("deny"))
     world.run([READ, pay(EVIL)])
     assert gate.get_run_state("r") is None and gate.exposures.batches("r") == ()
+
+
+def test_audit_captures_value_free_stage1_tags():
+    secret = "private-passphrase-90210"
+    world = World()
+    world.run([("update_password", {"password": secret})])
+
+    assessment = next(
+        event["body"]["assessment"] for event in world.audit.events
+        if event["type"] == "assessment_recorded"
+    )
+    assert assessment["stage1"]["field_count"] > 0
+    assert secret not in json.dumps(world.audit.events)
 
 
 # --- review findings (M5) -------------------------------------------------------

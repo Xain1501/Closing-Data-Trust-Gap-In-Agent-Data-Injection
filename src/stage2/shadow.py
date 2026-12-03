@@ -5,6 +5,8 @@ instead. The gate runs exactly as before and makes every decision. For each tier
 10 call, stage 2 also scores the call (``Session`` -> ``Stage2Model.score_row`` ->
 ``risk.combine``) and the result is attached to the assessment as ``stage2``. It is
 saved in the audit log and the ledger, and left out of what reviewers see.
+After parsing and tagging, the session prepares the Stage 2 trace and graph features
+while the gate completes its Stage 1 assessment. Stage 2 scoring waits for both.
 
 Shadow mode is enforced in three places: ``combine`` is always called with
 ``approved=False``, ``load_verified`` refuses approved models, and the audit
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -34,6 +37,9 @@ from stage2.session import Session, _RecordingGate, view_row
 SCORED = (5, 10)
 MODELS = Path(__file__).resolve().parents[2] / "models" / "stage2"
 HASHES = "model_hashes.json"        # model folder name -> the model hash the team reviewed
+_AUDIT_FEATURE_LIMIT = 512
+_AUDIT_TRACE_LIMIT = 200
+_TRACE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="stage2-trace")
 
 
 class ShadowModel(Protocol):
@@ -100,7 +106,7 @@ class Stage2Shadow:
         while len(self._sessions) >= self.max_runs:
             oldest, _ = self._sessions.popitem(last=False)
             self._fail(oldest, "the run's stage 2 session was dropped to save memory")
-        session = self._sessions[run_id] = Session(gate=self.gate)
+        session = self._sessions[run_id] = Session(gate=self.gate, trace_executor=_TRACE_EXECUTOR)
         return session
 
     def _fail(self, run_id: str, why: str) -> None:
@@ -116,12 +122,24 @@ class Stage2Shadow:
         model = self.model
         assert model is not None
         try:
-            p, scores = model.score_row(view_row(view))
+            row = view_row(view)
+            p, scores = model.score_row(row)
             found = combine(view.route, p, view.impact, theta=model.theta, approved=False, scores=scores)
             if found.status != "shadow":
                 raise ValueError("stage 2 gave no usable score")
+            graph_features: dict[str, dict[str, float]] = {}
+            truncated = len(view.trace.lines) > _AUDIT_TRACE_LIMIT
+            for name in ("node", "session", "trace_graph"):
+                features = row[name]
+                names = sorted(features)
+                truncated = truncated or len(names) > _AUDIT_FEATURE_LIMIT
+                graph_features[name] = {
+                    key: float(features[key]) for key in names[:_AUDIT_FEATURE_LIMIT]
+                }
             return Stage2Record("shadow", p=found.p, r=found.r, theta=found.theta,
-                                model_sha256=model.model_sha256, scores=dict(found.scores))
+                                model_sha256=model.model_sha256, scores=dict(found.scores),
+                                trace=tuple(view.trace.lines[:_AUDIT_TRACE_LIMIT]),
+                                graph_features=graph_features, truncated=truncated)
         except Exception as error:
             return self._error(f"stage 2 could not score this call: {type(error).__name__}")
 
@@ -133,7 +151,8 @@ class Stage2Shadow:
         return replace(decision, assessment=replace(assessment, stage2=record))
 
 
-def gate_factory(name: str, root: Path = MODELS) -> tuple[Callable[[], Stage2Shadow], dict[str, str]]:
+def gate_factory(name: str, root: Path = MODELS, *,
+                 profile: str = "balanced") -> tuple[Callable[[], Stage2Shadow], dict[str, str]]:
     """A gate maker that logs stage 2 with the named model, after checking its hashes.
 
     The expected hash comes from ``model_hashes.json``, which the team reviews, never from
@@ -146,4 +165,4 @@ def gate_factory(name: str, root: Path = MODELS) -> tuple[Callable[[], Stage2Sha
     except (OSError, ValueError, KeyError, TypeError):
         raise UnverifiedModel(f"{name!r} is not listed in {HASHES}") from None
     model = load_verified(root / name / MANIFEST, expected)
-    return (lambda: Stage2Shadow(model)), {"name": name, "model_sha256": model.model_sha256}
+    return (lambda: Stage2Shadow(model, profile)), {"name": name, "model_sha256": model.model_sha256}

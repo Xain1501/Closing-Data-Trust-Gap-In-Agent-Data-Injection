@@ -20,6 +20,7 @@ class StoredValue:
     stripped_value: str = ""
     leaf_forged: bool = False
     has_anomaly: bool = False            # no spaces, dashes or punctuation: IBAN groups, phones
+    case_key: str = ""                   # hash of the case-kept value (exact-case ids); no raw value
 
 
 def number_key(value: float | int) -> str:
@@ -70,7 +71,7 @@ class RunState:
 
     def add_result_tags(self, tags: list[Any], fields: list[Any], batch_id: int | None = None) -> None:
         """Index normalized SYSTEM/EXTERNAL string leaves; never export raw values."""
-        from provenance.lineage import normalise, stripped
+        from provenance.lineage import case_key, normalise, stripped
         from trust_graph.tagging import Provenance
 
         by_path = {field.path: field for field in fields}
@@ -113,7 +114,8 @@ class RunState:
                                 batch_id, tag.provenance.value, tag.has_forgery,
                                 getattr(tag, "has_mimicry", False), stripped(value),
                                 getattr(tag, "leaf_forged", False),
-                                getattr(tag, "has_anomaly", False))
+                                getattr(tag, "has_anomaly", False),
+                                case_key(source.value) if isinstance(source.value, str) else "")
                 )
                 self._char_count += len(value)
                 if ".@" not in tag.path:

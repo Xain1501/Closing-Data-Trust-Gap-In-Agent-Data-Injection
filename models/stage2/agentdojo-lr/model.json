@@ -1,7 +1,7 @@
 {
   "approved": false,
   "config": {
-    "code_sha256": "d93516a8b1bb0835de7f272bf7c9a7fe4a968af098a3756676fefeebda3cc2c2",
+    "code_sha256": "d7b145b52d06c1688fab5b75417920cf94e089d65b4299daaa90b323414d8eab",
     "dataset": "agentdojo",
     "enough_data": {
       "checks": {
@@ -46,11 +46,11 @@
     "rule": "Stage 2 B fixed rules (PLAN_B.md): keep LR on input set A",
     "seed": 0
   },
-  "config_sha256": "6708509d262e0dcc494d11eca8cbb2163ad2e1552e0250237cd060bd37f69e38",
+  "config_sha256": "336b8410a37ea7f5ebdb5c83f4073195c1f2f65e65483eac2d52a2c3b5a974a0",
   "data": {
-    "agentdojo.joblib": "32d5b294bceb93ace3fddda15f04089f4d5d97e692563b1e7618218273e80831"
+    "agentdojo.joblib": "5a98dbb9186f65804a99900068751ae0cbe0fa338393467ec08bf2fa0772c35a"
   },
-  "data_sha256": "eb0d4dbadc69356271d26b787e60337334570620538b641f3141223e8c727800",
+  "data_sha256": "b143b76923bb5545371cc3c2a69509af0f5c4278b44b3d1c4c7dd1b70d4dcb6f",
   "format": 1,
   "inputs": [
     "s_call",
@@ -78,14 +78,14 @@
     "unlinked_after_untrusted"
   ],
   "model_file": "model.joblib",
-  "model_sha256": "a10d313a7bbc5d08726a263e50a1379c3026128e339a6feeabedc22d34fc2d54",
+  "model_sha256": "90974bca613afe2f1b9e5af3c3f239c64db8186eada0c85b4cc6b227eedc874b",
   "name": "lr",
-  "theta": 7.574340864962669,
+  "theta": 7.574069227835328,
   "versions": {
     "joblib": "1.6.0",
     "numpy": "2.5.4",
-    "python": "3.12",
+    "python": "3.13",
     "scikit-learn": "1.9.1",
-    "xgboost": "3.0.5"
+    "xgboost": "3.4.1"
   }
 }

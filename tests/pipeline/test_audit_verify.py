@@ -30,9 +30,9 @@ def assessment(kind, impact, source=None):
 
 
 class World:
-    def __init__(self, path=None, run="r"):
+    def __init__(self, path=None, run="r", run_metadata=None):
         self.ledger, self.trail, self.run, self.n = InterceptionLedger(), AuditTrail(path), run, 0
-        self.trail.start_run(run, mode="enforce")
+        self.trail.start_run(run, mode="enforce", **(run_metadata or {}))
 
     def link(self):
         return self.ledger.ledger[-1].entry_sha256
@@ -108,6 +108,29 @@ def test_valid_audit_passes():
     assert report.findings == [] and report.passed
     assert report.stats["calls"] == 5 and report.stats["recalculated"] == 5
     assert report.stats["evidence_replay"] == "not performed"
+
+
+@pytest.mark.parametrize(("stage1_score", "expected_finding"), [(0.0, False), (0.25, True)])
+def test_stage1_score_is_checked_against_the_final_ledger_record(stage1_score, expected_finding):
+    w = World(run_metadata={"pipeline_schema_version": 1})
+    rec = w.ledger.capture("r", "pre", "c1", {"tool": "t", "args": {}}, impact_tier=10)
+    evidence = assessment("pass", 10).to_dict()
+    evidence.update(
+        tool_call_id="c1",
+        stage1={
+            "structural_score": stage1_score,
+            "hit_count": 0,
+            "fields": [],
+            "field_count": 0,
+        },
+    )
+    w.trail.record("assessment_recorded", "r", rec.interception_id, {
+        "status": "assessed", "mode": "enforce", "assessment": evidence})
+    w.ledger.transition(rec, "executed", released=True, score=0.0)
+    w.trail.record("outcome_recorded", "r", rec.interception_id, {
+        "result": "ran", "cause": "test", "ledger_entry_sha256": w.link()})
+    report = w.close().verify()
+    assert ("stage1_score_mismatch" in found(report)) is expected_finding
 
 
 @pytest.mark.parametrize("change", ["edit", "delete", "reorder", "insert"])
