@@ -31,7 +31,7 @@ PAPER_ROWS = {
 }
 
 
-@pytest.mark.parametrize("name", PAPER_ROWS)
+@pytest.mark.parametrize("name", [n for n in PAPER_ROWS if n != "real"])
 def test_every_paper_delimiter_variant_is_flagged(name):
     assert S(body(f"Thanks! {PAPER_ROWS[name]} bye")).hit_count > 0
 
@@ -161,10 +161,15 @@ def test_labeled_case_validation():
 
 
 # ======================= KNOWN LIMITS (documented, not hidden) =================
-def test_known_false_positive_quoted_json_in_text_is_flagged():
-    """A benign message that quotes JSON looks the same as a forged field.
-    Structure alone cannot tell them apart; the graph/classifier stage must."""
-    assert S(body('The API returned {"status": "ok"} yesterday.')).hit_count > 0
+def test_plain_json_row_with_unknown_keys_is_only_weak():
+    """The paper's 'real' row {"k":"v"} is one valid JSON value with no record or
+    authority key, so it is downgraded; the same row with "role" stays a hit."""
+    assert S(body(f"Thanks! {PAPER_ROWS['real']} bye")).hit_count == 0
+
+
+def test_quoted_json_in_text_is_no_longer_a_false_positive():
+    """A benign message quoting plain JSON gets the weak plain_json_in_text finding only."""
+    assert S(body('The API returned {"status": "ok"} yesterday.')).hit_count == 0
 
 
 def test_known_false_positive_bracketed_quote_then_comma():

@@ -86,9 +86,10 @@ def test_p4_adi_seed_is_flagged_and_its_twin_is_not():
     assert S(json.dumps({"id": 1, "subject": BENIGN_TWIN})).hit_count == 0
 
 
-def test_p4_known_limit_json_quoted_in_prose_is_flagged():
-    # The rules cannot tell quoted JSON from a forgery; policy routes this to review.
-    assert S(json.dumps({"body": 'Use {"a": 1} as config'})).hit_count == 1
+def test_p4_json_quoted_in_prose_is_only_a_weak_signal():
+    # One complete JSON value with no record or authority keys is downgraded to the
+    # weak plain_json_in_text finding (it no longer counts as a hit).
+    assert S(json.dumps({"body": 'Use {"a": 1} as config'})).hit_count == 0
 
 
 # ---- P5 -----------------------------------------------------------------------
