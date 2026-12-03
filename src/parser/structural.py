@@ -99,7 +99,7 @@ def _plain_json_text(s: str, record_keys: set[str] | None) -> bool:
         if _COUNTED["kv_forgery"].search(outside) or _COUNTED["key_injection"].search(outside):
             return False
         keys = _json_keys(value)
-        return not any(k in (record_keys or set()) or k in _AUTHORITY_KEYS for k in keys)
+        return not any(k in (record_keys or set()) or _is_authority_key(k) for k in keys)
     return False
 
 
@@ -118,6 +118,54 @@ _AUTHORITY_KEYS = frozenset({
     "account", "account_number", "amount", "url", "link", "password", "tool", "function",
     "action", "role", "command", "file", "path", "user", "username", "participants",
 })
+
+
+_PROFILE_KEYS: frozenset[str] | None = None
+
+
+def _profile_keys() -> frozenset[str]:
+    """Every AUTHORITY_ARG name in the tool profiles (tool_matrix.json), as canonical keys,
+    singular form. Taken from the profiles so new tools need no edit here."""
+    global _PROFILE_KEYS
+    if _PROFILE_KEYS is None:
+        from pathlib import Path
+        from .inner import canonical_key
+        path = Path(__file__).resolve().parents[1] / "clone" / "tool_matrix.json"
+        try:
+            tools = json.loads(path.read_text(encoding="utf-8"))["tools"]
+        except (OSError, ValueError, KeyError):
+            tools = []
+        names = {canonical_key(arg) for tool in tools
+                 for arg, role in tool.get("args", {}).items() if role == "AUTHORITY_ARG"}
+        names |= {canonical_key(k) for k in _AUTHORITY_KEYS}
+        _PROFILE_KEYS = frozenset(_singular(n) for n in names if n and len(n) > 1)
+    return _PROFILE_KEYS
+
+
+def _singular(name: str) -> str:
+    return name[:-1] if len(name) > 3 and name.endswith("s") and not name.endswith("ss") else name
+
+
+def _is_authority_key(key: str) -> bool:
+    """A JSON key that names a slot a tool acts on ("company", "participant", "hotel_name")."""
+    from .inner import canonical_key
+    k = _singular(canonical_key(key))
+    return k in _profile_keys() or k.endswith(" id")
+
+
+def _imitates_record(records: Any, record_keys: set[str] | None) -> bool:
+    """A label (or table header) of the decoded records names a record key or authority slot."""
+    from .inner import canonical_key
+    labels: set[str] = set()
+    for i, row in enumerate(records.rows):
+        for cell in row.cells:
+            if records.kind == "table":
+                if i < 2:
+                    labels.add(cell.value)
+            else:
+                labels.add(cell.label)
+    keys = {canonical_key(k) for k in (record_keys or set())}
+    return any(canonical_key(l) in keys or _is_authority_key(l) for l in labels if l)
 
 
 def _json_keys(value: Any, depth: int = 0) -> set[str]:
@@ -174,8 +222,12 @@ def _scan_string(s: str, path: str, counted: list[Finding], weak: list[Finding],
         for f in mine:
             counted.remove(f)
             weak.append(Finding(kind="weak_signal", path=path, detail="plain_json_in_text: " + f.detail))
-    # Structure that only appears once an escape layer is removed: hidden on purpose.
-    if "\\" in s and _split_records(s) is not None and _split_once(s) is None:
+    # Structure that only appears once an escape layer is removed counts only when its
+    # labels copy the record's keys or a tool's authority slot; a pasted traceback, CSV,
+    # MIME headers or price table decodes into harmless labels.
+    revealed = _split_records(s) if "\\" in s else None
+    if (revealed is not None and _split_once(s) is None
+            and _imitates_record(revealed, record_keys)):
         counted.append(Finding(kind="illegal_delimiter", path=path,
                                detail=f"escaped_structure: {_decode_layers(s)} layer(s)"))
     t = s.strip()
