@@ -317,7 +317,7 @@ def create_agent(
             "Tools must be provided via 'langchain_tools' or 'tools' parameter."
         )
 
-    # Create alignment check client (requires TOGETHER_API_KEY env var)
+    # Uses Together when configured, otherwise the Groq-backed AlignmentCheck.
     alignment_check_client = AlignmentCheckClient()
 
     # Get LLM

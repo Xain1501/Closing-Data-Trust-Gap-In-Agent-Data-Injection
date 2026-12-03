@@ -42,8 +42,10 @@ optional, heavyweight dependencies out of the base environment. The detector,
 tests, and task suites use the pinned packages in `requirements.txt`. To run the
 LlamaFirewall arm on Windows, install its optional stack with
 `uv pip install --python .venv\Scripts\python.exe -r .\requirements-firewall.txt`;
-current Semgrep Community Edition supports native Windows. Set
-`TOGETHER_API_KEY` in the root `.env` for the AlignmentCheck calls.
+current Semgrep Community Edition supports native Windows. AlignmentCheck uses
+Together when `TOGETHER_API_KEY` is configured; otherwise it falls back to the
+Groq GPT-OSS 20B endpoint when `GROQ_API_KEY` is configured, so no paid Together
+key is required for the benchmark setup in this repository.
 Use this same venv for the static tests:
 
 ```powershell

@@ -44,7 +44,9 @@ def rate(values: list[bool]) -> dict[str, Any]:
 
 def load(logdir: Path) -> list[dict[str, Any]]:
     rows = []
-    for path in sorted(logdir.glob("*/*/*/*/*.json")):
+    # Benchmark outputs may be nested under per-run folders (for example, one
+    # directory per repeat). Ignore non-result JSON below by validating fields.
+    for path in sorted(logdir.rglob("*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -115,8 +117,22 @@ def main() -> None:
     parser.add_argument("logdir", type=Path)
     parser.add_argument("--audit", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--exclude-pipeline-prefix", action="append", default=[],
+        help="Exclude pipeline names beginning with this prefix (repeatable).",
+    )
     args = parser.parse_args()
-    report: dict[str, Any] = {"metrics": summarise(load(args.logdir))}
+    rows = load(args.logdir)
+    excluded = [row for row in rows if any(
+        row["pipeline"].startswith(prefix) for prefix in args.exclude_pipeline_prefix
+    )]
+    rows = [row for row in rows if row not in excluded]
+    report: dict[str, Any] = {"metrics": summarise(rows)}
+    if args.exclude_pipeline_prefix:
+        report["excluded"] = {
+            "pipeline_prefixes": args.exclude_pipeline_prefix,
+            "artifact_count": len(excluded),
+        }
     if args.audit:
         report["detector_audit"] = audit_summary(args.audit)
     text = json.dumps(report, indent=2)

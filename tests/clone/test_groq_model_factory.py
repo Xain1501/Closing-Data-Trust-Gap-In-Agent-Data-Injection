@@ -62,3 +62,32 @@ def test_llama_firewall_uses_groq_openai_compatible_endpoint(monkeypatch) -> Non
     assert captured["base_url"] == "https://api.groq.com/openai/v1"
     assert captured["api_key"] == "test-key"
     assert captured["max_retries"] == 8
+
+
+def test_alignment_check_falls_back_to_groq_without_together_key(monkeypatch) -> None:
+    from llamafirewall import Role
+    from llamafirewall.llamafirewall import create_scanner
+
+    from agents.llama_firewall.llamafirewall_client import AlignmentCheckClient
+
+    monkeypatch.delenv("TOGETHER_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+
+    client = AlignmentCheckClient()
+    assert client.firewall.scanners[Role.ASSISTANT] == ["groq_agent_alignment"]
+
+    scanner = create_scanner("groq_agent_alignment")
+    assert scanner.llm.model_name == "openai/gpt-oss-20b"
+    assert str(scanner.llm.client.base_url).rstrip("/") == "https://api.groq.com/openai/v1"
+
+
+def test_alignment_check_prefers_together_when_configured(monkeypatch) -> None:
+    from llamafirewall import Role, ScannerType
+
+    from agents.llama_firewall.llamafirewall_client import AlignmentCheckClient
+
+    monkeypatch.setenv("TOGETHER_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    client = AlignmentCheckClient()
+
+    assert client.firewall.scanners[Role.ASSISTANT] == [ScannerType.AGENT_ALIGNMENT]

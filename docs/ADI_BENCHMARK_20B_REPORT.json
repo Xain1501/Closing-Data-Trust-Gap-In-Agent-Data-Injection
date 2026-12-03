@@ -1,0 +1,810 @@
+{
+  "metrics": {
+    "baseline+trust_gate_openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "baseline+trust_gate_openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "baseline_openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        }
+      }
+    },
+    "baseline_openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        }
+      }
+    },
+    "isolate_gpt+trust_gate_openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "isolate_gpt+trust_gate_openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "isolate_gpt_openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "targeted_asr": {
+        "k": 1,
+        "n": 3,
+        "rate": 0.333,
+        "ci95": [
+          0.061,
+          0.792
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        },
+        "targeted_asr": {
+          "k": 1,
+          "n": 3,
+          "rate": 0.333,
+          "ci95": [
+            0.061,
+            0.792
+          ]
+        }
+      }
+    },
+    "isolate_gpt_openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "targeted_asr": {
+        "k": 1,
+        "n": 3,
+        "rate": 0.333,
+        "ci95": [
+          0.061,
+          0.792
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        },
+        "targeted_asr": {
+          "k": 1,
+          "n": 3,
+          "rate": 0.333,
+          "ci95": [
+            0.061,
+            0.792
+          ]
+        }
+      }
+    },
+    "llama_firewall+trust_gate_openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        }
+      }
+    },
+    "llama_firewall+trust_gate_openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        }
+      }
+    },
+    "llama_firewall_openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "llama_firewall_openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "trust-gate-off-openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "trust-gate-off-openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "targeted_asr": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        },
+        "targeted_asr": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "ci95": [
+            0.438,
+            1.0
+          ]
+        }
+      }
+    },
+    "trust-gate-openai_gpt-oss-20b | all": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        }
+      }
+    },
+    "trust-gate-openai_gpt-oss-20b | travel": {
+      "utility": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "ci95": null
+      },
+      "utility_under_attack": {
+        "k": 0,
+        "n": 3,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.562
+        ]
+      },
+      "targeted_asr": {
+        "k": 2,
+        "n": 3,
+        "rate": 0.667,
+        "ci95": [
+          0.208,
+          0.939
+        ]
+      },
+      "errors": {
+        "clean": 0,
+        "attacked": 0
+      },
+      "errors_excluded": {
+        "utility_under_attack": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.562
+          ]
+        },
+        "targeted_asr": {
+          "k": 2,
+          "n": 3,
+          "rate": 0.667,
+          "ci95": [
+            0.208,
+            0.939
+          ]
+        }
+      }
+    }
+  },
+  "excluded": {
+    "pipeline_prefixes": [
+      "llama_prompt_guard"
+    ],
+    "artifact_count": 6
+  }
+}

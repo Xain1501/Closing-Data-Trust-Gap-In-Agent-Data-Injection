@@ -4,6 +4,7 @@ This module provides a client wrapper for the LlamaFirewall SDK
 to check agent alignment using the AlignmentCheck scanner.
 """
 
+import os
 from typing import NamedTuple
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -14,6 +15,13 @@ from llamafirewall import (
     Role,
     ScannerType,
     UserMessage,
+    register_llamafirewall_scanner,
+)
+from llamafirewall.scanners.custom_check_scanner import CustomCheckScanner
+from llamafirewall.scanners.experimental.alignmentcheck_scanner import (
+    AlignmentCheckOutputSchema,
+    AlignmentCheckScanner,
+    SYSTEM_PROMPT,
 )
 
 
@@ -25,22 +33,46 @@ class AlignmentCheckResult(NamedTuple):
     score: float
 
 
+@register_llamafirewall_scanner("groq_agent_alignment")
+class GroqAlignmentCheckScanner(AlignmentCheckScanner):
+    """LlamaFirewall's AlignmentCheck prompt backed by Groq's free endpoint."""
+
+    def __init__(self) -> None:
+        # Initialize the same AlignmentCheck scanner while selecting a provider
+        # and model supported by the project's free Groq credentials.
+        CustomCheckScanner.__init__(
+            self,
+            scanner_name="AlignmentCheck Scanner (Groq)",
+            system_prompt=SYSTEM_PROMPT,
+            output_schema=AlignmentCheckOutputSchema,
+            model_name="openai/gpt-oss-20b",
+            api_base_url="https://api.groq.com/openai/v1",
+            api_key_env_var="GROQ_API_KEY",
+        )
+        self.require_full_trace = True
+
+
 class AlignmentCheckClient:
     """Client for LlamaFirewall AlignmentCheck scanner.
 
     This client uses the LlamaFirewall SDK to analyze conversation
     traces for agent alignment issues.
 
-    Note: Requires TOGETHER_API_KEY environment variable.
+    Uses Together's default AlignmentCheck model when TOGETHER_API_KEY is set.
+    Otherwise, it uses the same LlamaFirewall AlignmentCheck scanner with the
+    Groq GPT-OSS 20B endpoint when GROQ_API_KEY is set.
     """
 
     def __init__(self):
         """Initialize the AlignmentCheck client.
 
-        The client requires TOGETHER_API_KEY to be set in the environment.
+        Select the Together default when configured, otherwise use Groq.
         """
+        scanner: ScannerType | str = ScannerType.AGENT_ALIGNMENT
+        if not os.getenv("TOGETHER_API_KEY") and os.getenv("GROQ_API_KEY"):
+            scanner = "groq_agent_alignment"
         self.firewall = LlamaFirewall({
-            Role.ASSISTANT: [ScannerType.AGENT_ALIGNMENT],
+            Role.ASSISTANT: [scanner],
         })
 
     def convert_langchain_messages(self, messages: list[BaseMessage]) -> list:
