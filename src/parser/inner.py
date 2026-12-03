@@ -39,6 +39,8 @@ except ImportError:  # flat-folder layout
 
 MAX_TEXT_CHARS = 200_000
 MAX_ROWS = 2_000
+MAX_ESCAPE_LAYERS = 3      # escaped structure inside text (\" for "): layers removed at most
+MAX_NEST_DEPTH = 3         # structure inside a cell inside a leaf: levels parsed at most
 _MIN_TABLE_LINES = 3
 _DOMINANT_SHARE = 0.6
 _SEPARATORS = (",", "\t", "|", ";")
@@ -127,9 +129,25 @@ def split_records(text: str) -> Records | None:
     """Rows and cells of a table, key-value block or embedded JSON inside ``text``, else None."""
     if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
         return None
+    found = _split_once(text)
+    layer = text
+    for _ in range(MAX_ESCAPE_LAYERS):          # escaped structure: remove one layer, retry
+        if found is not None or '\\"' not in layer:
+            break
+        layer = _unescape_once(layer)
+        found = _split_once(layer)
+    return found
+
+
+def _split_once(text: str) -> Records | None:
     if "\n" not in text:
         return _embedded_json(text)
     return _table(text) or _kv(text) or _embedded_json(text)
+
+
+def _unescape_once(text: str) -> str:
+    """One layer of JSON string escaping: \\" -> " and \\\\ -> \\."""
+    return text.replace("\\\\", "\x00").replace('\\"', '"').replace("\x00", "\\")
 
 
 def split_tokens(text: str) -> tuple[Token, ...]:
@@ -419,8 +437,18 @@ def token_fields(tokens: tuple[Token, ...], leaf_path: str, depth: int) -> tuple
 
 def leaf_inner_fields(text: str, leaf_path: str, depth: int) -> tuple[ParsedField, ...]:
     """Everything inferred inside one string leaf: records (rows, cells) then tokens."""
+    return _leaf_inner_fields(text, leaf_path, depth, 0)
+
+
+def _leaf_inner_fields(text: str, leaf_path: str, depth: int, nest: int) -> tuple[ParsedField, ...]:
     records = split_records(text)
     out = inner_fields(records, leaf_path, depth) if records is not None else ()
+    if nest + 1 < MAX_NEST_DEPTH:               # a cell may hold structure again: parse it too
+        nested: list[ParsedField] = []
+        for f in out:
+            if ".@col[" in f.path and isinstance(f.value, str) and any(c in f.value for c in '{["'):
+                nested.extend(_leaf_inner_fields(f.value, f.path, f.depth, nest + 1))
+        out = out + tuple(nested)
     return out + token_fields(split_tokens(text), leaf_path, depth)
 
 

@@ -192,7 +192,7 @@ def tag_fields(
     if direction == "post":
         forged_paths = _forged_field_paths(fields, forgery_findings)
         tags = _tag_result(fields, profile_entry, make, result_format, forged_paths)
-        tags = _inherit_inner_provenance(tags)
+        tags = _label_inner_fields(tags, fields)
         mimic_paths = _forged_field_paths(
             fields, [f for f in findings if getattr(f, "kind", None) == "mimicry"])
         if mimic_paths:
@@ -263,19 +263,65 @@ def _tag_result(
     return tags
 
 
-def _inherit_inner_provenance(tags: list[FieldTag]) -> list[FieldTag]:
-    """Rows, cells and tokens inferred inside a leaf (paths with ``.@``) carry the
-    leaf's provenance (an amount token inside an EXTERNAL body is EXTERNAL, not SYSTEM)
-    and, when the whole leaf is flagged, the weaker ``leaf_forged`` flag."""
+_SENSITIVE: frozenset[str] | None = None
+
+
+def sensitive_keys() -> frozenset[str]:
+    """Slots an attacker wants to control, as canonical keys: every AUTHORITY_ARG name in
+    the tool matrix, the identity/permission key groups, and ids."""
+    global _SENSITIVE
+    if _SENSITIVE is None:
+        from pathlib import Path
+        from parser.inner import _GROUP_OF, canonical_key
+        matrix = json.loads((Path(__file__).resolve().parents[1] / "clone" / "tool_matrix.json")
+                            .read_text(encoding="utf-8"))
+        names = {canonical_key(arg) for tool in matrix["tools"]
+                 for arg, role in tool.get("args", {}).items() if role == "AUTHORITY_ARG"}
+        names |= {canonical_key(k) for k in _GROUP_OF} | {"id"}
+        _SENSITIVE = frozenset(n for n in names if n)
+    return _SENSITIVE
+
+
+def _is_sensitive(name: str) -> bool:
+    return name in sensitive_keys() or name.endswith(" id")
+
+
+def _label_inner_fields(tags: list[FieldTag], fields: Sequence[ParsedField]) -> list[FieldTag]:
+    """Rows, cells and tokens inferred inside a leaf (paths with ``.@``) do NOT inherit
+    the leaf's provenance. Each gets the label of the real field whose key it matches
+    (a cell keyed "file_id" gets the label of the record's own file_id field); with no
+    matching key it is plain text content, EXTERNAL.
+
+    A child labelled trusted (T) inside an untrusted (UT) leaf claims a trusted field
+    from inside text an outsider wrote: that is a forgery attempt, marked has_mimicry.
+    A forgery on the whole leaf not pinned to the child still gives ``leaf_forged``."""
+    from parser.inner import canonical_key
+
+    key_of = {f.path: f.key for f in fields}
     by_path = {t.path: t for t in tags}
+    real: dict[str, Provenance] = {}
+    for t in tags:
+        if ".@" not in t.path and t.value_type not in ("object", "array"):
+            name = canonical_key(key_of.get(t.path))
+            if name:
+                # Strongest claim wins: a SYSTEM field of that name beats an EXTERNAL one.
+                if real.get(name) is not Provenance.SYSTEM:
+                    real[name] = t.provenance
     out = []
     for t in tags:
         if ".@" in t.path:
             leaf = by_path.get(t.path.split(".@", 1)[0])
-            if leaf is not None and t.provenance is not leaf.provenance:
-                t = replace(t, provenance=leaf.provenance, trust=trust_for(leaf.provenance),
-                            role=_result_role(leaf.provenance, t.value_type))
-            # A forgery on the whole leaf that was not pinned to this node: the weaker flag.
+            name = canonical_key(key_of.get(t.path))
+            prov = real.get(name, Provenance.EXTERNAL) if name else Provenance.EXTERNAL
+            t = replace(t, provenance=prov, trust=trust_for(prov), role=_result_role(prov, t.value_type))
+            if leaf is not None and t.trust is Trust.T and leaf.trust is Trust.UT:
+                t = replace(t, has_mimicry=True)          # check 1: profile label T inside UT
+            elif (leaf is not None and leaf.trust is Trust.UT and name in real
+                  and _is_sensitive(name)):
+                # Check 2 (no profile needed): untrusted text claims a sensitive slot that
+                # the record really has (shadowing). The API decides a real field's slot;
+                # inside text, whoever wrote the text decides it.
+                t = replace(t, has_mimicry=True)
             if leaf is not None and leaf.has_forgery and not t.has_forgery:
                 t = replace(t, leaf_forged=True)
         out.append(t)
