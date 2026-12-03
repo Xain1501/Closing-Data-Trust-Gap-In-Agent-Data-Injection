@@ -45,6 +45,9 @@ def _identifier_like(value: str) -> bool:
 
 def user_match(value: str, prompts: Sequence[str]) -> str:
     """Use only for a value that lineage already matched to the user."""
+    from provenance.lineage import _date_in, _date_key
+    if (key := _date_key(value)) is not None and _date_in(key, "\n".join(prompts)):
+        return "exact"                           # the same date, written in words by the user
     plain, prompt = _plain(value), _plain("\n".join(prompts))
     if not plain:
         return "exact"

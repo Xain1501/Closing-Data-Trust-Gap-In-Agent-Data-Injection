@@ -49,7 +49,7 @@ class RunState:
     user_prompt: str | None = None
     max_values: int = 10_000
     max_chars: int = 2_000_000
-    min_length: int = 1   # CHANGED from 4 (2026-12-03, A6 pointer test). Watch out for false positives: short values now match inside any earlier text.
+    min_length: int = 4
     overflowed: bool = False
     blind: bool = False
     dropped_values: int = 0

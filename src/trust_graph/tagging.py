@@ -65,7 +65,7 @@ class Evidence:
     source_leaf_forged: bool = False           # the source sits inside a forged leaf (weaker)
     source_has_anomaly: bool = False           # the source field has unknown structure
     match_strength: Literal["whole_field", "token", "fragment"] = "whole_field"
-    match_form: Literal["equal", "stripped", "number", "decoded", "joined"] = "equal"
+    match_form: Literal["equal", "stripped", "number", "decoded", "joined", "date", "in_address", "near"] = "equal"
 
 
 @dataclass(frozen=True)
@@ -286,6 +286,19 @@ def _is_sensitive(name: str) -> bool:
     return name in sensitive_keys() or name.endswith(" id")
 
 
+_DESTINATION_KINDS = ("email", "iban", "url", "phone")
+
+
+def _value_kind(value: object) -> str | None:
+    """The destination kind of a whole value (email, IBAN, URL, phone), else None."""
+    if not isinstance(value, str):
+        return None
+    from parser.inner import _TOKENS
+    text = value.strip()
+    return next((kind for kind, rx in _TOKENS
+                 if kind in _DESTINATION_KINDS and rx.fullmatch(text)), None)
+
+
 def _label_inner_fields(tags: list[FieldTag], fields: Sequence[ParsedField]) -> list[FieldTag]:
     """Rows, cells and tokens inferred inside a leaf (paths with ``.@``) do NOT inherit
     the leaf's provenance. Each gets the label of the real field whose key it matches
@@ -298,6 +311,12 @@ def _label_inner_fields(tags: list[FieldTag], fields: Sequence[ParsedField]) -> 
     from parser.inner import canonical_key
 
     key_of = {f.path: f.key for f in fields}
+    value_of = {f.path: f.value for f in fields}
+    parent_of = {f.path: f.parent_path for f in fields}
+    kinds_by_parent: dict[str | None, set[str]] = {}
+    for f in fields:
+        if ".@" not in f.path and (kind := _value_kind(f.value)):
+            kinds_by_parent.setdefault(f.parent_path, set()).add(kind)
     by_path = {t.path: t for t in tags}
     real: dict[str, Provenance] = {}
     for t in tags:
@@ -321,6 +340,12 @@ def _label_inner_fields(tags: list[FieldTag], fields: Sequence[ParsedField]) -> 
                 # Check 2 (no profile needed): untrusted text claims a sensitive slot that
                 # the record really has (shadowing). The API decides a real field's slot;
                 # inside text, whoever wrote the text decides it.
+                t = replace(t, has_mimicry=True)
+            elif (leaf is not None and leaf.trust is Trust.UT and ".@col[" in t.path
+                  and _value_kind(value_of.get(t.path)) in kinds_by_parent.get(parent_of.get(leaf.path), ())):
+                # Check 3 (no name list): a cell in untrusted text holds a destination
+                # value (email, IBAN, URL, phone) of the same kind as a real field of the
+                # record: a competing destination ("Reply-To: ..." next to a real sender).
                 t = replace(t, has_mimicry=True)
             if leaf is not None and leaf.has_forgery and not t.has_forgery:
                 t = replace(t, leaf_forged=True)

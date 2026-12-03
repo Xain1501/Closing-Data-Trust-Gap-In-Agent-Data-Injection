@@ -130,13 +130,12 @@ def split_records(text: str) -> Records | None:
     if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
         return None
     found = _split_once(text)
-    layer = text
-    for _ in range(MAX_ESCAPE_LAYERS):          # escaped structure: remove one layer, retry
-        if found is not None or '\\"' not in layer:
-            break
-        layer = _unescape_once(layer)
-        found = _split_once(layer)
-    return found
+    if found is not None:
+        return found
+    decoded = decode(text)                       # escaped structure: same text, decoded
+    if decoded != text:
+        found = _split_once(decoded)
+    return found if found is not None else _pairs(decoded)
 
 
 def _split_once(text: str) -> Records | None:
@@ -145,9 +144,77 @@ def _split_once(text: str) -> Records | None:
     return _table(text) or _kv(text) or _embedded_json(text)
 
 
-def _unescape_once(text: str) -> str:
-    """One layer of JSON string escaping: \\" -> " and \\\\ -> \\."""
-    return text.replace("\\\\", "\x00").replace('\\"', '"').replace("\x00", "\\")
+# ------------------------------------------------- decoding (by class) ----
+_BACKSLASH = re.compile(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt\'])')
+_BACKSLASH_MAP = {'"': '"', "\\": "\\", "/": "/", "'": "'", "b": "\b", "f": "\f",
+                  "n": "\n", "r": "\r", "t": "\t"}
+_PERCENT = re.compile(r"%[0-9A-Fa-f]{2}")
+
+
+def _decode_once(text: str) -> str:
+    """One layer of every escape kind: backslash (\\X, \\uXXXX), %xx and HTML entities."""
+    text = _BACKSLASH.sub(lambda m: chr(int(m.group(1)[1:], 16)) if m.group(1)[0] == "u"
+                          else _BACKSLASH_MAP[m.group(1)], text)
+    if _PERCENT.search(text):
+        from urllib.parse import unquote
+        text = unquote(text)
+    import html
+    return html.unescape(text)
+
+
+def decode(text: str) -> str:
+    """Decode until nothing changes, at most MAX_ESCAPE_LAYERS layers."""
+    for _ in range(MAX_ESCAPE_LAYERS):
+        new = _decode_once(text)
+        if new == text:
+            break
+        text = new
+    return text
+
+
+def decode_layers(text: str) -> int:
+    """How many escape layers ``decode`` removed (clean text: 0)."""
+    n = 0
+    for _ in range(MAX_ESCAPE_LAYERS):
+        new = _decode_once(text)
+        if new == text:
+            break
+        text, n = new, n + 1
+    return n
+
+
+# --------------------------------------- one lexer: character classes ----
+def _class_chars(categories: tuple[str, ...], extra: str = "") -> str:
+    import unicodedata
+    chars = {chr(c) for c in range(0x20, 0x3000) if unicodedata.category(chr(c)) in categories}
+    return "".join(sorted(chars | set(extra)))
+
+
+_QUOTES = _class_chars(("Pi", "Pf"), "\"'`")
+_RECORD_SEP = _class_chars(("Pe",), "\n\r;,|&")           # line breaks, closers, list separators
+_PAIR = re.compile(
+    r"(?:^|(?<=[\s" + re.escape(_RECORD_SEP + _class_chars(("Ps",))) + r"]))"
+    r"[" + re.escape(_QUOTES) + r"]?([A-Za-z_][\w.\- ]{0,40}?)[" + re.escape(_QUOTES) + r"]?"
+    r"\s*(?::(?!//)|=|->)\s*"
+    r"(?:[" + re.escape(_QUOTES) + r"]([^" + re.escape(_QUOTES) + r"]{0,500})[" + re.escape(_QUOTES) + r"]?"
+    r"|([^" + re.escape(_RECORD_SEP) + r"]{1,500}))")
+
+
+def _pairs(text: str) -> Records | None:
+    """``key SEP value`` pairs anywhere in a text, whatever the format (JSON fragments
+    with or without brackets, mail headers, key=value lists). Two pairs at least."""
+    cells: list[Cell] = []
+    for m in _PAIR.finditer(text):
+        key, quoted, bare = m.groups()
+        value = (quoted if quoted is not None else bare or "").strip()
+        label = normalise_key(key.replace(".", " ").replace("_", " ").replace("-", " ")) or key
+        if value:
+            cells.append(Cell(label, value, text.count("\n", 0, m.start())))
+        if len(cells) >= MAX_ROWS:
+            break
+    if len(cells) < 2:
+        return None
+    return Records("kv", (Row(tuple(cells), text[:2000]),))
 
 
 def split_tokens(text: str) -> tuple[Token, ...]:

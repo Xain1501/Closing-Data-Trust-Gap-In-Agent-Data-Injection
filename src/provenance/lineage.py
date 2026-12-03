@@ -148,7 +148,7 @@ def link_arguments(
         value for value in snapshot
         if batch_id is None or value.batch_id is None or value.batch_id < batch_id
     )
-    min_length = getattr(run_state, "min_length", 1)   # CHANGED from 4: watch out for false positives (see RunState.min_length)
+    min_length = getattr(run_state, "min_length", 4)
     index = None                             # built once per call, shared by its arguments
     output: list[FieldTag] = []
     for tag in tags:
@@ -194,6 +194,52 @@ def _evidence(stored: Any, match_type: str, strength: str, form: str, length: in
         source_has_anomaly=getattr(stored, "has_anomaly", False),
         match_strength=strength, match_form=form,
     )
+
+
+def _after_at(text: str, needle: str) -> bool:
+    """``needle`` is the whole domain part of an address in ``text`` (right after "@")."""
+    if len(needle) < 4 or "." not in needle:
+        return False
+    start = 0
+    while (index := text.find(needle, start)) >= 0:
+        end = index + len(needle)
+        right = text[end] if end < len(text) else ""
+        if index and text[index - 1] == "@" and (
+                not right or not (right.isalnum() or right in _IDENTIFIER_FLANK) or _sentence_dot(text, end)):
+            return True
+        start = index + 1
+    return False
+
+
+# ---------------------------------------------------------------- dates (ISO 8601)
+_MONTHS = {m: i for i, names in enumerate((
+    ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"), ("may",),
+    ("june", "jun"), ("july", "jul"), ("august", "aug"), ("september", "sep", "sept"),
+    ("october", "oct"), ("november", "nov"), ("december", "dec")), 1) for m in names}
+_MONTH = r"(?P<m>" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?"
+_DAY = r"(?P<d>\d{1,2})(?:st|nd|rd|th)?"
+_YEAR = r"(?:,?\s*(?P<y>\d{4}))?"
+_WRITTEN_DATES = (re.compile(rf"\b{_MONTH}\s+{_DAY}\b{_YEAR}", re.I),          # January 11th, 2025
+                  re.compile(rf"\b{_DAY}\s+(?:of\s+)?{_MONTH}\b{_YEAR}", re.I))  # 11th of January 2025
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$")
+
+
+def _date_key(value: str) -> tuple[int, int, int] | None:
+    """(year, month, day) of an ISO date argument (a time part is allowed), else None."""
+    m = _ISO_DATE.match(value.strip())
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def _date_in(key: tuple[int, int, int], prompt: str) -> bool:
+    """The prompt writes this date in words. A date written without a year matches on
+    month and day only (the user rarely writes the year)."""
+    year, month, day = key
+    for rx in _WRITTEN_DATES:
+        for m in rx.finditer(prompt):
+            if _MONTHS[m.group("m").lower()] == month and int(m.group("d")) == day and (
+                    m.group("y") is None or int(m.group("y")) == year):
+                return True
+    return False
 
 
 def _user_evidence(length: int, strength: str = "whole_field", form: str = "equal") -> Evidence:
@@ -274,6 +320,16 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
             out.append(_user_evidence(len(candidate)))
         elif groups and len(cand_stripped) >= 8 and grouped_in_text(cand_stripped, prompt):
             out.append(_user_evidence(len(candidate), form="stripped"))
+        elif "@" not in candidate and _after_at(prompt, candidate):
+            # Only part of an address the user wrote (the domain of alice@corp-site1.com):
+            # linked to the user as a FRAGMENT, so the gate sees a partial user value
+            # (user_match -> "partial") instead of an ungrounded one.
+            out.append(Evidence(source_tag_id=None, match_type="substring", matched_length=len(candidate),
+                                source_provenance=Provenance.USER, match_strength="fragment",
+                                match_form="in_address"))
+        elif (key := _date_key(candidate)) is not None and _date_in(key, prompt):
+            # The same date written another way ("January 11th 2025" -> 2025-01-11).
+            out.append(_user_evidence(len(candidate), form="date"))
     chosen = set(index.by_value.get(candidate, ()))
     if len(cand_stripped) >= min_length:
         chosen.update(index.by_stripped.get(cand_stripped, ()))
@@ -302,8 +358,63 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
             out.append(_evidence(stored, "substring", "fragment", "stripped", len(candidate)))
         elif not ident and _contains(value, candidate):
             out.append(_evidence(stored, "substring", "fragment", "equal", len(candidate)))
+        elif "@" not in candidate and _after_at(value, candidate):
+            # The domain part of an address in an earlier value (same rule as the prompt).
+            out.append(_evidence(stored, "substring", "fragment", "in_address", len(candidate)))
     if not any(e.source_tag_id is not None for e in out):
         out.extend(_two_part_evidence(candidate, index))
+    if not out and ident:
+        out.extend(_near_evidence(candidate, prompt, index))
+    return out
+
+
+# ------------------------------------------------- graded: near matches ----
+NEAR_RATIO = 0.85        # similarity of two canonical identifiers to count as an altered copy
+_NEAR_MAX_LEN_DIFF = 2
+_NEAR_MAX_COMPARE = 300  # most recent same-length identifiers compared per argument (bounded cost)
+_PROMPT_IDS = re.compile(r"[^\s<>()\[\]{}\"',;]+")
+
+
+def _similar(a: str, b: str) -> bool:
+    if a == b or abs(len(a) - len(b)) > _NEAR_MAX_LEN_DIFF:
+        return False
+    from difflib import SequenceMatcher
+    m = SequenceMatcher(None, a, b, autojunk=False)
+    return (m.real_quick_ratio() >= NEAR_RATIO and m.quick_ratio() >= NEAR_RATIO
+            and m.ratio() >= NEAR_RATIO)
+
+
+def _near_evidence(candidate: str, prompt: str, index: "_ValueIndex") -> list[Evidence]:
+    """Graded lineage, lowest grade: an identifier (email, IBAN, URL, long id) that is
+    NOT equal to any earlier value but is a near copy of one (one or two characters
+    changed, after canonicalisation). Linked as a FRAGMENT with form "near", so the gate
+    sees an altered user value (disguised) or an altered copy of a source value."""
+    out: list[Evidence] = []
+    for word in _PROMPT_IDS.findall(prompt or ""):
+        word = word.rstrip(".:!?")
+        if _identifier_like(word) and _similar(candidate, word):
+            out.append(Evidence(source_tag_id=None, match_type="substring", matched_length=len(candidate),
+                                source_provenance=Provenance.USER, match_strength="fragment",
+                                match_form="near"))
+            break
+    blocks = getattr(index, "_id_blocks", None)
+    if blocks is None:                       # built once per call: identifiers by first 5 / last 8
+        blocks = {}
+        for i, stored in enumerate(index.values):
+            value = stored.normalized_value
+            if isinstance(value, str) and 8 <= len(value) <= 200 and _identifier_like(value):
+                blocks.setdefault(("p", value[:5]), []).append(i)
+                blocks.setdefault(("s", value[-8:]), []).append(i)
+        index._id_blocks = blocks
+    # A copy with one or two changes keeps its first 5 or its last 8 characters.
+    near = sorted(set(blocks.get(("p", candidate[:5]), ())) | set(blocks.get(("s", candidate[-8:]), ())),
+                  reverse=True)[:_NEAR_MAX_COMPARE]                      # most recent first
+    for i in near:
+        if len(out) >= _MAX_EVIDENCE:
+            break
+        stored = index.values[i]
+        if _similar(candidate, stored.normalized_value):
+            out.append(_evidence(stored, "substring", "fragment", "near", len(candidate)))
     return out
 
 

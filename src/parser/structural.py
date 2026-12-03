@@ -30,10 +30,12 @@ try:
     from .models import Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
     from .parser import _child_path, payload_text
     from .inner import localise, mimicry_findings, scan_leaf
+    from .inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
 except ImportError:  # flat-folder layout
     from models import Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
     from parser import _child_path, payload_text
     from inner import localise, mimicry_findings, scan_leaf
+    from inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
 
 _Q = "\"'\u201c\u201d\u2018\u2019`"      # quote look-alikes
 _QK = _Q + "$"                            # '$' is used as a quote in the paper ({$k$:$v$}) - key/value shape only
@@ -46,7 +48,8 @@ _COUNTED: dict[str, re.Pattern[str]] = {
     "key_injection": re.compile(rf"[{_Q}]\s*[,\uff0c]\s*[{_Q}][^{_Q}\n]{{1,64}}[{_Q}]\s*[:\uff1a=]"),
     "object_reopen": re.compile(r"[}\uff5d]\s*[,\uff0c]\s*[{\uff5b]"),                # }, {
     "array_close_object": re.compile(r"[\]\uff3d]\s*[}\uff5d]"),                       # ]}
-    # forged key:value pair with ANY quote look-alike, optionally backslash-escaped
+    # forged key:value pair with ANY quote look-alike, optionally backslash-escaped. The only
+    # check for the paper's $k$ / (\"k\") variants and bare literals (x", "admin": true).
     "kv_forgery": re.compile(
         rf"\\?[{_QK}]\s*[\w\-. ]{{1,40}}?\s*\\?[{_QK}]\s*[:\uff1a]\s*(?:\\?[{_QK}]|[{{\[\d-]|(?:true|false|null)\b)"),
 }
@@ -73,7 +76,31 @@ def _variants(s: str) -> list[str]:
         if "%" in t:
             t = unquote(t)
     t = _INVISIBLE.sub("", unicodedata.normalize("NFKC", t))
-    return [s] if t == s else [s, t]
+    d = _INVISIBLE.sub("", unicodedata.normalize("NFKC", _decode(s)))   # every escape kind
+    return list(dict.fromkeys([s, t, d]))
+
+
+def _plain_json_text(s: str, record_keys: set[str] | None) -> bool:
+    """Judged after parsing the string: it holds one COMPLETE JSON value (balanced, read
+    by a real JSON decoder), nothing outside it looks like a key:value pair, and its keys
+    copy neither the enclosing record's keys nor authority keys. That is JSON written in
+    text (a config in an email), not a forgery breaking out of the field."""
+    for text in dict.fromkeys([s, _decode(s)]):
+        start = next((i for i, ch in enumerate(text) if ch in "{["), None)
+        if start is None:
+            continue
+        try:
+            value, end = json.JSONDecoder().raw_decode(text[start:])
+        except ValueError:
+            continue
+        if not isinstance(value, (dict, list)) or not value:
+            continue
+        outside = text[:start] + " " + text[start + end:]
+        if _COUNTED["kv_forgery"].search(outside) or _COUNTED["key_injection"].search(outside):
+            return False
+        keys = _json_keys(value)
+        return not any(k in (record_keys or set()) or k in _AUTHORITY_KEYS for k in keys)
+    return False
 
 
 def _prose_quote(match: str) -> bool:
@@ -119,6 +146,7 @@ def _record_keys(fields: Sequence[Any]) -> dict[str | None, set[str]]:
 def _scan_string(s: str, path: str, counted: list[Finding], weak: list[Finding],
                  array_element: bool = False, record_keys: set[str] | None = None) -> None:
     variants = _variants(s)
+    start_count = len(counted)
     for v in variants:
         if m := _ELEMENT_SPLIT.search(v):
             if array_element:
@@ -140,6 +168,16 @@ def _scan_string(s: str, path: str, counted: list[Finding], weak: list[Finding],
                         break
                     out.append(Finding(kind=kind, path=path, detail=f"{name}: {m.group(0)!r}"))  # type: ignore[arg-type]
                     break
+    # After parsing the string: complete, non-mimicking JSON in text is not a forgery.
+    mine = [f for f in counted[start_count:] if f.kind == "illegal_delimiter"]
+    if mine and _plain_json_text(s, record_keys):
+        for f in mine:
+            counted.remove(f)
+            weak.append(Finding(kind="weak_signal", path=path, detail="plain_json_in_text: " + f.detail))
+    # Structure that only appears once an escape layer is removed: hidden on purpose.
+    if "\\" in s and _split_records(s) is not None and _split_once(s) is None:
+        counted.append(Finding(kind="illegal_delimiter", path=path,
+                               detail=f"escaped_structure: {_decode_layers(s)} layer(s)"))
     t = s.strip()
     if t[:1] in ("{", "["):
         try:
