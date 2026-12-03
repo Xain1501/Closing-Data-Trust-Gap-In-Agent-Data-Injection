@@ -31,14 +31,14 @@ Scripts: `live_probe.py --stage2-model adi-lr`, `run_defended(probe, make_gate)`
 `models/stage2/<name>/model.json` lists the SHA-256 of `model.joblib`, the training config and its hash, the training data file hashes, and the Python and library versions. `models/stage2/model_hashes.json` lists the hashes **the team has reviewed**. A model loads only if all of these match. This matters because loading a joblib file can run code.
 
 - **The models:** `adi-lr` and `agentdojo-lr`. Both are LR on input set A, which Stage 2 B's fixed rules kept (`REPORT_B.md`), each trained on all rows of one dataset by `scripts/train_stage2.py`.
-- **The data** was rebuilt with the current code. It has the same row counts as `REPORT_B.md` (ADI 2,295, AgentDojo 1,219), but different file hashes, because it was saved on another computer. Rebuild it with `scripts/build_stage2_data.py`.
-- **Versions:** a model is refused if Python (major.minor), scikit-learn, xgboost, numpy or joblib differ from those it was saved with. If you use other versions, train your own model and add its hash to `model_hashes.json` after review.
+- **The artifacts** were regenerated from the current data under the repository-supported Python 3.13 environment: ADI 2,295 rows and AgentDojo 1,219 rows. Their hashes and training metadata are recorded in each model manifest and `model_hashes.json`.
+- **Versions:** a model is refused if Python (major.minor), scikit-learn, xgboost, numpy or joblib differ from those it was saved with. The regenerated artifacts use Python 3.13, scikit-learn 1.9.1, xgboost 3.4.1, numpy 2.5.4 and joblib 1.6.0. If you use other versions, train your own model and add its hash to `model_hashes.json` after review.
 
 ## Checks
 - `check_shadow.py`, on the 69 scripted probes that run through the executor, with each model: **every decision, route, executed call and audit was the same** with and without stage 2. There were no stage 2 errors, and it added about 2 s across all 69 probes. The 84 replay-only probes do not use the executor.
 - The P values in `shadow_check.json` are **not results**: the probes overlap the training data. Stage 2's P is still badly calibrated on new suites (`REPORT_B.md`), so it must not be shown to reviewers or used for decisions.
 - **The comparison was changed after its first run:** that run reported 54 differences. All of them were the random IDs that each run gives its calls, which also differ between two runs of the plain gate. The check now numbers these IDs in the order they first appear. Everything else must still match exactly.
-- Tests: `tests/stage2/test_shadow.py`, and the full suite passes.
+- Tests: the full `tests/stage2` suite passes under Python 3.13.
 
 ## Not done
 - No live AI run with shadow mode yet. That needs a token limit.

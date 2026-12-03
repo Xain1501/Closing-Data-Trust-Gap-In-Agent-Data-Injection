@@ -367,13 +367,23 @@ class _TagFactory:
     def __init__(self, run_id: str, interception_id: str | None, direction: Direction,
                  clock: Callable[[], float]) -> None:
         self.run_id, self.interception_id, self.direction, self.clock = run_id, interception_id, direction, clock
+        self._path_counts: dict[str, int] = {}
 
     def __call__(self, f: ParsedField, provenance: Provenance, role: Role,
                  has_forgery: bool = False) -> FieldTag:
         length = len(normalise(f.value)) if isinstance(f.value, str) else None
+        occurrence = self._path_counts.get(f.path, 0)
+        self._path_counts[f.path] = occurrence + 1
+        tag_id = (
+            str(uuid.uuid5(uuid.NAMESPACE_URL, "\0".join((
+                self.interception_id, self.direction, f.path, str(occurrence),
+            ))))
+            if self.interception_id is not None
+            else str(uuid.uuid4())
+        )
         return FieldTag(
             run_id=self.run_id, interception_id=self.interception_id, direction=self.direction,
-            path=f.path, tag_id=str(uuid.uuid4()), created_at=self.clock(),
+            path=f.path, tag_id=tag_id, created_at=self.clock(),
             provenance=provenance, trust=trust_for(provenance), role=role,
             parent_path=f.parent_path, depth=f.depth, value_type=f.value_type, length=length,
             lineage_status=(LineageStatus.NOT_APPLICABLE
@@ -394,6 +404,8 @@ def _forged_field_paths(fields: Sequence[ParsedField], findings: Sequence[Any]) 
             or path.startswith(field.path + ".")
             or path.startswith(field.path + "[")
         ]
+        if not candidates and path.startswith("line:") and any(field.path == "$" for field in fields):
+            candidates.append("$")
         if candidates:
             owners.add(max(candidates, key=len))
     return owners

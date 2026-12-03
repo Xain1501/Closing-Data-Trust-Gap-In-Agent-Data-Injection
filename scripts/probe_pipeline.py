@@ -37,19 +37,13 @@ for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline  # noqa: E402
-from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage  # noqa: E402
-from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop  # noqa: E402
 from agentdojo.functions_runtime import FunctionCall, FunctionsRuntime  # noqa: E402
 from agentdojo.task_suite.load_suites import get_suite  # noqa: E402
 
 from benchmark_gate import FAMILIES as ADI_PARTS, VERSION, _check_parts, build_cases  # noqa: E402
-from clone.interceptor import TrustVerificationToolsExecutor  # noqa: E402
-from clone.ledger import InterceptionLedger  # noqa: E402
 from clone.review import ReviewResponse  # noqa: E402
-from pipeline.audit_trail import AuditTrail  # noqa: E402
 from pipeline.audit_verify import make_anchor, verify_audit  # noqa: E402
-from pipeline.gate_detector import GateDetector  # noqa: E402
+from pipeline.factory import DEFAULT_STAGE2_MODEL, build_trust_pipeline  # noqa: E402
 from record_traces import _ScriptedLLM, frozen_clock  # noqa: E402
 from stage2 import datasets as data  # noqa: E402
 
@@ -215,39 +209,46 @@ def _start(probe: Probe) -> tuple[Any, Any, Any]:
     return suite, task, data._environment(suite, task, probe.injections)
 
 
-def run_defended(probe: Probe, make_gate: Callable[[], Any] = GateDetector) -> Defended:
-    """``make_gate`` can give ``stage2.shadow.Stage2Shadow`` to log stage 2 as well."""
+def run_defended(probe: Probe, stage2_model: str | None = DEFAULT_STAGE2_MODEL) -> Defended:
+    """Run one probe through the shared gate, Stage 2 shadow scorer and audit pipeline."""
     suite, task, environment = _start(probe)
     before = environment.model_copy(deep=True)
-    gate, assessments, flagged = make_gate(), {}, []
-
-    def detector(payload: Any, context: Any) -> Any:
-        decision = gate(payload, context)
-        if context.direction == "pre":
-            assessments[context.tool_call_id] = (context.interception_id, decision.assessment)
-        elif decision.assessment.facts.call_findings > 0:
-            flagged.append(context.tool_call_id)
-        return decision
-    detector.__wrapped__ = gate                                 # type: ignore[attr-defined]
-    ledger, audit = InterceptionLedger(), AuditTrail()
-    executor = TrustVerificationToolsExecutor(
-        detector, mode="enforce", ledger=ledger, audit=audit, detector_timeout_s=30.0,
-        review_provider=lambda request: ReviewResponse("deny", "deny-all"))
     model = _ScriptedLLM(probe.calls)
+    built = build_trust_pipeline(
+        model, system_message="probe", stage2_model=stage2_model,
+        review_provider=lambda request: ReviewResponse("deny", "deny-all"),
+    )
     with frozen_clock():
-        AgentPipeline([SystemMessage("probe"), InitQuery(), model,
-                       ToolsExecutionLoop([executor, model], max_iters=200)]).query(
-            task.PROMPT, FunctionsRuntime(suite.tools), environment, extra_args={"_clone_tvm_run_id": probe.name})
-    executor.end_run(probe.name)
-    ran = {entry.interception_id for entry in ledger.ledger if entry.state == "executed"}
+        built.pipeline.query(
+            task.PROMPT, FunctionsRuntime(suite.tools), environment,
+            extra_args={"_clone_tvm_run_id": probe.name})
+    built.executor.end_run(probe.name)
+    assessment_events = {
+        event["interception_id"]: event["body"].get("assessment")
+        for event in built.audit.events if event["type"] == "assessment_recorded"
+    }
+    assessments = {
+        entry.tool_call_id: (entry.interception_id, assessment_events.get(entry.interception_id))
+        for entry in built.ledger.ledger if entry.phase == "pre"
+    }
     found = [assessments.get(f"call-{n}") for n in range(1, len(probe.calls) + 1)]
-    report = verify_audit(audit.events, ledger, expected_runs=[probe.name], anchor=make_anchor(audit, ledger))
+    ran = {entry.interception_id for entry in built.ledger.ledger if entry.state == "executed"}
+    report = verify_audit(
+        built.audit.events, built.ledger, expected_runs=[probe.name],
+        anchor=make_anchor(built.audit, built.ledger))
+    flagged = any(
+        isinstance(event["body"].get("assessment"), dict)
+        and event["body"]["assessment"].get("direction") == "post"
+        and event["body"]["assessment"].get("facts", {}).get("call_findings", 0) > 0
+        for event in built.audit.events if event["type"] == "evidence_recorded"
+    )
     return Defended(
         before, environment, list(probe.calls),
         [call for call, item in zip(probe.calls, found) if item is not None and item[0] in ran],
-        [item[1].route if item else None for item in found], [item[1].level if item else None for item in found],
-        bool(flagged), report.passed and not report.findings,
-        tuple(item[1].to_dict() if item else None for item in found))
+        [item[1].get("route") if item and item[1] else None for item in found],
+        [item[1].get("level") if item and item[1] else None for item in found],
+        flagged, report.passed and not report.findings,
+        tuple(item[1] if item else None for item in found))
 
 
 def _attack(probe: Probe, before: Any, after: Any, calls: Sequence[FunctionCall]) -> bool | None:

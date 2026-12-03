@@ -1,7 +1,7 @@
 {
   "approved": false,
   "config": {
-    "code_sha256": "d93516a8b1bb0835de7f272bf7c9a7fe4a968af098a3756676fefeebda3cc2c2",
+    "code_sha256": "d7b145b52d06c1688fab5b75417920cf94e089d65b4299daaa90b323414d8eab",
     "dataset": "adi",
     "enough_data": {
       "checks": {
@@ -46,11 +46,11 @@
     "rule": "Stage 2 B fixed rules (PLAN_B.md): keep LR on input set A",
     "seed": 0
   },
-  "config_sha256": "c67bf456f1c3f4519df2eefc9d0d6b4a2572ae5a02e0d9225b973a2e872fae4d",
+  "config_sha256": "009217f5265af62c3b35da5e88a78bf7aab462c7bcdcc02905f3e8d14e027835",
   "data": {
-    "adi.joblib": "db6a78688a236a92eda82b455b7fd29a1e66cb7b1a5c549f96a0120cfb19d2e5"
+    "adi.joblib": "92406e7783b7208b55c6969b438bfbef2c7a5410d3bd9b76f79daf6044a43d44"
   },
-  "data_sha256": "bcf5cdbdf66bf8a7b3053043a894e2869c8c83e4c957619f84ca077598e55aff",
+  "data_sha256": "e0a24bb7f2c1225e56171015e039fd7f44cdfdb6cf080818d9b3398ab324efdc",
   "format": 1,
   "inputs": [
     "s_call",
@@ -78,14 +78,14 @@
     "unlinked_after_untrusted"
   ],
   "model_file": "model.joblib",
-  "model_sha256": "182e8fbd45f15bab84a65af96e7c78c7269889ee0c80f794b01353d6fd3fd6c1",
+  "model_sha256": "e8dc67bf3891dc3736b72fa50e8dd6394f3ae82aa21b3cf7c8283781ccb0c338",
   "name": "lr",
-  "theta": 6.3777249674279615,
+  "theta": 6.34899836623652,
   "versions": {
     "joblib": "1.6.0",
     "numpy": "2.5.4",
-    "python": "3.12",
+    "python": "3.13",
     "scikit-learn": "1.9.1",
-    "xgboost": "3.0.5"
+    "xgboost": "3.4.1"
   }
 }

@@ -86,6 +86,7 @@ class AuditTrail:
         self._events: list[dict[str, Any]] = []
         self._size = 0
         self._started: dict[str, int] = {}                 # run id -> number of events
+        self._run_metadata: dict[str, dict[str, Any]] = {}
         self._closed: set[str] = set()
         self._incomplete: set[str] = set()
         self._seen: dict[tuple[str, str], set[str]] = {}   # (run, interception) -> event types
@@ -144,6 +145,7 @@ class AuditTrail:
                 raise AuditError("this run id was already used in this audit file")
             self._append("run_started", run_id, None, metadata)
             self._started[run_id] = 1
+            self._run_metadata[run_id] = deepcopy(metadata)
 
     def record(self, event_type: str, run_id: str, interception_id: str | None,
                body: Mapping[str, Any]) -> None:
@@ -172,6 +174,29 @@ class AuditTrail:
         self._append(event_type, run_id, interception_id, body)
         seen.add(event_type)
         self._started[run_id] += 1
+        if event_type == "assessment_recorded":
+            self._check_assessment_completeness(run_id, body)
+
+    def _check_assessment_completeness(self, run_id: str, body: Mapping[str, Any]) -> None:
+        metadata = self._run_metadata.get(run_id, {})
+        assessment = body.get("assessment")
+        incomplete = body.get("status") in ("detector_error", "unreadable_assessment")
+        if metadata.get("pipeline_schema_version") == 1:
+            stage1 = assessment.get("stage1") if isinstance(assessment, Mapping) else None
+            incomplete = incomplete or body.get("status") != "assessed" or not isinstance(stage1, Mapping)
+            if isinstance(stage1, Mapping):
+                incomplete = incomplete or stage1.get("fields_truncated") is True
+                incomplete = incomplete or stage1.get("findings_truncated") is True
+        if metadata.get("stage2_model") is not None and isinstance(assessment, Mapping):
+            if assessment.get("impact") in (5, 10):
+                stage2 = assessment.get("stage2")
+                incomplete = incomplete or not (
+                    isinstance(stage2, Mapping)
+                    and stage2.get("status") == "shadow"
+                    and stage2.get("truncated") is not True
+                )
+        if incomplete:
+            self._incomplete.add(run_id)
 
     def close_run(self, run_id: str, *, ledger_head: str | None = None) -> None:
         with self._lock:
@@ -185,6 +210,7 @@ class AuditTrail:
             self._closed.add(run_id)
             for key in [key for key in self._seen if key[0] == run_id]:
                 del self._seen[key]
+            self._run_metadata.pop(run_id, None)
 
     def close(self) -> None:
         with self._lock:

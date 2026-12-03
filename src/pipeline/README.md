@@ -42,6 +42,24 @@ Check it with `python scripts/run_audit.py --audit ... --ledger ... --anchor ...
 - If you change a rule or table, change `POLICY_VERSION` too.
 - Design, tests and results: `docs/gate_audit_flowlr/`. Known gaps and workarounds: `CRITICAL_REVIEW.md`. Decisions: `DECISIONS.md`. Both are there.
 
+## Shared live pipeline and shadow scoring
+
+`pipeline.factory.build_trust_pipeline` is the common AgentDojo entry point used by
+`agents/trust_gate` and the live probe scripts. It creates the executor, ledger,
+audit trail and detector together. Stage 2 defaults to the verified `agentdojo-lr`
+model, records trace/graph features and a score, and remains shadow-only; its output
+cannot change the gate's route. Pass `stage2_model=None` to build a Stage 1-only gate.
+
+For post-hop text results, `analyze_clone_payload` also runs the existing DOM and
+Markdown structural detectors when their input markers are present. Their findings
+join the shared parser evidence and are attached to the text-result field tag, so
+line-based findings can flow through lineage. The audit stores bounded parser/tag
+summaries, stable per-interception tag IDs, stage scores/features, and decision
+references; it never stores raw prompt or result values. Configured Stage 1 or Stage 2
+output that is absent, failed, or truncated makes the run incomplete.
+The verified model loader checks the artifact's recorded Python and library versions;
+a mismatch is reported at startup rather than silently disabling Stage 2.
+
 ## Clone -> Parser flow
 
 ```mermaid

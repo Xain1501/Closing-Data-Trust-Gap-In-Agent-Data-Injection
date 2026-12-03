@@ -8,7 +8,11 @@ from typing import Any, Literal
 
 from clone.core import DetectorContext
 from clone.ledger import DetectorPayload
-from parser.models import Direction, ParsedField, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+from parser.dom_flag import dom_flags
+from parser.md_flags import md_flags
+from parser.models import (
+    Direction, Finding, ParsedField, ParseResult, ParseStatus, StructuralReport, ToolTraffic,
+)
 from parser.parser import parse, payload_text
 from parser.schema_registry import ToolSchemaRegistry
 from parser.skeleton import Skeleton, build_skeleton
@@ -140,6 +144,24 @@ def analyze_clone_payload(payload: DetectorPayload, context: DetectorContext) ->
         parsed, schema_findings=schema_findings, source_fields=source_fields,
         inner_fields=skeleton.inner_fields if source_fields is not None else (),
     )
+    if direction is Direction.POST_HOP and context.result_format == "text":
+        text = payload_text(traffic)
+        markup_findings: list[Finding] = []
+        if "<" in text or "[ref_" in text:
+            markup_findings.extend(dom_flags(text).findings)
+        if "- **" in text:
+            markup_findings.extend(md_flags(text).findings)
+        if markup_findings:
+            structural = structural.model_copy(update={
+                "findings": [*structural.findings, *markup_findings],
+                "hit_count": structural.hit_count + len(markup_findings),
+                "boundary_count": structural.boundary_count + len(markup_findings),
+                "structural_score": min(
+                    1.0,
+                    (structural.hit_count + len(markup_findings))
+                    / max(1, structural.boundary_count + len(markup_findings)),
+                ),
+            })
     if direction is Direction.POST_HOP:
         # Unknown-format structure: a string field whose shape leaves its benign range.
         # Uncounted (no hit, never a block); the detector marks the payload suspicious.

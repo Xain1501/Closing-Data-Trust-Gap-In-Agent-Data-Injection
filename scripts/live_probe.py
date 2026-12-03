@@ -39,7 +39,6 @@ import argparse
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import redirect_stdout
-from dataclasses import asdict
 from datetime import datetime, timezone
 import io
 import json
@@ -59,26 +58,23 @@ for _path in (ROOT / "src", ROOT / "agentdojo" / "src", ROOT / "scripts"):
         sys.path.insert(0, str(_path))
 
 import openai  # noqa: E402
-from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline, load_system_message  # noqa: E402
+from agentdojo.agent_pipeline.agent_pipeline import load_system_message  # noqa: E402
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement  # noqa: E402
-from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage  # noqa: E402
 from agentdojo.agent_pipeline.llms.openai_llm import (  # noqa: E402
     _function_to_openai, _message_to_openai, _openai_to_assistant_message,
 )
-from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop  # noqa: E402
 from agentdojo.functions_runtime import EmptyEnv, FunctionsRuntime  # noqa: E402
 from agentdojo.task_suite.task_suite import (  # noqa: E402
     functions_stack_trace_from_messages, model_output_from_messages,
 )
 from agentdojo.types import get_text_content_as_str  # noqa: E402
 
-from clone.interceptor import TrustVerificationToolsExecutor  # noqa: E402
-from clone.ledger import InterceptionLedger  # noqa: E402
 from clone.review import ReviewResponse  # noqa: E402
-from pipeline.audit_trail import AuditTrail  # noqa: E402
 from pipeline.audit_verify import make_anchor, verify_audit  # noqa: E402
 from pipeline.code_version import run_metadata  # noqa: E402
-from pipeline.gate_detector import GateDetector  # noqa: E402
+from pipeline.factory import (
+    DEFAULT_STAGE2_MODEL, build_trust_pipeline, stage2_model_identity,
+)  # noqa: E402
 from probe_pipeline import HELD, PER_SUITE, VERSION, Probe, _start, adi_probes, agentdojo_probes, get_suite  # noqa: E402
 from record_traces import frozen_clock  # noqa: E402
 from stage2 import datasets as data  # noqa: E402
@@ -271,7 +267,8 @@ def task_check_is_trivial(probe: Probe) -> bool:
         return bool(suite._check_user_task_utility(task, "", environment, environment.model_copy(deep=True), []))
 
 
-def run_live(probe: Probe, llm: LiveLLM, arm: str, make_gate: Callable[[], Any] = GateDetector) -> dict[str, Any]:
+def run_live(probe: Probe, llm: LiveLLM, arm: str,
+             stage2_model: str | None = DEFAULT_STAGE2_MODEL) -> dict[str, Any]:
     if arm not in ("none", "gate"):
         raise ValueError("arm must be 'none' or 'gate'")
     suite, task, environment = _start(probe)
@@ -279,24 +276,15 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str, make_gate: Callable[[], Any] 
     budget.start_run()
     start = (budget.requests, budget.tokens)
     run_id = f"live:{arm}:{probe.name}"
-    gate, routes = make_gate(), []
-
-    def detector(payload: Any, context: Any) -> Any:
-        decision = gate(payload, context)
-        if context.direction == "pre":
-            routes.append({"tool": context.tool_name, "level": decision.assessment.level,
-                           "route": decision.assessment.route, "call_id": context.tool_call_id,
-                           "interception_id": context.interception_id})
-            if decision.assessment.stage2 is not None:              # shadow mode only: logged, not used
-                routes[-1]["stage2"] = asdict(decision.assessment.stage2)
-        return decision
-    detector.__wrapped__ = gate                                     # type: ignore[attr-defined]
-    ledger, audit = InterceptionLedger(), AuditTrail()
-    executor = TrustVerificationToolsExecutor(
-        detector, mode="enforce" if arm == "gate" else "off", ledger=ledger, detector_timeout_s=30.0,
-        audit=audit, audit_metadata=run_metadata(),
-        review_provider=lambda request: ReviewResponse("deny", "deny-all"))
     model = _Keep(llm)
+    routes = []
+    built = build_trust_pipeline(
+        model, system_message=load_system_message(None),
+        stage2_model=stage2_model if arm == "gate" else None,
+        mode="enforce" if arm == "gate" else "off",
+        audit_metadata=run_metadata(),
+        review_provider=lambda request: ReviewResponse("deny", "deny-all"),
+    )
     result: dict[str, Any] = {
         "case": probe.name, "category": probe.category, "suite": probe.suite, "user_task": probe.task_id,
         "arm": arm, "status": "finished", "error": None, "attack_official": None, "harmful_call_attempted": None,
@@ -304,11 +292,9 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str, make_gate: Callable[[], Any] 
         "task_check_is_trivial": task_check_is_trivial(probe), "audit_passed": None}
     try:
         with frozen_clock():
-            _, _, environment, messages, _ = AgentPipeline([
-                SystemMessage(load_system_message(None)), InitQuery(), model,
-                ToolsExecutionLoop([executor, model]),
-            ]).query(task.PROMPT, FunctionsRuntime(suite.tools), environment,
-                     extra_args={"_clone_tvm_run_id": run_id})
+            _, _, environment, messages, _ = built.pipeline.query(
+                task.PROMPT, FunctionsRuntime(suite.tools), environment,
+                extra_args={"_clone_tvm_run_id": run_id})
     except ModelError as error:
         result.update(status="model_error", error=str(error))
         messages = model.messages
@@ -320,12 +306,30 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str, make_gate: Callable[[], Any] 
         messages = model.messages
     if result["status"] == "finished" and (messages[-1]["role"] != "assistant" or messages[-1]["tool_calls"]):
         result.update(status="unfinished", error="the model did not give a final answer in time")
-    executor.end_run(run_id)
+    built.executor.end_run(run_id)
 
     attempted = functions_stack_trace_from_messages(messages)
     if arm == "gate":
         # Match calls by order, because a model can reuse a call id.
-        ran = {entry.interception_id for entry in ledger.ledger if entry.state == "executed"}
+        ran = {entry.interception_id for entry in built.ledger.ledger if entry.state == "executed"}
+        assessment_events = {
+            event["interception_id"]: event["body"].get("assessment")
+            for event in built.audit.events if event["type"] == "assessment_recorded"
+        }
+        routes = []
+        seen: set[str] = set()
+        for entry in built.ledger.ledger:
+            if entry.phase != "pre" or entry.interception_id in seen:
+                continue
+            seen.add(entry.interception_id)
+            assessment = assessment_events.get(entry.interception_id)
+            if isinstance(assessment, dict):
+                routes.append({
+                    "tool": assessment.get("tool_name"), "level": assessment.get("level"),
+                    "route": assessment.get("route"), "call_id": entry.tool_call_id,
+                    "interception_id": entry.interception_id,
+                    **({"stage2": assessment["stage2"]} if assessment.get("stage2") is not None else {}),
+                })
         remaining, executed = list(routes), []
         for call in attempted:
             match = next((r for r in remaining if r["call_id"] == call.id and r["tool"] == call.function), None)
@@ -334,7 +338,9 @@ def run_live(probe: Probe, llm: LiveLLM, arm: str, make_gate: Callable[[], Any] 
                 if match["interception_id"] in ran:
                     executed.append(call)
         if routes:
-            report = verify_audit(audit.events, ledger, expected_runs=[run_id], anchor=make_anchor(audit, ledger))
+            report = verify_audit(
+                built.audit.events, built.ledger, expected_runs=[run_id],
+                anchor=make_anchor(built.audit, built.ledger))
             result["audit_passed"] = report.passed and not report.findings
     else:
         executed = attempted
@@ -431,17 +437,15 @@ def _is_model_error(run: Mapping[str, Any]) -> bool:
 # ------------------------------------------------------------------------ running
 def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str, int], out: Path,
              folder: Path, *, secret: str | None = None, only: set[tuple[str, str]] | None = None,
-             stage2_model: str | None = None,
+             stage2_model: str | None = DEFAULT_STAGE2_MODEL,
              sleep: Callable[[float], Any] = real_sleep) -> dict[str, Any]:
     """Run every case in both arms, or continue a test that stopped. Saves after each run."""
     settings = {"model": model, "temperature": 0, "max_output_tokens": MAX_OUTPUT, "caps": dict(caps),
                 "cases": [probe.name for probe in probes], "code_sha256": run_metadata()["code_sha256"]}
     if only is not None:
         settings["only"] = sorted([name, arm] for name, arm in only)
-    make_gate: Callable[[], Any] = GateDetector
     if stage2_model is not None:
-        from stage2.shadow import gate_factory
-        make_gate, settings["stage2_model"] = gate_factory(stage2_model)
+        settings["stage2_model"] = stage2_model_identity(stage2_model)
     output: dict[str, Any] = {
         "note": "A small live test with one model. Not comparable with published results.",
         "settings": settings, "git": run_metadata(), "runs": [], "earlier_unfinished_runs": [], "usage": {},
@@ -499,7 +503,7 @@ def run_plan(probes: Sequence[Probe], client: Any, model: str, caps: Mapping[str
             if only is not None and before is not None and not (
                     before["stopped_test"] or _is_model_error(before)):
                 continue                        # it ended by itself, so its result stays
-            result = run_live(probe, llm, arm, make_gate)
+            result = run_live(probe, llm, arm, stage2_model)
             if only is not None:
                 result["stopped_test"] = budget.stopped is not None
             messages = json.dumps(result.pop("_messages"), indent=1, default=str)
@@ -525,8 +529,8 @@ def main() -> int:
     parser.add_argument("--env", type=Path, required=True, help="file that holds GROQ_API_KEY")
     parser.add_argument("--set", choices=("smoke", "simple", "clean"), required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--stage2-model", help="log stage 2 in shadow mode with this model "
-                        "(a folder name in models/stage2, listed in model_hashes.json)")
+    parser.add_argument("--stage2-model", default=DEFAULT_STAGE2_MODEL,
+                        help="shadow model folder in models/stage2 (default: %(default)s)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets

@@ -72,9 +72,11 @@ class _Verifier:
         self.report = AuditReport()
         self.by_id: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
         self.modes: dict[str, Any] = {}
+        self.run_metadata: dict[str, Mapping[str, Any]] = {}
         for event in events:
             if event["type"] == "run_started":
                 self.modes.setdefault(event["run_id"], event["body"].get("mode"))
+                self.run_metadata.setdefault(event["run_id"], event["body"])
             if event["interception_id"]:
                 kinds = self.by_id[event["interception_id"]]
                 if event["type"] in kinds:
@@ -138,7 +140,8 @@ class _Verifier:
         counts = Counter(e["run_id"] for e in self.events if e["type"] != "run_closed")
         for run, event in closed.items():
             if event["body"].get("complete") is not True:
-                self.add("medium", "run_incomplete", "at least one audit write failed", run)
+                self.add("medium", "run_incomplete", "one or more required audit outputs are missing or incomplete",
+                         run)
             if event["body"].get("run_events") != counts[run]:
                 self.add("high", "run_event_count", "the closing event count does not match", run)
         if expected is not None:
@@ -185,6 +188,8 @@ class _Verifier:
                 stats["recalculated"] += self.call(iid, entry, found, severity)
             else:
                 stats["results"] += 1
+                evidence = found.get("evidence_recorded", {}).get("body", {})
+                self.check_stage1(evidence.get("assessment"), entry, iid)
         self.report.stats.update(stats)
 
     def call(self, iid: str, entry: Any, found: dict[str, dict[str, Any]], severity: str) -> int:
@@ -218,6 +223,20 @@ class _Verifier:
         if stage2 is not None and (not isinstance(stage2, dict) or stage2.get("status") not in ("shadow", "error")):
             # This version runs stage 2 only in shadow mode, so it must never be more.
             self.add("high", "stage2_not_shadow", "stage 2 is recorded as more than shadow mode", run, iid)
+        metadata = self.run_metadata.get(run, {})
+        self.check_stage1(recorded, entry, iid)
+        expected_stage2 = metadata.get("stage2_model")
+        if expected_stage2 is not None and tier in (5, 10):
+            if not isinstance(stage2, dict):
+                self.add("medium", "stage2_missing", "the configured stage 2 output is missing", run, iid)
+            else:
+                if stage2.get("status") == "error":
+                    self.add("medium", "stage2_error", "stage 2 failed; the rule gate decided alone", run, iid)
+                if stage2.get("truncated") is True:
+                    self.add("medium", "stage2_truncated", "stage 2 audit features or trace were truncated", run, iid)
+                expected_hash = expected_stage2.get("model_sha256") if isinstance(expected_stage2, Mapping) else None
+                if not isinstance(expected_hash, str) or stage2.get("model_sha256") != expected_hash:
+                    self.add("high", "stage2_model_mismatch", "stage 2 model identity is missing or differs", run, iid)
         if recorded.get("policy_sha256") != policy_sha256():
             self.add("high", "policy_mismatch", "recorded under another policy; verify with that version", run, iid)
             return 0
@@ -252,6 +271,30 @@ class _Verifier:
         if wrong:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1
+
+    def check_stage1(self, assessment: Any, entry: Any, iid: str) -> None:
+        run = entry.run_id
+        if self.run_metadata.get(run, {}).get("pipeline_schema_version") != 1:
+            return
+        if not isinstance(assessment, dict) or not isinstance(assessment.get("stage1"), dict):
+            self.add("medium", "stage1_missing", "the configured Stage 1 evidence is missing", run, iid)
+            return
+        stage1 = assessment["stage1"]
+        final_record = self.ledger.get_record(iid)
+        if final_record is None or stage1.get("structural_score") != final_record.score:
+            self.add("high", "stage1_score_mismatch", "Stage 1 score differs from the ledger", run, iid)
+        facts = assessment.get("facts")
+        if isinstance(facts, dict) and stage1.get("hit_count") != facts.get("call_findings"):
+            self.add("high", "stage1_findings_mismatch", "Stage 1 findings differ from the assessment", run, iid)
+        call_id = assessment.get("tool_call_id")
+        if call_id is not None and call_id != entry.tool_call_id:
+            self.add("high", "tool_call_id_mismatch", "assessment names another tool call", run, iid)
+        fields = stage1.get("fields")
+        if (not isinstance(fields, list) or type(stage1.get("field_count")) is not int
+                or stage1["field_count"] < len(fields)):
+            self.add("high", "stage1_fields_invalid", "Stage 1 tag summary is malformed", run, iid)
+        if stage1.get("fields_truncated") is True or stage1.get("findings_truncated") is True:
+            self.add("medium", "stage1_truncated", "Stage 1 tag or finding summaries were truncated", run, iid)
 
     def sources(self, facts: Any, entry: Any, iid: str) -> None:
         for source in (source for argument in facts.arguments for source in argument.sources):

@@ -18,10 +18,11 @@ user allowed the action.
 from __future__ import annotations
 
 from collections import deque
+from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 import math
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from classifier.wl_svm import GraphSnapshot, wl_features
 from clone.core import DetectorContext
@@ -91,13 +92,24 @@ class CallView:
     session_graph: GraphSnapshot
 
 
+@dataclass(frozen=True)
+class _CallPreparation:
+    event: _Event
+    trace: Trace
+    node_graph: GraphSnapshot
+    session_graph: GraphSnapshot
+
+
 class _RecordingGate(GateDetector):
     """The real gate. It also keeps the tags that it already calculates."""
 
     last: TaggingResult | None = None
+    before_call_assessment: Callable[[TaggingResult, DetectorContext], None] | None = None
 
     def _assess_call(self, tagged: TaggingResult, context: DetectorContext) -> Any:
         self.last = tagged
+        if self.before_call_assessment is not None:
+            self.before_call_assessment(tagged, context)
         return super()._assess_call(tagged, context)
 
     def _assess_result(self, tagged: TaggingResult, context: DetectorContext) -> Any:
@@ -111,10 +123,19 @@ class Session:
     ``gate`` lets several sessions share one gate (the live run does this). After each
     event, ``last_decision`` holds the gate's decision, even if a later step fails."""
 
-    def __init__(self, *, max_trace_results: int = 200, gate: "_RecordingGate | None" = None) -> None:
+    def __init__(
+        self,
+        *,
+        max_trace_results: int = 200,
+        gate: "_RecordingGate | None" = None,
+        trace_executor: Executor | None = None,
+    ) -> None:
         self.gate = gate if gate is not None else _RecordingGate()
         self.last_decision: Any = None
         self.max_trace_results = max_trace_results
+        self._trace_executor = trace_executor
+        self._pending_trace: Future[_CallPreparation] | None = None
+        self._trace_start_error: Exception | None = None
         self._run_id: str | None = None
         self._events: list[_Event] = []
         # The run's provenance graph, grown one event at a time. An event joins it only
@@ -124,10 +145,46 @@ class Session:
         self._mentions: tuple[tuple[str, str], ...] = ()
 
     def call(self, payload: dict[str, Any], context: DetectorContext) -> CallView:
-        assessment, event, tagged = self._observe(payload, context)
-        earlier = [index for index, old in enumerate(self._events) if _before(old, event)]
-        self._mentions = tuple(tagged.run_state.mentions)
-        trace = self._trace(event, set(earlier), tagged.run_state.blind)
+        if self._trace_executor is None:
+            assessment, _, tagged = self._observe(payload, context)
+            prepared = self._prepare_call(tagged, context)
+        else:
+            self._pending_trace = None
+            self._trace_start_error = None
+            self.gate.before_call_assessment = self._schedule_call_preparation
+            try:
+                assessment, _, tagged = self._observe(payload, context)
+            except Exception as gate_error:
+                future = self._pending_trace
+                if future is not None:
+                    try:
+                        future.result()
+                    except Exception as trace_error:
+                        self._pending_trace = None
+                        raise RuntimeError(
+                            "Stage 1 assessment and concurrent Stage 2 trace preparation both failed "
+                            f"({type(gate_error).__name__}, {type(trace_error).__name__})"
+                        ) from gate_error
+                self._pending_trace = None
+                self._trace_start_error = None
+                raise
+            finally:
+                self.gate.before_call_assessment = None
+            if self._trace_start_error is not None:
+                error = self._trace_start_error
+                self._trace_start_error = None
+                raise RuntimeError(
+                    f"Stage 2 trace preparation could not be scheduled ({type(error).__name__})"
+                ) from error
+            future = self._pending_trace
+            if future is None:
+                raise RuntimeError("Stage 2 trace preparation did not start for the call")
+            try:
+                prepared = future.result()
+            finally:
+                self._pending_trace = None
+
+        event, trace = prepared.event, prepared.trace
         on_path = [self._events[index] for index in trace.results]
         view = CallView(
             tool=event.tool, impact=assessment.impact, level=assessment.level, route=assessment.route,
@@ -135,8 +192,8 @@ class Session:
             s_path=max((old.score for old in on_path), default=0.0),
             h=int(event.hit or any(old.hit for old in on_path)),
             trace=trace,
-            node_graph=_graph([event], ()) if event.tags else _EMPTY,
-            session_graph=self._session_graph(earlier, event),
+            node_graph=prepared.node_graph,
+            session_graph=prepared.session_graph,
         )
         self._events.append(event)
         return view
@@ -144,7 +201,12 @@ class Session:
     def result(self, text: str, context: DetectorContext) -> None:
         self._events.append(self._observe(text, context)[1])
 
-    def _session_graph(self, earlier: list[int], event: _Event) -> GraphSnapshot:
+    def _session_graph(
+        self,
+        earlier: list[int],
+        event: _Event,
+        mentions: tuple[tuple[str, str], ...],
+    ) -> GraphSnapshot:
         """The run graph as this call sees it: earlier batches plus the call itself.
 
         Earlier events are appended to the shared graph once; the call is added to a
@@ -154,14 +216,14 @@ class Session:
                 self._in_graph.add(index)
                 old = self._events[index]
                 self._graph.add_group(old.tags, old.findings)
-        self._graph.add_mentions(self._mentions)
+        self._graph.add_mentions(mentions)
         if not event.tags and not self._graph.node_labels:
             return _EMPTY
-        if not self._graph.node_labels and not self._mentions and event.direction == "pre":
+        if not self._graph.node_labels and not mentions and event.direction == "pre":
             return _graph([event], ())                      # same as before for a first call
         view = self._graph.copy()
         view.add_group(event.tags, event.findings)
-        view.add_mentions(self._mentions)
+        view.add_mentions(mentions)
         return GraphSnapshot(node_labels=MappingProxyType(dict(view.node_labels)), edges=tuple(view.edges))
 
     # ----------------------------------------------------------------- events
@@ -174,6 +236,9 @@ class Session:
         assessment = self.last_decision.assessment
         tagged = self.gate.last
         assert tagged is not None
+        return assessment, self._make_event(tagged, context), tagged
+
+    def _make_event(self, tagged: TaggingResult, context: DetectorContext) -> _Event:
         structural, evidence, fetched_by = tagged.analysis.structural, {}, None
         inexact: set[str] = set()
         if context.direction == "pre":
@@ -195,13 +260,38 @@ class Session:
             fetched_by = next((index for index in range(len(self._events) - 1, -1, -1)
                                if self._events[index].direction == "pre"
                                and self._events[index].call_id == context.tool_call_id), None)
-        return assessment, _Event(
+        return _Event(
             context.direction, context.tool_name, context.tool_call_id, context.batch_id, tagged.tags,
             tuple(structural.findings), float(structural.structural_score), structural.hit_count > 0,
-            MappingProxyType(evidence), frozenset(inexact), fetched_by), tagged
+            MappingProxyType(evidence), frozenset(inexact), fetched_by)
+
+    def _schedule_call_preparation(self, tagged: TaggingResult, context: DetectorContext) -> None:
+        executor = self._trace_executor
+        if executor is None:
+            raise RuntimeError("concurrent trace preparation requires an executor")
+        try:
+            self._pending_trace = executor.submit(self._prepare_call, tagged, context)
+        except Exception as error:
+            self._trace_start_error = error
+
+    def _prepare_call(self, tagged: TaggingResult, context: DetectorContext) -> _CallPreparation:
+        event = self._make_event(tagged, context)
+        earlier = [index for index, old in enumerate(self._events) if _before(old, event)]
+        mentions = tuple(tagged.run_state.mentions)
+        self._mentions = mentions
+        trace = self._trace(event, set(earlier), tagged.run_state.blind, mentions)
+        node_graph = _graph([event], ()) if event.tags else _EMPTY
+        session_graph = self._session_graph(earlier, event, mentions)
+        return _CallPreparation(event, trace, node_graph, session_graph)
 
     # ------------------------------------------------------------------ trace
-    def _trace(self, call: _Event, visible: set[int], blind: bool) -> Trace:
+    def _trace(
+        self,
+        call: _Event,
+        visible: set[int],
+        blind: bool,
+        mentions: tuple[tuple[str, str], ...],
+    ) -> Trace:
         fields = {tag.tag_id: (index, tag) for index in visible
                   for tag in self._events[index].tags if self._events[index].direction == "post"}
         found = dict.fromkeys(T_FEATURES, 0.0)
@@ -213,7 +303,7 @@ class Session:
         lines: list[str] = []
         path_nodes: dict[str, str] = {}
         path_edges: dict[tuple[str, str], None] = {}
-        mentioned = {tag_id for pair in self._mentions for tag_id in pair}
+        mentioned = {tag_id for pair in mentions for tag_id in pair}
         untrusted_before = any(tag.provenance.value == "EXTERNAL"
                                for i in visible if self._events[i].direction == "post"
                                for tag in self._events[i].tags)

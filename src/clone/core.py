@@ -368,6 +368,28 @@ class InterceptionCore:
         }
         if record.phase == "post":
             body["assessment"] = assessment
+        if self.audit is not None:
+            stage1_missing = (
+                self.audit_metadata.get("pipeline_schema_version") == 1
+                and (not isinstance(assessment, Mapping) or not isinstance(assessment.get("stage1"), Mapping))
+            )
+            stage1 = assessment.get("stage1") if isinstance(assessment, Mapping) else None
+            stage1_truncated = isinstance(stage1, Mapping) and (
+                stage1.get("fields_truncated") is True or stage1.get("findings_truncated") is True
+            )
+            stage2_required = (
+                record.phase == "pre"
+                and record.impact_tier in (5, 10)
+                and self.audit_metadata.get("stage2_model") is not None
+            )
+            stage2 = assessment.get("stage2") if isinstance(assessment, Mapping) else None
+            stage2_incomplete = stage2_required and (
+                not isinstance(stage2, Mapping)
+                or stage2.get("status") != "shadow"
+                or stage2.get("truncated") is True
+            )
+            if status != "assessed" or stage1_missing or stage1_truncated or stage2_incomplete:
+                self.audit.mark_incomplete(record.run_id)
         self._save("evidence_recorded", record, body)
         if record.phase == "pre":
             self._save("assessment_recorded", record, {
