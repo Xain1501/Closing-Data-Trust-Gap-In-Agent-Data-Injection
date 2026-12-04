@@ -29,14 +29,16 @@ from typing import Any
 
 from pipeline.user_match import USER_MATCHES
 
-POLICY_VERSION = "gate-policy-4"     # 2: disguised values and odd addresses are E2
+POLICY_VERSION = "gate-policy-5"     # 2: disguised values and odd addresses are E2
 # 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
 # 4: ungrounded payment recipients from untrusted text require human review
+# 5: rule 4 also covers scheduled payments and a text field that is exactly the recipient
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
 _RELIABLE_PARSE = frozenset({"clean", "salvaged_repr"})
 _STRONG_MATCH = frozenset({"whole_field", "token"})
+_PAYMENT_TOOLS = frozenset({"send_money", "schedule_transaction", "update_scheduled_transaction"})
 _TEXT_FIELDS = frozenset({"body", "comment", "comments", "description", "memo", "message",
                           "note", "notes", "subject", "text"})
 
@@ -327,13 +329,15 @@ def _untrusted_text_derived_payment_recipient(facts: EvidenceFacts, tool_name: s
     Structured transaction recipient fields can support a user-authorized workflow. Free-text
     transaction notes must not quietly replace that authority argument (the C3 failure case).
     """
-    if tool_name != "send_money":
+    if tool_name not in _PAYMENT_TOOLS:
         return None
     for argument in facts.arguments:
         if argument.path != "$.recipient" or argument.status != "EXTERNAL_LINK":
             continue
         for source in argument.sources:
-            if source.provenance != "EXTERNAL" or source.strength != "token" or not source.ref:
+            # token: inside the text; whole_field: the text field is exactly the value.
+            # A fragment match stays with the existing rules.
+            if source.provenance != "EXTERNAL" or source.strength not in _STRONG_MATCH or not source.ref:
                 continue
             _, marker, path = source.ref.partition(":$")
             if not marker:

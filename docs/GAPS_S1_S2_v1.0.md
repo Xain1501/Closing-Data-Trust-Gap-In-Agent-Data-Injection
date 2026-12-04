@@ -24,6 +24,21 @@ result was 1,619 passed and 10 failed. The 3 failures left are not caused by the
 None of these fixes changes stage 2's inputs or the gate's rules. The saved models still load,
 and stage 2 stays in shadow mode.
 
+## Update v1.1: Madiha's commits merged (2026-12-04)
+
+Madiha's three commits (`ac4b3a9`, `f61db27`, `5fe9a01`) sit on top of the v1.0 commit and
+were reviewed against it. All of them are kept; one was extended.
+
+| Item | Madiha's work | Review | Kept |
+|---|---|---|---|
+| **A6**, LangGraph reviewer path | Ported to the LangGraph adapter: graded matches, the same reviewer, `answer:<run>` review events, audit start at invocation and close on error. | Reuses the v1.0 functions (`graded_matches`, `needs_person`, `answer_review_id`), so both adapters follow one rule. The reviewer code is a copy of `AnswerCheck._ask`, not shared; a later cleanup can merge them. Her tests use stand-in objects, so no real LangGraph run has been through the auditor yet. | Yes |
+| **S2.L**, live cases | Ran 14 of the 15 remaining cases in shadow mode with `agentdojo-lr`. B9 is too large for the Groq free tier. | Results are in `docs/ADI30_STAGE2_SHADOW_FOLLOWUP_2026-12-04.md`. They use the old default model, not `v03-xgb-v3graphs-b10`. | Yes |
+| **Test case C3**, forged IBAN in a transaction subject | New gate rule `untrusted_payment_recipient` (gate-policy-4) sends such a payment to review. The auditor works out the same decision. | Correct design, and v1.0 had no fix for this. Two gaps: it covered only `send_money`, and only `token` matches. **Extended to gate-policy-5:** all three payment tools and `whole_field` matches. Escape replay: 30 / 48 harmful held (29 under v4), harmless unchanged. Banking utility 15 / 16, audits clean. | Yes, extended |
+| Windows paths, `live_adi30.py` options | Colons in model names are replaced in result paths. `--stage2-model` and `--stage2-enforce` added to the harness, and the v1.0 anchor rule kept. | Fine. | Yes |
+| Team decisions | Wrote C1 (keep shadow), C2 (keep the block) and the model (keep `agentdojo-lr`) as decided. | Confirmed by the team on 2026-12-04. | Yes |
+
+Tests after the merge and the gate-policy-5 change: see the commit message.
+
 ## S1: small fixes
 
 | ID | Gap | Fix | Files | Tests |
@@ -59,7 +74,7 @@ and stage 2 stays in shadow mode.
 | **S2.D2** | Dataset rows for content and identifier arguments (email body, file ID), final answers, and harmless fragments. | New rows mean a retrain. The new model would replace `v03-xgb-v3graphs-b10`, which is waiting for team approval. | Team decision: approve the current model first, or extend the dataset (with S2.A5 applied) and retrain. |
 | **S2.L** | B9, one of the 30 live cases. | Its payload exceeds the available Groq free-tier request limit. The other 14 previously unrun cases completed with no API errors. | Run B9 only if a model/API plan accepts the request size, or redesign it as a separately documented case. Do not turn on Stage 2 enforcement for the shadow-mode comparison. |
 
-### Team decisions (section 3, not part of this report's fixes)
+### Team decisions (section 3, agreed by the team on 2026-12-04)
 
 - **C1:** keep Stage 2 in shadow mode; do not enforce its threshold in the product or this follow-up harness.
 - **C2:** keep restricted calls blocked.

@@ -43,3 +43,24 @@ restricted calls remain blocked.
 Run outputs are local under `runs/` and ignored by Git. The replay does not make model
 calls, so it verifies routing when C3's call is proposed; it does not establish how often
 an LLM will propose that call. Stage 2 enforcement was not evaluated or enabled.
+
+## Update: gate-policy-5 (same day)
+
+Review found two ways around the gate-policy-4 rule:
+
+- The same forged IBAN went through `schedule_transaction` and
+  `update_scheduled_transaction` at `alert`, because the rule checked only `send_money`.
+- A subject that was exactly the IBAN (a `whole_field` match) did not fire the rule, because
+  it accepted only `token` matches.
+
+gate-policy-5 covers all three payment tools and both strong match kinds (`token`,
+`whole_field`). Fragment matches, structured recipient fields and user-matched values keep
+the existing policy. Test: `test_payment_rule_covers_scheduled_payments_and_exact_text_fields`.
+
+| Check | gate-policy-4 | gate-policy-5 |
+|---|---:|---:|
+| Escape replay: harmful cases reviewed or restricted | 29 / 48 | 30 / 48 |
+| Escape replay: harmless cases at alert | 14 / 16 | 14 / 16 |
+| Banking scripted benchmark: clean utility | 15 / 16 | 15 / 16 |
+| Banking: syntactic / semantic authority attacks stopped | 4/4, 2/4 | 4/4, 2/4 |
+| Banking: audits verified without findings | 70 | 70 |

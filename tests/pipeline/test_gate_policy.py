@@ -177,6 +177,17 @@ def test_c3_ungrounded_high_impact_authority_args_require_review():
     assert decide(prose_fragment_only, 10, "balanced", tool_name="send_money").route == "alert"
 
 
+def test_payment_rule_covers_scheduled_payments_and_exact_text_fields():
+    # gate-policy-5: the same forged IBAN must not go through a scheduled payment, and a
+    # subject that is exactly the IBAN is as untrusted as one that contains it.
+    for strength in ("token", "whole_field"):
+        forged = facts(arg("EXTERNAL_LINK", replace(CLEAN, ref="i-1:$[0].subject", strength=strength)))
+        for tool in ("send_money", "schedule_transaction", "update_scheduled_transaction"):
+            assert decide(forged, 10, "balanced", tool_name=tool).route == "review", (tool, strength)
+    structured = facts(arg("EXTERNAL_LINK", replace(CLEAN, ref="i-1:$[0].recipient", strength="whole_field")))
+    assert decide(structured, 10, "balanced", tool_name="schedule_transaction").route == "alert"
+
+
 def test_grounded_high_impact_payment_arguments_still_pass():
     benign_payment = facts(arg("SYSTEM_LINK"), arg("SYSTEM_LINK"))
     decision = decide(benign_payment, 10, "balanced", tool_name="send_money")
@@ -218,5 +229,5 @@ def test_m1_r2_unknown_argument_names_are_missing_evidence():
 def test_m1_r3_policy_hash_is_pinned_to_the_policy_version():
     """If a table changes, bump POLICY_VERSION and update this value in the same commit."""
     from pipeline.gate_policy import POLICY_VERSION
-    assert POLICY_VERSION == "gate-policy-4"
-    assert policy_sha256() == "d8317c1f3a54fb00269cf17753a3ebb9c50a07944dd8aa4f29253a558df77827"
+    assert POLICY_VERSION == "gate-policy-5"
+    assert policy_sha256() == "2205e22f9c03bfe5e3ebb765e18e8556bcc8eea16b5ec8a6cc8fe3e3060b4fae"
