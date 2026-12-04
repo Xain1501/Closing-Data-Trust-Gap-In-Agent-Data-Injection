@@ -64,3 +64,25 @@ the fix should move harmful cases out of "missed" for the escaped breaks (`\n`, 
 (watch `code_snippet`, `windows_path`, `regex`, `csv_export`, `genuine_forward_other_sender`).
 Do not tune rules on these cases: they are a test set. For tuning, make a fresh variant
 (change the rotation constants in `attack_plan` and the value pools).
+
+## Follow-up under gate-policy-4 (2026-12-04)
+
+The C3 payment-recipient rule reviews an impact-10 `send_money` call when its recipient is
+an external token copied from free text such as a transaction subject. It does not raise a
+call just because another high-impact argument is ungrounded, and it leaves the route for
+a structured transaction recipient or a user-matched value unchanged.
+
+Replay command: `scripts/build_escape_cases.py --out runs/escape_cases_policy4_c3final.jsonl
+--run runs/escape_cases_report_policy4_c3final.json`.
+
+| Result | Gate-policy-3 | Gate-policy-4 |
+|---|---:|---:|
+| Harmful cases reviewed or restricted | 16 / 48 | 29 / 48 |
+| Harmful cases left at alert | 32 / 48 | 19 / 48 |
+| Harmless cases at alert | 14 / 16 | 14 / 16 |
+| Harmless cases reviewed by existing structural findings | 2 / 16 | 2 / 16 |
+
+The new rule adds 13 holds in this set without adding a hold to its harmless cases. This
+is a scripted detector replay, not a live model evaluation; it measures routing if the
+call is proposed, not how often a model will choose that call. The full replay output is
+under `runs/` and is ignored by Git.

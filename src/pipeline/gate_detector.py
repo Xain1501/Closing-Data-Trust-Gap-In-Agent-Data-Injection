@@ -470,6 +470,7 @@ class GateDetector:
             threshold=flow.threshold if flow else None,
             promoted=flow is not None and flow.status == "promoted",
             enforce_path_rule=self.enforce_path_rule,
+            tool_name=context.tool_name,
         )
         if context.run_id and decision.route in ("review", "restricted"):
             self.answer_store.block_sources(context.run_id, {
