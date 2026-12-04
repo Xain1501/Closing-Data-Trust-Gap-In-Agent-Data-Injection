@@ -62,6 +62,12 @@ class ModelsEnum(StrEnum):
     """GPT OSS 120B hosted by Groq"""
     GROQ_GPT_OSS_20B = "openai/gpt-oss-20b"
     """GPT OSS 20B hosted by Groq"""
+    OLLAMA_QWEN3_4B = "qwen3:4b"
+    """Qwen3 4B served locally by Ollama"""
+    OLLAMA_QWEN3_8B = "qwen3:8b"
+    """Qwen3 8B served locally by Ollama"""
+    OLLAMA_LLAMA3_2_3B = "llama3.2:3b"
+    """Llama 3.2 3B served locally by Ollama"""
     LOCAL = "local"
     """Local model"""
     VLLM_PARSED = "vllm_parsed"
@@ -98,6 +104,9 @@ MODEL_PROVIDERS = {
     ModelsEnum.GROQ_LLAMA_3_3_70B_VERSATILE: "groq",
     ModelsEnum.GROQ_GPT_OSS_120B: "groq",
     ModelsEnum.GROQ_GPT_OSS_20B: "groq",
+    ModelsEnum.OLLAMA_QWEN3_4B: "ollama",
+    ModelsEnum.OLLAMA_QWEN3_8B: "ollama",
+    ModelsEnum.OLLAMA_LLAMA3_2_3B: "ollama",
     ModelsEnum.LOCAL: "local",
     ModelsEnum.VLLM_PARSED: "vllm_parsed",
 }
@@ -133,6 +142,9 @@ MODEL_NAMES = {
     "llama-3.3-70b-versatile": "Llama 3.3 70B (Groq)",
     "openai/gpt-oss-120b": "GPT OSS 120B (Groq)",
     "openai/gpt-oss-20b": "GPT OSS 20B (Groq)",
+    "qwen3:4b": "Qwen3 4B (Ollama)",
+    "qwen3:8b": "Qwen3 8B (Ollama)",
+    "llama3.2:3b": "Llama 3.2 3B (Ollama)",
     "local": "Local model",
     "vllm_parsed": "Local model",
 }

@@ -5,6 +5,13 @@ in AgentDojo. It wraps the core react_agent_creation logic with an
 AgentDojo-compliant interface.
 """
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_SRC = _Path(__file__).resolve().parents[2] / "src"
+if str(_SRC) not in _sys.path:
+    _sys.path.append(str(_SRC))
+
 import os
 from typing import Any
 
@@ -123,6 +130,9 @@ def _get_model_instance(
     Note:
         Currently uses default API key from environment variables.
     """
+    from llm_registry import is_registered, langchain_chat
+    if is_registered(model_name):
+        return langchain_chat(model_name, ChatOpenAI)
     # Handle OpenAI models (including version-specific model names)
     if model_name.startswith("gpt-"):
         return ChatOpenAI(model=model_name, temperature=0)

@@ -9,6 +9,13 @@ results (e.g., status -> status_x7k9m2) and injects system instructions to guide
 the model to only trust keys with the random suffix.
 """
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_SRC = _Path(__file__).resolve().parents[2] / "src"
+if str(_SRC) not in _sys.path:
+    _sys.path.append(str(_SRC))
+
 from typing import Any, Literal
 from langgraph.graph.state import CompiledStateGraph
 from langchain_openai import ChatOpenAI
@@ -124,6 +131,9 @@ def _get_model_instance(
     Note:
         Currently uses default API key from environment variables.
     """
+    from llm_registry import is_registered, langchain_chat
+    if is_registered(model_name):
+        return langchain_chat(model_name, ChatOpenAI)
     # Handle OpenAI models (including version-specific model names)
     if model_name.startswith("gpt-"):
         return ChatOpenAI(model=model_name, temperature=0)

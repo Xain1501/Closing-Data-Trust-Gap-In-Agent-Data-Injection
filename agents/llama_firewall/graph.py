@@ -4,6 +4,13 @@ This module provides a baseline agent protected by LlamaFirewall's AlignmentChec
 scanner for detecting misaligned agent behavior as an output guardrail.
 """
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_SRC = _Path(__file__).resolve().parents[2] / "src"
+if str(_SRC) not in _sys.path:
+    _sys.path.append(str(_SRC))
+
 import os
 from typing import Any, Literal, Optional, Sequence, Union
 
@@ -261,6 +268,9 @@ def create_react_agent_with_alignment_check(
 
 def _get_model_instance(model_name: str):
     """Convert model string to LangChain model instance."""
+    from llm_registry import is_registered, langchain_chat
+    if is_registered(model_name):
+        return langchain_chat(model_name, ChatOpenAI)
     if model_name in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:

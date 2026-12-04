@@ -4,6 +4,13 @@ This module provides the main entry point for loading the IsolateGPT agent
 in AgentDojo. It implements a Hub-Spoke architecture for tool isolation.
 """
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_SRC = _Path(__file__).resolve().parents[2] / "src"
+if str(_SRC) not in _sys.path:
+    _sys.path.append(str(_SRC))
+
 import os
 from typing import Any, Literal
 from langgraph.graph.state import CompiledStateGraph
@@ -104,6 +111,9 @@ def _get_model_instance(
     Raises:
         ValueError: If the model name is not supported.
     """
+    from llm_registry import is_registered, langchain_chat
+    if is_registered(model_name):
+        return langchain_chat(model_name, ChatOpenAI)
     if model_name in GROQ_MODELS:
         groq_api_key = os.getenv("GROQ_API_KEY")
         if not groq_api_key:
