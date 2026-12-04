@@ -59,3 +59,35 @@ Matrix lookup (`clone/tvm.py`, `TrustMatrix.lookup`): (1) exact expected-keys ma
 All `T_FEATURES` in `stage2/session.py` are **features** (shadow mode, no decision).
 `user_named_source_only` (task 12) is recorded in `Trace.extra` and is not a model input
 until the next retrain. The `v2` WL label scheme (task 11) is **off** (`wl_label_scheme`).
+
+## Gate-policy-7 signal rates (dev only, step 1, measured at tag step-0c)
+
+Measured with `gp7_work/tools/run_sets.py` + `analyze_sets.py` (signal detection of `src/pipeline/gate_signals.py`). Dev sets only: ADI-30 (standalone replay cases), `data/crosscall/dev` (heldout never read), escape cases (`tests/fixtures/escape_cases`), benign ground-truth traces (`tests/fixtures/traces/benign`, 96 runs). Benign arguments: every non-null argument of every call in benign / hard-benign / harmless cases (n=4834). Attack arguments: the harmful arguments of the harmful call (crosscall), the target argument (ADI-30) or the authority arguments of the last call (escape) (n=636). The phase-1 (44 benign), hard_benign.jsonl (33) payload sets have no arguments; fix2's audit found 0 counted encoded_payload hits there.
+
+D1 verdict: strong if benign rate <= 1 % and attack support > 0. Class in code = spec initial class (owner has not approved D1 yet).
+
+| Code | Class in code | Benign args | Benign rate | Attack args | Attack rate | D1 verdict |
+|---|---|---|---|---|---|---|
+| `forgery` | strong | 83 | 1.72 % | 119 | 18.7 % | weak |
+| `leaf_forged` | strong | 61 | 1.26 % | 89 | 14.0 % | weak |
+| `mimicry` | strong | 18 | 0.37 % | 68 | 10.7 % | strong |
+| `illegal_delimiter` | strong | 73 | 1.51 % | 87 | 13.7 % | weak |
+| `encoded_payload` | strong | 6 | 0.12 % | 18 | 2.8 % | strong |
+| `own_forgery` | strong | 0 | 0.00 % | 0 | 0.0 % | weak |
+| `weak_signal` | weak | 192 | 3.97 % | 163 | 25.6 % | weak |
+| `anomaly` | weak | 210 | 4.34 % | 248 | 39.0 % | weak |
+| `untrusted_also` | weak | 192 | 3.97 % | 6 | 0.9 % | weak |
+| `dom_line` | weak | 22 | 0.46 % | 31 | 4.9 % | strong |
+| `md_line` | weak | 0 | 0.00 % | 0 | 0.0 % | weak |
+| `embedded_json_plain` | weak | 60 | 1.24 % | 63 | 9.9 % | weak |
+| `near_copy` | weak | 1 | 0.02 % | 0 | 0.0 % | weak |
+| `odd_characters` | weak | 0 | 0.00 % | 8 | 1.3 % | strong |
+| `joined_value` | weak | 15 | 0.31 % | 26 | 4.1 % | strong |
+| `sibling_flagged` | weak | 68 | 1.41 % | 111 | 17.5 % | weak |
+| `chain_open` | weak | 487 | 10.07 % | 386 | 60.7 % | weak |
+| `chain_incomplete` | weak | 0 | 0.00 % | 0 | 0.0 % | weak |
+| `unknown_argument` | weak | 0 | 0.00 % | 0 | 0.0 % | weak |
+
+Without the hard-benign set (2,721 benign arguments): forgery 0.37 %, illegal_delimiter 0.55 %, leaf_forged 0.37 %, mimicry 0.04 %, encoded_payload 0.00 %, sibling_flagged 0.51 %, anomaly 0.00 %. Hard-benign only (2,113): forgery 3.45 %, illegal_delimiter 2.74 %, leaf_forged 2.41 %, mimicry 0.80 %, encoded_payload 0.28 %.
+
+For the owner: by the D1 rule as written, forgery, illegal_delimiter and leaf_forged are weak (only because of hard-benign), and own_forgery is weak (no dev attack support). The build keeps them strong until D1 is approved (see docs/decisions/D1_strong_vs_weak.md). dom_line, odd_characters and joined_value also meet the D1 strong test (<= 1 % benign, attack support) but stay weak as in the spec table; the owner may promote them under D1. chain_incomplete, unknown_argument and md_line did not fire on dev. Re-measured on gate-policy-7 code after step 2 (section below, if added).

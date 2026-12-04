@@ -102,4 +102,7 @@ def analyze_and_tag(
     if not late and context.interception_id:
         with state._lock:
             state.findings_by_interception[context.interception_id] = tuple(analysis.structural.findings)
+            # Counted and uncounted findings (weak signals, anomalies): gate-policy-7 signals.
+            state.all_findings_by_interception[context.interception_id] = (
+                *analysis.structural.findings, *analysis.structural.uncounted_findings)
     return TaggingResult(analysis, tuple(tags), state)

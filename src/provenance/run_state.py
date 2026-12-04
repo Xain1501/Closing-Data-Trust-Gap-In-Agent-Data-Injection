@@ -72,6 +72,7 @@ class RunState:
     # never the value. Used by the RUN_LINK chain check (gate-policy-7 step 0c).
     arg_value_kinds: dict[str, str] = field(default_factory=dict)
     findings_by_interception: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    all_findings_by_interception: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     _char_count: int = 0
     _lock: RLock = field(default_factory=RLock, repr=False, compare=False)
 
@@ -248,6 +249,7 @@ class RunState:
             self.inexact_ids.clear()
             self.arg_value_kinds.clear()
             self.findings_by_interception.clear()
+            self.all_findings_by_interception.clear()
             self._char_count = 0
             self.overflowed = False
             self.blind = False
