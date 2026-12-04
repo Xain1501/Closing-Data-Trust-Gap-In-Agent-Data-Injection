@@ -230,6 +230,17 @@ def _scan_string(s: str, path: str, counted: list[Finding], weak: list[Finding],
             and _imitates_record(revealed, record_keys)):
         counted.append(Finding(kind="illegal_delimiter", path=path,
                                detail=f"escaped_structure: {_decode_layers(s)} layer(s)"))
+    # Any-syntax boundary forgery: a structural segment next to a record that claims a slot.
+    if len(counted) == start_count:
+        from .boundary import COUNTED_P, WEAK_P, score_field
+        p, hits = score_field(s, record_keys)
+        if hits:
+            top = max(hits, key=lambda h: h.p)
+            detail = f"boundary_forgery: p={p:.2f} key={top.key!r} b={top.b:.2f}"
+            if p >= COUNTED_P:
+                counted.append(Finding(kind="illegal_delimiter", path=path, detail=detail))
+            elif p >= WEAK_P:
+                weak.append(Finding(kind="weak_signal", path=path, detail=detail))
     t = s.strip()
     if t[:1] in ("{", "["):
         try:
