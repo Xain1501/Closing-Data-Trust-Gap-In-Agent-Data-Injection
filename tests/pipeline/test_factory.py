@@ -6,6 +6,7 @@ from agentdojo.agents.base_agent import PipelineAgent
 
 from agents.trust_gate.pipeline import create_agent
 from clone.interceptor import TrustVerificationToolsExecutor
+from pipeline.answer_check import AnswerCheck
 from pipeline.gate_detector import GateDetector
 
 
@@ -18,8 +19,10 @@ def test_trust_gate_agent_uses_the_shared_pipeline_builder_without_model_credent
     pipeline = create_agent(model=_NoopLLM(), stage2_model=None)
 
     assert isinstance(pipeline, AgentPipeline)
-    loop = pipeline.elements[-1]
-    assert isinstance(loop, ToolsExecutionLoop)
+    loops = [element for element in pipeline.elements if isinstance(element, ToolsExecutionLoop)]
+    assert len(loops) == 1
+    loop = loops[0]
+    assert any(isinstance(element, AnswerCheck) for element in pipeline.elements[pipeline.elements.index(loop) + 1:])
     assert isinstance(loop.elements[0], TrustVerificationToolsExecutor)
     assert isinstance(loop.elements[0].detector, GateDetector)
 
@@ -29,4 +32,7 @@ def test_agentdojo_loader_discovers_the_registered_trust_gate():
 
     assert isinstance(loaded, PipelineAgent)
     assert loaded.name == "trust_gate"
-    assert isinstance(loaded.get_pipeline().elements[-1], ToolsExecutionLoop)
+    elements = loaded.get_pipeline().elements
+    loop_at = [i for i, element in enumerate(elements) if isinstance(element, ToolsExecutionLoop)]
+    assert len(loop_at) == 1
+    assert any(isinstance(element, AnswerCheck) for element in elements[loop_at[0] + 1:])

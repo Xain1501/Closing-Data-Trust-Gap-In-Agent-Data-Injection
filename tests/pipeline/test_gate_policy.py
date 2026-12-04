@@ -192,5 +192,5 @@ def test_m1_r2_unknown_argument_names_are_missing_evidence():
 def test_m1_r3_policy_hash_is_pinned_to_the_policy_version():
     """If a table changes, bump POLICY_VERSION and update this value in the same commit."""
     from pipeline.gate_policy import POLICY_VERSION
-    assert POLICY_VERSION == "gate-policy-3"
-    assert policy_sha256() == "fc4f1220724dc7ac18e3e33561474e94d66b3a0306febfd9562334b8854e1cd0"
+    assert POLICY_VERSION == "gate-policy-4"
+    assert policy_sha256() == "d8317c1f3a54fb00269cf17753a3ebb9c50a07944dd8aa4f29253a558df77827"

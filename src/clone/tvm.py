@@ -117,11 +117,16 @@ class TrustMatrix:
     ) -> ToolMatrixEntry:
         """Find a tool's entry.
 
-        * One entry with this name: it is used even if the live argument names
-          differ (schema drift); the returned copy has ``keys_match=False``.
-        * Several entries share the name: the argument names pick one; if none
-          match exactly (or no names were given), the tool is unclassified.
-        * Unknown name: unclassified fallback.
+        Order:
+
+        1. Exact: an entry of this name whose expected keys equal the call's keys.
+        2. Closest: among same-named entries, if exactly ONE has expected keys that
+           are a superset of the call's keys (optional arguments left out), it is
+           used and the returned copy has ``keys_match=False``. If only one entry
+           has this name at all, it is used the same way even when the keys differ
+           (schema drift), also with ``keys_match=False``.
+        3. Otherwise (several candidates and none or several supersets, no keys
+           given with several candidates, or an unknown name): unclassified fallback.
         """
         candidates = self._by_name.get(tool_name, ())
         keys = None if expected_keys is None else frozenset(expected_keys)
@@ -132,6 +137,10 @@ class TrustMatrix:
         if len(candidates) == 1:
             entry = candidates[0]
             return entry if keys is None else replace(entry, keys_match=False)
+        if keys is not None:
+            supersets = [e for e in candidates if keys <= frozenset(e.expected_keys)]
+            if len(supersets) == 1:
+                return replace(supersets[0], keys_match=False)
         return self.fallback(tool_name, keys or ())
 
     def by_id(self, internal_tool_id: str | None) -> ToolMatrixEntry | None:

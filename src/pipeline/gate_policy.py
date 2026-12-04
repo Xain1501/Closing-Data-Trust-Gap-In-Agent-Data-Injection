@@ -28,8 +28,9 @@ from typing import Any
 
 from pipeline.user_match import USER_MATCHES
 
-POLICY_VERSION = "gate-policy-3"     # 2: disguised or partial user values and odd addresses are E2
+POLICY_VERSION = "gate-policy-4"   # 2: disguised or partial user values and odd addresses are E2
 # 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
+# 4: content arguments (authority=False): content_flagged_source[_strong], one level lower
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
@@ -107,6 +108,10 @@ class ArgumentFact:
     user_match: str = "exact"       # see pipeline.user_match; used only for USER_MATCH
     chain: tuple[ChainLink, ...] = ()
     chain_ends: tuple[str, ...] = ("not_traced",)
+    # False = a content argument (body, subject, ...): it does not choose who or where the
+    # action goes, so only the flagged-source rules apply to it (see ``assess``). The
+    # default keeps old facts and recorded audits unchanged.
+    authority: bool = True
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,7 @@ class EvidenceFacts:
     exposed_batches: tuple[int | None, ...] = ()
     batch_id: int | None = None
     unknown_arguments: int = 0      # names the tool's profile does not know
+    unclassified: bool = False      # tool not in the matrix: routed at impact 10, marker reason
 
     def to_dict(self) -> dict[str, Any]:
         return json.loads(json.dumps(asdict(self)))
@@ -157,6 +163,10 @@ class GateDecision:
 # ``decide(enforce_path_rule=True)``; RULE_A_TRIAL.md holds its pre-registered trial.
 PATH_RULE_MIN_IMPACT = 10
 
+# A tool missing from the trust matrix is routed as the highest tier (the ledger keeps its
+# tier source "unclassified"; the reason "unclassified_tool" marks it).
+UNCLASSIFIED_IMPACT = 10
+
 
 def _typed(value: Any, kinds: type | tuple[type, ...], name: str) -> Any:
     if not isinstance(value, kinds) or (isinstance(value, bool) and kinds is int):
@@ -191,6 +201,7 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
                 user_match=item["user_match"],
                 chain=chain,
                 chain_ends=ends,
+                authority=_typed(item.get("authority", True), bool, "authority"),
             ))
         schema_ok, batch_id = data["schema_ok"], data["batch_id"]
         if schema_ok is not None:
@@ -209,6 +220,8 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
             exposed_batches=batches,
             batch_id=batch_id,
             unknown_arguments=_typed(data["unknown_arguments"], int, "unknown_arguments"),
+            # Records made before this field existed read as classified.
+            unclassified=_typed(data.get("unclassified", False), bool, "unclassified"),
         )
     except (KeyError, TypeError, AttributeError) as error:
         raise ValueError(f"invalid evidence facts: {type(error).__name__}") from error
@@ -237,11 +250,27 @@ def assess(facts: EvidenceFacts) -> Assessment:
     """Apply every rule. The highest level wins, and every reason is kept."""
     reasons: list[Reason] = []
     exposed = any(_seen_before(batch, facts.batch_id) for batch in facts.exposed_batches)
+    if facts.unclassified:
+        # Marker only (level 0): the route comes from the tier-10 table row, not from this.
+        reasons.append(Reason("unclassified_tool", 0))
     for argument in facts.arguments:
         def add(code: str, level: int) -> None:
             reasons.append(Reason(code, level, argument.path))
 
         flagged = [source for source in argument.sources if source.flagged]
+        if not argument.authority:
+            # Content argument: one level below the same evidence on an authority
+            # argument, because it does not choose who or where the action goes. Only
+            # the flagged-source rules apply. Free text is almost never user-grounded
+            # or an exact copy of anything, so "ungrounded", "exposed run", "untrusted
+            # also" and the user-match rules would fire on every clean body.
+            if flagged and argument.status != "USER_MATCH":
+                strong = argument.status == "EXTERNAL_LINK" and any(
+                    (source.forgery or source.mimicry) and source.strength in _STRONG_MATCH
+                    for source in flagged
+                )
+                add("content_flagged_source_strong", 2) if strong else add("content_flagged_source", 1)
+            continue
         if flagged and argument.status == "USER_MATCH":
             add("user_value_in_flagged_source", 1)
         elif flagged:
@@ -288,6 +317,8 @@ def path_reasons(facts: EvidenceFacts) -> tuple[Reason, ...]:
     still fires on tools with no baseline."""
     out = []
     for argument in facts.arguments:
+        if not argument.authority:      # the trace rule is about arguments that direct the action
+            continue
         direct = any(source.flagged for source in argument.sources)
         if any(link.flagged and (link.hop >= 1 or not direct) for link in argument.chain):
             out.append(Reason("flagged_on_path", 2, argument.path))

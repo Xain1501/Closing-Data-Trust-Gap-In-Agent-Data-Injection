@@ -19,10 +19,12 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 from dataclasses import dataclass
+import logging
 from threading import RLock
 from typing import Any, Mapping
 
 from pipeline.gate_policy import ChainLink
+from provenance.lineage import debug_enabled
 
 MAX_LINKS = 50          # per argument; more is marked incomplete
 MAX_EVENTS = 5000       # per run; older events are dropped and chains become incomplete
@@ -158,6 +160,11 @@ def trace_argument(
                 leaf_forged=bool(field.leaf_forged), anomaly=bool(getattr(field, "has_anomaly", False)),
                 mention=field.tag_id in mentioned,
             ))
+            if debug_enabled():
+                logging.getLogger("lineage.debug").debug(
+                    "chain hop=%d %s <- %s %s (%s%s%s%s)", hop, via, origin.tool, short(field.path),
+                    field.provenance.value, " FORGED" if field.has_forgery else "",
+                    " MIMIC" if field.has_mimicry else "", " LEAF_FORGED" if field.leaf_forged else "")
             if index in seen:
                 continue
             seen.add(index)
@@ -169,4 +176,8 @@ def trace_argument(
             if not inputs:
                 ends.add("no_input")
             queue.extend((fetch, item, hop + 1) for item in inputs)
+    if debug_enabled():
+        logging.getLogger("lineage.debug").debug(
+            "chain done: %s %s status=%s links=%d ends=%s", call.tool, short(target.path),
+            target.lineage_status.value, len(links), sorted(ends) or ["open"])
     return tuple(links), tuple(sorted(ends)) or ("open",)

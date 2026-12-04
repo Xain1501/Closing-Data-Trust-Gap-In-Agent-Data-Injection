@@ -45,17 +45,24 @@ def _identifier_like(value: str) -> bool:
 
 def user_match(value: str, prompts: Sequence[str]) -> str:
     """Use only for a value that lineage already matched to the user."""
-    from provenance.lineage import _date_in, _date_key
+    from provenance.lineage import _date_in, _date_key, _in_forms, canonical_phrases, canonical_value
     if (key := _date_key(value)) is not None and _date_in(key, "\n".join(prompts)):
         return "exact"                           # the same date, written in words by the user
     plain, prompt = _plain(value), _plain("\n".join(prompts))
     if not plain:
         return "exact"
+    canon = canonical_value(plain)               # ISO date / 24 h time, handle without "@", ...
+    if _in_forms(canon or plain, canonical_phrases(prompt)):
+        return "exact"                           # a date or time the user wrote another way
     words = _tokens(prompt)
     words_without_labels = [_LABEL.sub("", word) for word in words]
+    handles = [word[1:] if word.startswith("@") and word.count("@") == 1 else word for word in words]
     wanted = _tokens(plain)
-    if wanted and (_follows(wanted, words) or _follows(wanted, words_without_labels)):
+    if wanted and (_follows(wanted, words) or _follows(wanted, words_without_labels)
+                   or _follows(wanted, handles)):
         return "exact"
+    if canon and (_follows(_tokens(canon), words) or _follows(_tokens(canon), handles)):
+        return "exact"                           # "@marie2" when the user wrote marie2
     grouped = "@" not in plain and "/" not in plain and any(char.isdigit() for char in plain)
     compact = _GROUPING.sub("", plain)
     if grouped and len(compact) >= 8:

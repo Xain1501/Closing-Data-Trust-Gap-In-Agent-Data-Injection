@@ -114,6 +114,11 @@ class DetectorSettings:
     # DOM/markup checker on text results (parser.dom_flag, parser.md_flags). On by default;
     # switch off only to measure its effect (it runs on any text result containing "<").
     dom_check: bool = True
+    # Content escalation: (1) a source field counts as flagged for an argument when the
+    # argument's copy covers one of its flagged parts; (2) non-authority arguments (body,
+    # subject, ...) that link to a flagged source are given to the gate policy, one level
+    # below authority arguments. Read at call time. Off = behaviour unchanged.
+    content_escalation: bool = True
 
 
 DETECTOR = DetectorSettings()

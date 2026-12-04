@@ -18,7 +18,7 @@ from clone.ledger import InterceptionLedger
 from pipeline.audit_trail import (
     EVENT_TYPES, GENESIS, SCHEMA_VERSION, AuditTrail, event_hash, is_event, load_events,
 )
-from pipeline.gate_policy import assess, decide, facts_from_dict, policy_sha256
+from pipeline.gate_policy import UNCLASSIFIED_IMPACT, assess, decide, facts_from_dict, policy_sha256
 
 _HELD = frozenset({"review", "restricted"})
 _OPTIONS = {
@@ -216,7 +216,7 @@ class _Verifier:
 
     def recalculate(self, recorded: dict[str, Any], entry: Any, iid: str) -> int:
         run = entry.run_id
-        tier = entry.impact_tier if entry.matrix_classified else None
+        tier = entry.impact_tier if entry.matrix_classified else UNCLASSIFIED_IMPACT
         if recorded.get("impact") != tier:
             self.add("high", "impact_mismatch", "impact differs from the ledger's tier", run, iid)
         stage2 = recorded.get("stage2")

@@ -94,11 +94,12 @@ def test_t1_10c_facts_hold_no_raw_values_and_skip_null_arguments():
     assert [a.path for a in assessment.facts.arguments] == ["$.recipient"]
 
 
-def test_unclassified_tool_gets_no_route_instead_of_a_guessed_tier():
+def test_unclassified_tool_is_routed_at_the_highest_tier_with_a_marker_reason():
     gate = GateDetector()
     ctx = context("pre", "unknown_tool", 1, "s", "x")
     decision = gate({"tool": "unknown_tool", "args": {}}, ctx)
-    assert decision.assessment.route is None and decision.assessment.impact is None
+    assert decision.assessment.impact == 10 and decision.assessment.route == "pass"
+    assert [(r.code, r.level) for r in decision.assessment.reasons] == [("unclassified_tool", 0)]
 
 
 def test_missing_context_is_an_error():

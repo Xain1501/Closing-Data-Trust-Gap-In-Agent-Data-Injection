@@ -29,6 +29,9 @@ _REASONS = {
     "unreliable_parse": "the call could not be read reliably",
     "unknown_argument": "the call has an argument the tool profile does not know",
     "blind_run": "evidence for this run is incomplete (blind run)",
+    "content_flagged_source": "a content argument (not an authority argument) is linked to a forged or mimicking field",
+    "content_flagged_source_strong": "a content argument comes whole from a forged or mimicking field",
+    "unclassified_tool": "the tool is not in the trust matrix; routed as the highest impact tier (information only)",
     "flagged_on_path": "a forged or mimicking field further back on the chain chose what was fetched",
 }
 _USER_MATCH = "looks like a value the user wrote, but is not an exact copy ({kind})"

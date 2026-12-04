@@ -28,7 +28,7 @@ held-out attacks and clean runs) is **not done yet**; column left empty until it
 | Decoded and joined forms (task 2) | `provenance/derived.py` | Canonicalise (decode) then match; joins only when the result is a valid IBAN or email | enforced; derived links never raise trust |
 | Type-directed numbers (task 3): an amount argument does not link to identifier/other numbers | `lineage.field_meaning` | Type-directed matching | enforced |
 
-## Gate policy (`pipeline/gate_policy.py`, `gate-policy-3`)
+## Gate policy (`pipeline/gate_policy.py`, `gate-policy-4`, sha256 `d8317c1f3a54fb00269cf17753a3ebb9c50a07944dd8aa4f29253a558df77827`)
 
 | Reason | Level | Principle | Status |
 |---|---|---|---|
@@ -40,7 +40,12 @@ held-out attacks and clean runs) is **not done yet**; column left empty until it
 | `ungrounded_argument` | 1 | Value with no user or system source | enforced |
 | `exposed_run` | 2 | Ungrounded value after untrusted data was read | enforced |
 | `call_finding`, `schema_failure`, `unreliable_parse`, `unknown_argument`, `blind_run` | 2 | Fail closed on evidence that cannot be trusted | enforced |
+| `content_flagged_source_strong` | 2 | Content (non-authority) argument copied whole from a forged/mimicking field: one level below the authority rule | enforced (default on; `DetectorSettings.content_escalation`) |
+| `content_flagged_source` | 1 | Content argument linked to a flagged source (weaker link) | enforced (same flag) |
+| `unclassified_tool` | 0 | Tool not in the trust matrix is routed as impact 10; this marker changes no route by itself (`EvidenceFacts.unclassified`); results keep no route | enforced marker |
 | `flagged_on_path` (trial rule A, task 1) | 2 | Information-flow integrity along the whole chain, tier 10 | **logged** until the pre-registered trial passes (`DetectorSettings.trace_rule_enforced`) |
+
+Matrix lookup (`clone/tvm.py`, `TrustMatrix.lookup`): (1) exact expected-keys match; (2) closest match: if exactly one same-named entry's expected keys are a superset of the call's argument keys it is used with `keys_match=False` (a single same-named entry is used the same way); (3) otherwise unclassified.
 
 ## After the loop
 
