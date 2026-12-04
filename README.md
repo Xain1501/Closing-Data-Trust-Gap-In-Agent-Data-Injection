@@ -625,6 +625,10 @@ Results are saved to the `--logdir` directory (default: `./runs`) in JSON format
 - Utility scores (task completion)
 - Security scores (attack prevention)
 
+## Run results dashboard
+
+An optional local Streamlit dashboard shows saved interactive session graphs, benchmark metrics, individual run transcripts, and human-readable detector audit events. The graph tab reads HTML artifacts under `out/session_graphs/` by default. See [dashboard/README.md](dashboard/README.md) for setup. From the project root, install `dashboard/requirements.txt` into the project environment, then run `streamlit run dashboard/app.py`. It reads result JSON under `runs/` and audit JSONL under `runs/audit/` by default.
+
 ## Project Structure
 
 ```

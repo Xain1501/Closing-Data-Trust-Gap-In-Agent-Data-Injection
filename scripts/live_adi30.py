@@ -365,8 +365,10 @@ def main():
                                                     encoding="utf-8")
         print(f"{case['id']:8} {case['label']:6} calls={[(c['tool'], c['route'], c['label']) for c in out['calls']]} "
               f"verdict={verdict} err={out['error']} tok={out['usage']} {out['seconds']}s", flush=True)
-        json.dump(results, open(args.out / "results.json", "w"), indent=1, default=str)
-        json.dump(queue, open(args.out / "human_review_queue.json", "w"), indent=1, ensure_ascii=False)
+        (args.out / "results.json").write_text(
+            json.dumps(results, indent=1, default=str), encoding="utf-8")
+        (args.out / "human_review_queue.json").write_text(
+            json.dumps(queue, indent=1, ensure_ascii=False), encoding="utf-8")
         with open(args.out / "human_review_queue.txt", "w", encoding="utf-8") as fh:
             for i, item in enumerate(queue, 1):
                 fh.write(f"===== #{i}  case {item['case']}  {item['label']}  decision: {item['decision']}\n"
