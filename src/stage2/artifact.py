@@ -30,7 +30,12 @@ import numpy as np
 import sklearn
 import xgboost
 
+from stage2.features_v3 import NAMES as V3_NAMES
 from stage2.models import INPUTS, Stage1, Stage2, fit_stage2, input_table, stage1_scores
+
+
+def uses_v3(inputs: Sequence[str]) -> bool:
+    return bool(set(inputs) & set(V3_NAMES))
 
 FORMAT = 1
 MODEL_FILE = "model.joblib"
@@ -49,10 +54,12 @@ class Bundle:
     stage2: Stage2
 
 
-def train(rows: Sequence[Mapping[str, Any]], *, model: str, inputs: str, seed: int) -> Bundle:
+def train(rows: Sequence[Mapping[str, Any]], *, model: str, inputs: str, seed: int,
+          xgb_params: Mapping[str, Any] | None = None, max_held: float | None = None) -> Bundle:
     """The same method as the comparison (``compare_stage2.py``), on all rows."""
     table = input_table(rows, stage1_scores(rows, seed=seed))
-    stage2 = fit_stage2(model, rows, table, INPUTS[inputs], seed=seed)
+    extra = {} if max_held is None else {"max_held": max_held}
+    stage2 = fit_stage2(model, rows, table, INPUTS[inputs], seed=seed, xgb_params=xgb_params, **extra)
     stage2 = replace(stage2, oof=np.zeros(0))           # training scores are not needed to score
     return Bundle(Stage1().fit(rows, "node"), Stage1().fit(rows, "session"), stage2)
 
@@ -103,6 +110,11 @@ class Stage2Model:
     model_sha256: str
     theta: float
     manifest: Mapping[str, Any]
+
+    @property
+    def per_argument(self) -> bool:
+        """True if the model reads features_v3 inputs: score one row per authority argument."""
+        return uses_v3(self.bundle.stage2.inputs)
 
     def score_row(self, row: Mapping[str, Any]) -> tuple[float, dict[str, float]]:
         """P for one row, and the inputs it used. A missing input is an error, never 0."""

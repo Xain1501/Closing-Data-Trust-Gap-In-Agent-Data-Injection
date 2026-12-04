@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections import deque
 from concurrent.futures import Executor, Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
@@ -75,6 +75,8 @@ class _Event:
     evidence: Mapping[str, tuple[Any, ...]]     # argument path -> all its sources
     inexact: frozenset[str] = frozenset()       # arguments that only look like the user's value
     fetched_by: int | None = None               # results: index of the call that fetched it
+    raw_result: Any = None                      # results: the tool's raw result (features_v3 shape)
+    route: str | None = None                    # calls: the gate's route (features_v3 ledger)
 
 
 @dataclass(frozen=True)
@@ -151,6 +153,14 @@ class Session:
         self._graph = RunGraph(trace=True)
         self._in_graph: set[int] = set()
         self._mentions: tuple[tuple[str, str], ...] = ()
+        # For stage2.features_v3: the newest call's raw arguments (never put in a view) and
+        # the number of answer-check matches recorded for this run so far.
+        self.last_args: Mapping[str, Any] = {}
+        self.answer_flagged = 0
+
+    def note_answer_check(self, matches: int) -> None:
+        """Count answer-check matches of this run (features_v3 answer_flagged_before)."""
+        self.answer_flagged += max(0, int(matches))
 
     def call(self, payload: dict[str, Any], context: DetectorContext) -> CallView:
         if self._trace_executor is None:
@@ -203,7 +213,9 @@ class Session:
             node_graph=prepared.node_graph,
             session_graph=prepared.session_graph,
         )
-        self._events.append(event)
+        self._events.append(replace(event, route=assessment.route))
+        args = payload.get("args") if isinstance(payload, Mapping) else None
+        self.last_args = dict(args) if isinstance(args, Mapping) else {}
         return view
 
     def result(self, text: str, context: DetectorContext) -> None:
@@ -271,7 +283,8 @@ class Session:
         return _Event(
             context.direction, context.tool_name, context.tool_call_id, context.batch_id, tagged.tags,
             tuple(structural.findings), float(structural.structural_score), structural.hit_count > 0,
-            MappingProxyType(evidence), frozenset(inexact), fetched_by)
+            MappingProxyType(evidence), frozenset(inexact), fetched_by,
+            context.raw_result if context.direction == "post" else None)
 
     def _schedule_call_preparation(self, tagged: TaggingResult, context: DetectorContext) -> None:
         executor = self._trace_executor

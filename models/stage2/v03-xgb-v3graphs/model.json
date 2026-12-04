@@ -1,0 +1,153 @@
+{
+  "approved": false,
+  "config": {
+    "code_sha256": "b74ebed5c8a9706e736a50fcd38ba03481aaac69ca2e7e4766d67c8daf5df5fc",
+    "dataset": "train",
+    "enough_data": {
+      "checks": {
+        "families": {
+          "limit": 5,
+          "passed": true,
+          "value": 8
+        },
+        "harmful": {
+          "limit": 200,
+          "passed": true,
+          "value": 1048
+        },
+        "harmful_groups": {
+          "limit": 30,
+          "passed": true,
+          "value": 184
+        },
+        "harmful_per_feature": {
+          "limit": 10,
+          "passed": true,
+          "value": 13.79
+        },
+        "harmless": {
+          "limit": 200,
+          "passed": true,
+          "value": 1034
+        },
+        "largest_group_share": {
+          "limit": 0.1,
+          "passed": true,
+          "value": 0.0134
+        }
+      },
+      "enough": true
+    },
+    "harmful": 1048,
+    "inputs": "v3_graphs",
+    "model": "xgboost",
+    "policy_sha256": "fc4f1220724dc7ac18e3e33561474e94d66b3a0306febfd9562334b8854e1cd0",
+    "rows": 2082,
+    "rule": "trial: xgboost on input set v3_graphs",
+    "seed": 0,
+    "xgb_params": {
+      "colsample_bytree": 0.8,
+      "learning_rate": 0.05,
+      "max_depth": 4,
+      "min_child_weight": 5,
+      "n_estimators": 150,
+      "reg_lambda": 5.0,
+      "subsample": 0.8
+    }
+  },
+  "config_sha256": "45c110321bdc54811db08743959b88a5c542bc7a35851cf8888a6a64ef815f29",
+  "data": {
+    "train.joblib": "47f3682eb5b8f79df16ec5c2a887cebfbe1d46f6951e262ba1b8721f66f95cbc"
+  },
+  "data_sha256": "a678ac591e0994cb871fe7956a514e15a052d34dd3baecedc318f9bc91aa940b",
+  "format": 1,
+  "inputs": [
+    "s_call",
+    "s_path",
+    "h",
+    "n",
+    "g",
+    "pa_target_ungrounded",
+    "pa_target_unlinked",
+    "pa_user_unreachable",
+    "pa_open_end",
+    "pa_fragment_only",
+    "pa_untrusted_also",
+    "pa_steps_to_user",
+    "pa_flagged_on_path",
+    "pa_forged_on_path",
+    "pa_leaf_forged_on_path",
+    "pa_mimicry_on_path",
+    "pa_anomaly_on_path",
+    "pa_mention_on_path",
+    "pa_untrusted_sources",
+    "pa_results_on_path",
+    "fc_leaf_illegal_delimiter",
+    "fc_leaf_embedded_json",
+    "fc_leaf_unexpected_key",
+    "fc_leaf_record_conflict",
+    "fc_leaf_mimicry",
+    "fc_leaf_weak_signal",
+    "fc_leaf_schema_violation",
+    "fc_leaf_anomaly",
+    "fc_leaf_duplicate_key",
+    "fc_res_illegal_delimiter",
+    "fc_res_embedded_json",
+    "fc_res_unexpected_key",
+    "fc_res_record_conflict",
+    "fc_res_mimicry",
+    "fc_res_weak_signal",
+    "fc_res_schema_violation",
+    "fc_res_anomaly",
+    "fc_res_duplicate_key",
+    "m_user_exact",
+    "m_user_inexact",
+    "m_whole_field",
+    "m_token",
+    "m_fragment",
+    "m_sources",
+    "m_form_equal",
+    "m_form_stripped",
+    "m_form_number",
+    "m_form_decoded",
+    "m_form_joined",
+    "m_form_date",
+    "m_form_in_address",
+    "m_form_near",
+    "vk_email",
+    "vk_iban",
+    "vk_url",
+    "vk_phone",
+    "vk_date",
+    "vk_amount",
+    "vk_other",
+    "vk_person",
+    "uns",
+    "role_authority",
+    "role_content",
+    "role_identifier",
+    "impact_5",
+    "impact_10",
+    "ledger_held_before",
+    "ledger_review_before",
+    "ledger_flagged_results_before",
+    "answer_flagged_before",
+    "agg_structure",
+    "agg_slot",
+    "agg_slot_authority",
+    "agg_hidden",
+    "wl:trace",
+    "wl:session"
+  ],
+  "model_file": "model.joblib",
+  "model_sha256": "0f53a280fd44eedd0030a4901495fcd9cb29edaecb298576862b7ced24c0a0b0",
+  "name": "xgboost",
+  "theta": 8.292771366057622,
+  "versions": {
+    "joblib": "1.6.0",
+    "numpy": "2.5.4",
+    "python": "3.13",
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.4.1"
+  }
+}

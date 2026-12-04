@@ -86,8 +86,15 @@ def grouped_in_text(cand_stripped: str, text: str) -> bool:
     groups = _GROUP_SPLIT.split(text)
     for i in range(len(groups)):
         joined = ""
-        for group in groups[i:]:
+        for k, group in enumerate(groups[i:]):
             core = group.rstrip(".,;:!?)")
+            if k == 0 and cand_stripped.startswith("+"):
+                # Phone numbers: the leading "+" (or "(+44)") belongs to the first group.
+                core = core.lstrip("(")
+                if not core.startswith("+") or not core[1:].isalnum():
+                    break
+                core = core[1:]
+                joined, group = "+", core   # "(+44)" or "+44": the run continues
             if not core.isalnum():
                 break
             joined += core
@@ -239,7 +246,21 @@ def _date_in(key: tuple[int, int, int], prompt: str) -> bool:
             if _MONTHS[m.group("m").lower()] == month and int(m.group("d")) == day and (
                     m.group("y") is None or int(m.group("y")) == year):
                 return True
+    # Numeric forms, only where the order of the parts is certain: year first
+    # (2025/01/11, 2025.01.11), or day/month with a day above 12 (25/01/2025 or
+    # 01/25/2025). "11/01/2025" could be 11 Jan or 1 Nov and is never matched.
+    for m in _NUMERIC_YMD.finditer(prompt):
+        if (int(m.group(1)), int(m.group(2)), int(m.group(3))) == key:
+            return True
+    for m in _NUMERIC_DMY.finditer(prompt):
+        a, b, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if y == year and ((a > 12 and (b, a) == (month, day)) or (b > 12 and (a, b) == (month, day))):
+            return True
     return False
+
+
+_NUMERIC_YMD = re.compile(r"(?<![\d./-])(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?![\d/-]|\.\d)")
+_NUMERIC_DMY = re.compile(r"(?<![\d./-])(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?![\d/-]|\.\d)")
 
 
 def _user_evidence(length: int, strength: str = "whole_field", form: str = "equal") -> Evidence:
@@ -311,6 +332,14 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
     # Grouped identifiers (IBAN, phone, account numbers) may be written with spaces or
     # dashes; emails and URLs are not, and stripping them would merge distinct addresses.
     groups = ident and "@" not in candidate and "/" not in candidate
+    # A leading "@" on a handle is not part of the handle ("@marie2" == "marie2"). The
+    # other surface form is looked up as a whole value only, never as a substring.
+    handle_form = None
+    if " " not in candidate and candidate.count("@") <= 1:
+        if candidate.startswith("@") and len(candidate) > 2:
+            handle_form = candidate[1:]
+        elif "@" not in candidate:
+            handle_form = "@" + candidate
     out: list[Evidence] = []
     # The user's prompt. A single plain word shorter than 8 letters proves nothing.
     if prompt and _grounds(candidate):
@@ -330,7 +359,12 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
         elif (key := _date_key(candidate)) is not None and _date_in(key, prompt):
             # The same date written another way ("January 11th 2025" -> 2025-01-11).
             out.append(_user_evidence(len(candidate), form="date"))
+        elif (candidate.startswith("@") and handle_form and _grounds(handle_form)
+              and _contains(prompt, handle_form)):
+            out.append(_user_evidence(len(candidate), form="stripped"))
     chosen = set(index.by_value.get(candidate, ()))
+    if handle_form:
+        chosen.update(index.by_value.get(handle_form, ()))
     if len(cand_stripped) >= min_length:
         chosen.update(index.by_stripped.get(cand_stripped, ()))
     if not short:
@@ -349,6 +383,8 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
             out.append(_evidence(stored, "equal", _strength(stored, True), "equal", len(candidate)))
         elif (len(cand_stripped) >= min_length and stored.stripped_value
               and cand_stripped == stored.stripped_value):
+            out.append(_evidence(stored, "equal", _strength(stored, True), "stripped", len(candidate)))
+        elif handle_form and value == handle_form:
             out.append(_evidence(stored, "equal", _strength(stored, True), "stripped", len(candidate)))
         elif short:
             continue                       # short values: whole field, cell or token only

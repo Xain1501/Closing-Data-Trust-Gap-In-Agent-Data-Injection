@@ -86,6 +86,8 @@ def build_trust_pipeline(
     metadata = dict(_default_audit_metadata())
     metadata.update(audit_metadata or {})
     metadata["pipeline_schema_version"] = 1
+    from classifier import config as _config
+    metadata["stage2_enforce"] = bool(_config.DETECTOR.stage2_enforce) and stage2_model is not None
     if stage2_info is None:
         metadata.pop("stage2_model", None)
     else:

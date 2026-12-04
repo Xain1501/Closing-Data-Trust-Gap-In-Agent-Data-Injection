@@ -262,6 +262,7 @@ class _Verifier:
                 expected = {"rule_level": result.rule_level, "escalated": result.escalated,
                             "level": result.level, "route": result.route}
                 reasons, logged = result.reasons, result.logged
+                reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
             self.sources(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
             self.add("high", "decision_unreadable", "the decision cannot be recalculated", run, iid)
@@ -274,6 +275,32 @@ class _Verifier:
         if wrong:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1
+
+    def stage2_escalation(self, recorded: Mapping[str, Any], metadata: Mapping[str, Any],
+                          expected: dict[str, Any], reasons: Any, run: str, iid: str) -> Any:
+        """Apply the same stage 2 escalation rule the gate used (stage2.shadow.stage2_escalates)
+        to the recalculated route. r and theta are taken from the record: the model is not re-run
+        here, its identity is checked against the run metadata above."""
+        from stage2.shadow import ESCALATED_LEVEL, stage2_escalates
+        from pipeline.gate_policy import Reason
+        stage2 = recorded.get("stage2")
+        enforce = metadata.get("stage2_enforce") is True
+        should = isinstance(stage2, dict) and stage2_escalates(
+            stage2, recorded.get("impact"), expected["route"], enforce=enforce)
+        claimed = isinstance(stage2, dict) and stage2.get("enforced") is True
+        if claimed and not enforce:
+            self.add("high", "stage2_enforced_without_setting",
+                     "stage 2 changed a route in a run that did not enable it", run, iid)
+            return reasons
+        if claimed != should:
+            self.add("high", "stage2_escalation_mismatch",
+                     "stage 2 escalation does not follow r, theta, impact and the rule route", run, iid)
+            return reasons
+        if should:
+            expected["route"] = "review"
+            expected["level"] = max(expected["level"] or 0, ESCALATED_LEVEL)
+            return (*reasons, Reason("stage2_risk", ESCALATED_LEVEL))
+        return reasons
 
     def check_stage1(self, assessment: Any, entry: Any, iid: str) -> None:
         run = entry.run_id

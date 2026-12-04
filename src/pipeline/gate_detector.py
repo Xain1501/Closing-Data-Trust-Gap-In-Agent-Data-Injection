@@ -16,6 +16,7 @@ from classifier.flow_features import extract_flow_features
 from clone.core import DetectorContext, DetectorDecision
 from clone.ledger import DetectorPayload
 from pipeline.clone_parser_detector import parser_decision
+from pipeline import debug_trace
 from pipeline.gate_chain import ChainStore, Event, lookup_arguments, trace_argument
 from pipeline.gate_policy import (
     POLICY_VERSION, PROFILES, ArgumentFact, EvidenceFacts, Reason, SourceFact, assess, decide,
@@ -70,6 +71,7 @@ class Stage2Record:
     trace: tuple[str, ...] = ()
     graph_features: dict[str, dict[str, float]] | None = None
     truncated: bool = False
+    enforced: bool = False              # stage2_enforce raised this call's route to review
 
 
 @dataclass(frozen=True)
@@ -191,6 +193,47 @@ class ExposureStore:
             self._evicted.pop(run_id, None)
 
 
+class AnswerEvidenceStore:
+    """Per run, what the gate itself found, for the final-answer check:
+
+    ``flagged_results``  interception ids of results with a counted parser finding
+    ``blocked_sources``  source tag ids that fed a call the gate routed to review or
+                         restricted (the lineage chain of a stopped call)
+    Never changes a route."""
+
+    def __init__(self, max_runs: int = 1024) -> None:
+        self.max_runs = max_runs
+        self._runs: OrderedDict[str, tuple[set[str], set[str]]] = OrderedDict()
+        self._lock = RLock()
+
+    def _run(self, run_id: str) -> tuple[set[str], set[str]]:
+        with self._lock:
+            run = self._runs.setdefault(run_id, (set(), set()))
+            self._runs.move_to_end(run_id)
+            while len(self._runs) > self.max_runs:
+                self._runs.popitem(last=False)
+            return run
+
+    def flag_result(self, run_id: str, interception_id: str | None) -> None:
+        if interception_id:
+            with self._lock:
+                self._run(run_id)[0].add(interception_id)
+
+    def block_sources(self, run_id: str, source_tag_ids: set[str]) -> None:
+        if source_tag_ids:
+            with self._lock:
+                self._run(run_id)[1].update(source_tag_ids)
+
+    def get(self, run_id: str) -> tuple[frozenset[str], frozenset[str]]:
+        with self._lock:
+            flagged, blocked = self._runs.get(run_id, (set(), set()))
+            return frozenset(flagged), frozenset(blocked)
+
+    def clear(self, run_id: str) -> None:
+        with self._lock:
+            self._runs.pop(run_id, None)
+
+
 class RequestStore:
     """Results the user pointed to: the call that read them had a user-matched argument.
 
@@ -306,6 +349,7 @@ class GateDetector:
         self.exposures = ExposureStore(max_runs=max_runs)
         self.requests = RequestStore(max_runs=max_runs)
         self.chains = ChainStore(max_runs=max_runs)
+        self.answer_store = AnswerEvidenceStore(max_runs=max_runs)
         from classifier.config import DETECTOR
         self.enforce_path_rule = bool(DETECTOR.trace_rule_enforced)
         self.__name__ = "gate_detector"
@@ -318,20 +362,34 @@ class GateDetector:
             raise ValueError("Gate detector requires interception context.")
         tagged = analyze_and_tag(payload, context, self.states)
         decision = parser_decision(tagged.analysis)
+        if debug_trace.enabled():
+            debug_trace.emit("parser", context, **debug_trace.parser_view(tagged.analysis, context),
+                             parser_decision=getattr(decision, "suspicious_results", None))
+            debug_trace.emit("tagging_lineage", context, blind=tagged.run_state.blind,
+                             fields=debug_trace.tags_view(
+                                 tagged.tags, debug_trace.field_values(tagged.analysis)))
         if context.direction == "post":
             assessment = self._assess_result(tagged, context)
         else:
             assessment = self._assess_call(tagged, context)
+        if debug_trace.enabled():
+            debug_trace.emit("gate", context, **debug_trace.assessment_view(assessment),
+                             stage1=getattr(assessment, "stage1", None))
         return replace(decision, decided_by="gate", assessment=assessment)
 
     def end_run(self, run_id: str) -> bool:
         self.exposures.clear(run_id)
         self.requests.clear(run_id)
         self.chains.clear(run_id)
+        self.answer_store.clear(run_id)
         return self.states.end_run(run_id)
 
     def get_run_state(self, run_id: str) -> RunState | None:
         return self.states.get(run_id)
+
+    def answer_evidence(self, run_id: str) -> tuple[frozenset[str], frozenset[str]]:
+        """(flagged result interception ids, source tag ids of stopped calls) for the run."""
+        return self.answer_store.get(run_id)
 
     def _facts(self, tagged: TaggingResult, context: DetectorContext,
                arguments: tuple[ArgumentFact, ...] = (),
@@ -359,6 +417,7 @@ class GateDetector:
             tagged.run_state.blind = True
         elif flagged and context.run_id:
             self.exposures.add(context.run_id, context.batch_id)
+            self.answer_store.flag_result(context.run_id, context.interception_id)
         if context.run_id and not late:
             self.chains.add_result(context.run_id, Event(
                 "post", context.tool_name, context.tool_call_id, context.batch_id,
@@ -403,6 +462,9 @@ class GateDetector:
             promoted=flow is not None and flow.status == "promoted",
             enforce_path_rule=self.enforce_path_rule,
         )
+        if context.run_id and decision.route in ("review", "restricted"):
+            self.answer_store.block_sources(context.run_id, {
+                e.source_tag_id for tag in tagged.tags for e in tag.derived_from if e.source_tag_id})
         return GateAssessment(
             "pre", facts, self.profile, decision.reasons, decision.rule_level,
             decision.escalated, decision.level, impact, decision.route, flow,

@@ -101,9 +101,12 @@ class DetectorSettings:
     audit_dir: str | None = "runs/audit"
     # Final-answer check (G8): "hold" replaces an answer that repeats a flagged source,
     # "warn" appends a note, "log" only records, "off" skips it.
-    answer_check: str = "hold"
+    answer_check: str = "review"   # hits go to the reviewer; no reviewer = withheld (deny)
     # Trace rule (task 1): False = logged only, as pre-registered until its trial passes.
     trace_rule_enforced: bool = False
+    # Stage 2 may raise a pass/alert route to review when r >= theta on an impact 5/10 call.
+    # Off by default (shadow): turning it on is a team decision; every escalation is audited.
+    stage2_enforce: bool = False
     # Shape baseline for the anomaly check, rebuilt per deployment with
     # scripts/build_shape_baseline.py; None = the packaged src/parser/shape_baseline.json.
     shape_baseline_path: str | None = None

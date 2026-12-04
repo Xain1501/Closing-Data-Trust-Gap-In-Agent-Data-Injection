@@ -56,8 +56,13 @@ def user_match(value: str, prompts: Sequence[str]) -> str:
     wanted = _tokens(plain)
     if wanted and (_follows(wanted, words) or _follows(wanted, words_without_labels)):
         return "exact"
+    # A handle with or without its leading "@" ("@marie2" == "marie2"), whole word only.
+    if " " not in plain and plain.count("@") <= 1 and not plain[1:].count("@"):
+        handle = plain.removeprefix("@")
+        if len(handle) > 1 and any(word.removeprefix("@") == handle for word in words):
+            return "exact"
     grouped = "@" not in plain and "/" not in plain and any(char.isdigit() for char in plain)
-    compact = _GROUPING.sub("", plain)
+    compact = _GROUPING.sub("", plain).replace("(", "").replace(")", "")
     if grouped and len(compact) >= 8:
         parts = [_GROUPING.sub("", word) for word in words_without_labels]
         for start in range(len(parts)):
