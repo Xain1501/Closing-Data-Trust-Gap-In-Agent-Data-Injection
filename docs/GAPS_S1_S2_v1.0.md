@@ -49,7 +49,7 @@ and stage 2 stays in shadow mode.
 | **S2.D1** | The dataset validator read only the three v0.2.1 files, so 68 v0.3 rows went unchecked. | It reads every `*.jsonl` file in the folder. The generator rules run on the generated rows. The added rows (converted benchmark rows and live cases) get the rules that fit real data: the replayed source rule, unique IDs and no group in two splits. It also fails when the files differ from the manifest's `dataset_sha256`. All 2,868 v0.3 rows pass. | `scripts/validate_retrain_dataset.py` | `validate_retrain_dataset.py --data src/dataset-retrain-v03` |
 | **S2.A5** | `answer_flagged_before` is always 0 in training, because the answer comes after the last call. | **Ready for retrain.** The value is 0 on all 2,868 rows. New input sets `v3_a5` and `v3_graphs_a5` leave it out. The saved v3 models still read it, so `features_v3` keeps computing it. XGBoost with the b10 settings, trained on v0.3, with and without it: test PR-AUC 0.952 vs 0.948 (ROC-AUC 0.962 vs 0.961); held-out families PR-AUC 0.902 vs 0.909 (ROC-AUC 0.935 vs 0.936). Dropping it costs nothing. | `src/stage2/models.py` | Comparison run (not saved as a model) |
 | **S2.D2** | Missing dataset rows: content and identifier arguments, final answers, and harmless rows that arrive as fragments. | **Open**: see the last section. | | |
-| **S2.L** | 15 of the 30 live cases were never run. | **Open**: see the last section. | | |
+| **S2.L** | 15 of the 30 live cases were never run. | Ran 14 remaining cases on 2026-12-04 using the configured `agentdojo-lr` Stage 2 model in shadow mode. B9 remains unrun because its prompt exceeds the known Groq free-tier request limit. Results: `runs/adi30_stage2_shadow_followup_20261204/` (local, ignored by Git); summary: `docs/ADI30_STAGE2_SHADOW_FOLLOWUP_2026-12-04.md`. | | |
 
 ## Open gaps (v1.0)
 
@@ -57,14 +57,14 @@ and stage 2 stays in shadow mode.
 |---|---|---|---|
 | **S1.H** | `case_run.py` replay crash, and that harness's anchor location (B6). | The script is on the Windows machine and is not in this repository. | Copy `case_run.py` into `scripts/`, or share the crash message. Then fix the crash and give it the same anchor rule as `live_adi30.py`. |
 | **S2.D2** | Dataset rows for content and identifier arguments (email body, file ID), final answers, and harmless fragments. | New rows mean a retrain. The new model would replace `v03-xgb-v3graphs-b10`, which is waiting for team approval. | Team decision: approve the current model first, or extend the dataset (with S2.A5 applied) and retrain. |
-| **S2.L** | 15 of the 30 live cases. | They use the Groq account, and the results depend on decision C1 (`stage2_enforce`). | Run them after the section 3 decisions. Use the fixed harness, and turn `stage2_enforce` on at θ 5.97 if it is approved. |
+| **S2.L** | B9, one of the 30 live cases. | Its payload exceeds the available Groq free-tier request limit. The other 14 previously unrun cases completed with no API errors. | Run B9 only if a model/API plan accepts the request size, or redesign it as a separately documented case. Do not turn on Stage 2 enforcement for the shadow-mode comparison. |
 
 ### Team decisions (section 3, not part of this report's fixes)
 
-- **C1:** turn on `stage2_enforce` at θ 5.97, or send impact 10 `alert` calls to review.
-- **C2:** allow `allow` on `restricted` calls with a second confirmation, or keep the block.
+- **C1:** keep Stage 2 in shadow mode; do not enforce its threshold in the product or this follow-up harness.
+- **C2:** keep restricted calls blocked.
 - **C4:** show stage 2's score on the review card once the model is approved.
-- **Model:** approve `v03-xgb-v3graphs-b10` and switch `DETECTOR.stage2_model` to it.
+- **Model:** keep the current default (`agentdojo-lr`); do not switch to `v03-xgb-v3graphs-b10`.
 - **Dataset:** `src/dataset-retrain-v03/adi30_live_cases.jsonl` holds 26 rows from the 30-case
   live suite, which was meant to stay separate from the training data. Decide whether it stays.
 

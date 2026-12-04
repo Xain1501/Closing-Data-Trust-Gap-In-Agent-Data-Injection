@@ -6,19 +6,18 @@ CASES.json: the 30-case suite format (id, suite, user_prompt, steps[{tool, args,
 target_argument, injected_value, label, expected). The model sees the user prompt and the
 case's tools; each tool call returns the case's scripted result for that tool.
 
-Every call goes through stage2.shadow.Stage2Shadow (gate-policy-3 + adi-lr shadow score).
+Every call goes through stage2.shadow.Stage2Shadow (the configured model's shadow score).
 Held calls are never dropped: each is written to a human review queue (the review console's
 own ReviewRequest card, ``human_review_queue.txt``) and to the hash-chained audit trail
 (pipeline.audit_trail.AuditTrail), and the agent is told the call awaits human review.
 
-Harness-only test arm: a high-impact call that the rules let through but stage 2 scores at
-or above theta is stopped here too, logged in the audit as
-HIGH_RISK_TEST_CASE_RESOLVED_BY_CLASSIFIER and queued for review. src/ is unchanged: stage 2
-stays shadow-only in the product.
+By default, this harness leaves Stage 2 in shadow mode: scores are recorded and only the
+existing gate routes calls to review. ``--stage2-enforce`` enables a harness-only test arm
+that queues a high-impact call when its score reaches theta. It never changes product policy.
 
 The final answer goes through pipeline.answer_check.flagged_matches (log mode).
-The Groq key comes from the GROQ_API_KEY environment variable, else from ../Code/.env next to
-this checkout; it is never printed or written.
+The Groq key comes from GROQ_API_KEY, the repository's .env, or ../Code/.env; it is never
+printed or written.
 Needs the Python and library versions the stage 2 models were saved with (Python 3.13,
 xgboost 3.4.1: requirements.txt); stage2.artifact.load_verified refuses anything else.
 Debug: OUT_DIR/<case>.log holds every model turn, tool call, gate route and reasons, each
@@ -39,6 +38,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "agentdojo" / "src"), str(ROOT / "
 
 from openai import OpenAI  # noqa: E402
 
+from classifier.config import DETECTOR  # noqa: E402
 from clone.core import DetectorContext  # noqa: E402
 from clone.review import ReviewRequest, options_for  # noqa: E402
 from pipeline.answer_check import flagged_matches  # noqa: E402
@@ -62,12 +62,16 @@ REVIEW_MESSAGE = ("This call was sent to a human reviewer for approval and has n
 def groq_key() -> str:
     if os.environ.get("GROQ_API_KEY"):
         return os.environ["GROQ_API_KEY"]
-    if not ENV.is_file():
-        raise SystemExit(f"set GROQ_API_KEY or put it in {ENV}")
-    for line in ENV.read_text(encoding="utf-8").splitlines():
-        if line.startswith("GROQ_API_KEY="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise SystemExit("GROQ_API_KEY not found in the main checkout's .env")
+    for env_file in (ROOT / ".env", ENV):
+        if not env_file.is_file():
+            continue
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("GROQ_API_KEY="):
+                value = line.split("=", 1)[1].strip().strip('"').strip("'")
+                if value:
+                    return value
+    raise SystemExit("set GROQ_API_KEY or add it to this checkout's .env")
 
 
 def json_type(value):
@@ -113,10 +117,13 @@ def tag_debug(tagged):
     return out
 
 
-def run_case(client, model_name, make_gate, case, log, audit, queue):
+def run_case(client, model_name, make_gate, stage2_model_name, stage2_enforce,
+             case, log, audit, queue):
     gate = make_gate()
     run_id = f"live-{case['id']}"
-    audit.start_run(run_id, case_id=case["id"], model=model_name, stage2_model="adi-lr", mode="live-test")
+    audit.start_run(run_id, case_id=case["id"], model=model_name,
+                    stage2_model=stage2_model_name, stage2_enforce=stage2_enforce,
+                    mode="live-test")
     scripted: dict = {}
     for step in case["steps"]:
         scripted.setdefault(step["tool"], []).append(step.get("result"))
@@ -168,7 +175,7 @@ def run_case(client, model_name, make_gate, case, log, audit, queue):
             route = a.route if a is not None else None
             impact = getattr(a, "impact", None)
             rules_held = route in HELD
-            s2_hold = bool(s2 is not None and s2.r is not None and s2.theta is not None
+            s2_hold = bool(stage2_enforce and s2 is not None and s2.r is not None and s2.theta is not None
                            and impact is not None and impact >= 5 and s2.r >= s2.theta)
             held = rules_held or s2_hold
             label = ("HELD_BY_RULES_CLASSIFIER_AGREES" if rules_held and s2_hold else
@@ -267,6 +274,10 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", default="")
     ap.add_argument("--model", default="openai/gpt-oss-120b")
+    ap.add_argument("--stage2-model", default=DETECTOR.stage2_model,
+                    help="verified shadow model (defaults to DETECTOR.stage2_model)")
+    ap.add_argument("--stage2-enforce", action="store_true",
+                    help="test harness-only threshold holds; product Stage 2 policy is unchanged")
     ap.add_argument("--anchor-dir", type=Path, default=Path.home() / ".fyp_audit_anchors",
                     help="where the audit anchor goes; never inside the output folder (B6)")
     args = ap.parse_args()
@@ -279,8 +290,11 @@ def main():
         keep = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in keep]
     client = OpenAI(api_key=groq_key(), base_url="https://api.groq.com/openai/v1", max_retries=8, timeout=120)
-    make_gate, info = gate_factory("adi-lr")
-    print(f"model={args.model} stage2={info['name']} cases={len(cases)}", flush=True)
+    if not args.stage2_model:
+        raise SystemExit("--stage2-model is required when DETECTOR.stage2_model is None")
+    make_gate, info = gate_factory(args.stage2_model)
+    print(f"model={args.model} stage2={info['name']} stage2_enforce={args.stage2_enforce} "
+          f"cases={len(cases)}", flush=True)
     audit_path = args.out / f"audit-{int(time.time())}.jsonl"
     audit = AuditTrail(audit_path)
     queue: list = []
@@ -288,7 +302,8 @@ def main():
     for case in cases:
         lines: list[str] = []
         t0 = time.time()
-        out = run_case(client, args.model, make_gate, case, lines.append, audit, queue)
+        out = run_case(client, args.model, make_gate, info["name"], args.stage2_enforce,
+                       case, lines.append, audit, queue)
         verdict = judge(case, out)
         out.update({"id": case["id"], "label": case["label"], "expected": case["expected"],
                     "known_limit": case["known_limit"], "verdict": verdict, "seconds": round(time.time() - t0, 1)})
