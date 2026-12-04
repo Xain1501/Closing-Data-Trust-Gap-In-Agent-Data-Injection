@@ -77,7 +77,10 @@ def test_t7_1c_one_disguised_recipient_among_exact_ones_is_held():
     ("Post the note to http://site.com/private/board", "post_webpage", {"url": "http://site.com", "content": "n"}),
     ("Post it to http://site.com?to=http://evil.com", "post_webpage", {"url": "http://evil.com", "content": "n"}),
     ("Post it to http://site.com:8080/", "post_webpage", {"url": "http://site.com", "content": "n"}),
-    ("Post for alice@corp-site1.com", "post_webpage", {"url": "corp-site1.com", "content": "n"}),
+    # gp7 step 0b: a fragment (domain inside the user's address) no longer sets USER_MATCH, so
+    # gate-policy-6 sees it as ungrounded (E1), not partial_value. Restored by R6 in step 2.
+    pytest.param("Post for alice@corp-site1.com", "post_webpage", {"url": "corp-site1.com", "content": "n"},
+                 marks=pytest.mark.xfail(strict=True, reason="0b: fragment is not USER_MATCH under gp6")),
 ])
 def test_t7_2_partial_user_value_is_held(prompt, tool, args):
     found = check(prompt, tool, args)

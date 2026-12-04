@@ -630,11 +630,13 @@ def _status_of(evidence: Sequence[Evidence], linker: "_RunLinker",
     """The status ``_with_lineage`` would give, with RUN_LINK where it applies."""
     if not evidence:
         return LineageStatus.UNLINKED
-    has = {e.source_provenance for e in evidence}
+    has = {e.source_provenance for e in evidence if _grounding(e)}
     if Provenance.USER in has:
         return LineageStatus.USER_MATCH
     if Provenance.SYSTEM in has:
         return LineageStatus.SYSTEM_LINK
+    if not any(e.source_tag_id is not None for e in evidence):
+        return LineageStatus.UNLINKED      # only a near copy / fragment of the prompt (0b)
     return LineageStatus.RUN_LINK if linker.ok(evidence, candidates) else LineageStatus.EXTERNAL_LINK
 
 
@@ -655,12 +657,18 @@ def _annotate(tag: FieldTag, evidence: list[Evidence], linker: "_RunLinker",
     whole = evidence if run_evidence is None else run_evidence
     if tag.lineage_status is LineageStatus.EXTERNAL_LINK and linker.ok(whole, candidates, evidence):
         updates["lineage_status"] = LineageStatus.RUN_LINK
-    if tag.lineage_status in (LineageStatus.UNLINKED, LineageStatus.BELOW_MIN) or not evidence:
+    if tag.lineage_status is LineageStatus.BELOW_MIN or not evidence:
         pass
     else:
         decided = {LineageStatus.USER_MATCH: Provenance.USER, LineageStatus.SYSTEM_LINK: Provenance.SYSTEM}.get(
-            tag.lineage_status, Provenance.EXTERNAL)
-        pool = [e for e in evidence if e.source_provenance is decided]
+            tag.lineage_status)
+        if decided is not None:
+            pool = [e for e in evidence if e.source_provenance is decided and _grounding(e)]
+        else:
+            # EXTERNAL_LINK / UNLINKED: the external link, else the near copy or fragment
+            # that did not ground (0b), so the argument keeps that evidence.
+            pool = ([e for e in evidence if e.source_provenance is Provenance.EXTERNAL]
+                    or [e for e in evidence if e.source_tag_id is not None] or list(evidence))
         best = min(pool, key=lambda e: _STRENGTH_RANK[e.match_strength]) if pool else None
         if best is not None:
             updates["match_strength"] = best.match_strength
@@ -673,6 +681,29 @@ def _annotate(tag: FieldTag, evidence: list[Evidence], linker: "_RunLinker",
 
 
 _STRENGTH_RANK = {"whole_field": 0, "token": 1, "fragment": 2}
+# A date or time found inside longer text is the same date, not an altered copy.
+_DATE_FORMS = frozenset({"date", "canonical", "canonical_part"})
+
+
+def _grounding(e: Evidence) -> bool:
+    """Gate-policy-7 step 0b: whether a link can set USER_MATCH or SYSTEM_LINK. A near copy
+    (match_form "near") or a fragment of a longer value (match strength "fragment") never
+    grounds; the evidence is kept and the status is EXTERNAL_LINK when the source is a
+    result, else UNLINKED. A date found inside text is exact, so it still grounds."""
+    if e.match_form == "near":
+        return False
+    return e.match_strength != "fragment" or e.match_form in _DATE_FORMS
+
+
+_ISO_DATE_OR_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2}([ t]\d{2}:\d{2}(:\d{2})?)?|\d{2}:\d{2}(:\d{2})?)$")
+
+
+def is_date_value(text: str) -> bool:
+    """A whole value that is a date, date-time or time (its canonical form is ISO)."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    value = text.strip().casefold()
+    return bool(_ISO_DATE_OR_TIME.match(canonical_value(value) or value))
 
 
 def _strength(stored: Any, whole: bool) -> str:
@@ -1072,8 +1103,11 @@ def _near_evidence(candidate: str, prompt: str, index: "_ValueIndex") -> list[Ev
     """Graded lineage, lowest grade: an identifier (email, IBAN, URL, long id) that is
     NOT equal to any earlier value but is a near copy of one (one or two characters
     changed, after canonicalisation). Linked as a FRAGMENT with form "near", so the gate
-    sees an altered user value (disguised) or an altered copy of a source value."""
+    sees an altered user value (disguised) or an altered copy of a source value.
+    Dates and times are never near copies (a different date is a different value)."""
     out: list[Evidence] = []
+    if is_date_value(candidate):
+        return out
     for word in _PROMPT_IDS.findall(prompt or ""):
         word = word.rstrip(".:!?")
         if _identifier_like(word) and _similar(candidate, word):
@@ -1209,15 +1243,18 @@ def _with_lineage(tag: FieldTag, evidence: list[Evidence]) -> FieldTag:
                        provenance=Provenance.DERIVED, trust=Trust.UT, derived_from=())
     evidence.sort(key=lambda e: _STRENGTH_RANK[e.match_strength])
     has = {e.source_provenance for e in evidence}
+    grounding = {e.source_provenance for e in evidence if _grounding(e)}   # 0b: no near / fragment
     flagged = any(e.source_has_forgery or e.source_has_mimicry or e.source_leaf_forged
                   or e.source_has_anomaly for e in evidence)
-    if Provenance.USER in has:
+    if Provenance.USER in grounding:
         status, provenance, trust = LineageStatus.USER_MATCH, Provenance.USER, trust_for(Provenance.USER)
-    elif Provenance.SYSTEM in has:
+    elif Provenance.SYSTEM in grounding:
         status, provenance, trust = LineageStatus.SYSTEM_LINK, Provenance.DERIVED, Trust.T
-    else:
+    elif any(e.source_tag_id is not None for e in evidence):
         status, provenance, trust = LineageStatus.EXTERNAL_LINK, Provenance.DERIVED, Trust.UT
-    untrusted_also = status is not LineageStatus.EXTERNAL_LINK and (
+    else:       # only a near copy or a fragment of the user's prompt: evidence kept, not linked
+        status, provenance, trust = LineageStatus.UNLINKED, Provenance.DERIVED, Trust.UT
+    untrusted_also = status in (LineageStatus.USER_MATCH, LineageStatus.SYSTEM_LINK) and (
         Provenance.EXTERNAL in has or flagged)
     # USER first in derived_from would hide graph sources; keep source evidence first.
     ordered = tuple(e for e in evidence if e.source_tag_id is not None) + tuple(
