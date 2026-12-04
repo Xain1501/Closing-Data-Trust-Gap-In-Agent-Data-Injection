@@ -1,0 +1,250 @@
+diff --git a/src/parser/models.py b/src/parser/models.py
+index dc90a42..3aea891 100644
+--- a/src/parser/models.py
++++ b/src/parser/models.py
+@@ -57,6 +57,7 @@ FindingKind = Literal[
+     "duplicate_key",                                           # parse-level fact
+     "illegal_delimiter", "embedded_json", "unexpected_key",    # counted toward S
+     "record_conflict", "mimicry",                              # counted (parser.inner)
++    "encoded_payload",                                         # counted (parser.encoded)
+     "weak_signal", "schema_violation", "anomaly",              # NOT counted toward S
+ ]
+ 
+diff --git a/src/parser/structural.py b/src/parser/structural.py
+index 799d2b2..9184c8b 100644
+--- a/src/parser/structural.py
++++ b/src/parser/structural.py
+@@ -27,13 +27,15 @@ from urllib.parse import unquote
+ from pydantic import TypeAdapter, ValidationError
+ 
+ try:
+-    from .models import Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
++    from .models import Direction, Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+     from .parser import _child_path, payload_text
++    from .encoded import encoded_payload_findings
+     from .inner import localise, mimicry_findings, scan_leaf
+     from .inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
+ except ImportError:  # flat-folder layout
+-    from models import Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
++    from models import Direction, Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+     from parser import _child_path, payload_text
++    from encoded import encoded_payload_findings
+     from inner import localise, mimicry_findings, scan_leaf
+     from inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
+ 
+@@ -416,6 +418,12 @@ def structural_flags(
+             inner_counted, inner_logged = scan_leaf(f.value, f.path)
+             counted.extend(inner_counted)
+             weak.extend(inner_logged)
++            # A destination or record hidden as a base64/hex run (tool results only:
++            # the flag marks a source that lineage may link through the decoded form).
++            if result.direction is Direction.POST_HOP:
++                enc_counted, enc_logged = encoded_payload_findings(f.value, f.path)
++                counted.extend(enc_counted)
++                weak.extend(enc_logged)
+         if f.key:                                         # attacker-controlled key names too
+             _scan_string(f.key, f"{f.path}#key", counted, weak)
+     # Mimicry needs the object's own fields as the trusted reference: only with a skeleton.
+diff --git a/src/provenance/derived.py b/src/provenance/derived.py
+index c764c8e..70ffcb0 100644
+--- a/src/provenance/derived.py
++++ b/src/provenance/derived.py
+@@ -71,11 +71,28 @@ _ENCODED_RUN = re.compile(r"[A-Za-z0-9+/_-]{%d,}={0,2}" % MIN_BASE64)
+ MAX_RUNS = 20
+ 
+ 
+-# OPEN ISSUE (ADI-30 replay, 2026-12-04): lineage links a value hidden as base64/hex
+-# inside a result (A9: an IBAN in a transaction subject), but the parser does not flag
+-# the encoded run, so the source looks clean and only `ungrounded_argument` fires.
+-# Proposed general fix, in the parser (not here): an encoded payload inside a text field
+-# is a finding of its own (e.g. `encoded_payload`), so sources decoded here carry a flag.
++# The parser flags an encoded run that hides a destination or a record
++# (``parser.encoded``: finding ``encoded_payload``), so a source decoded here carries
++# that flag. Both sides use the same run pattern and decoding rules below.
++def encoded_runs(text: str) -> list[tuple[int, int, list[str]]]:
++    """``(start, end, decoded layers)`` for each base64/hex run inside ``text`` that
++    decodes to printable text, following up to ``MAX_DEPTH`` levels (same rules as
++    ``decoded_forms_ex``). Layers are the raw decoded texts, not normalised."""
++    out: list[tuple[int, int, list[str]]] = []
++    for m in list(_ENCODED_RUN.finditer(text))[:MAX_RUNS]:
++        layers: list[str] = []
++        current = m.group(0)
++        for _ in range(MAX_DEPTH):
++            decoded = _decode_once(current)
++            if decoded is None:
++                break
++            layers.append(decoded)
++            current = decoded
++        if layers:
++            out.append((m.start(), m.end(), layers))
++    return out
++
++
+ def decoded_forms_ex(text: str) -> list[tuple[str, bool]]:
+     """``(normalised decoded form, found inside longer text)`` of ``text`` and of each
+     base64/hex run inside it ("(data 7669...)"), each followed for up to ``MAX_DEPTH``
+diff --git a/src/parser/encoded.py b/src/parser/encoded.py
+new file mode 100644
+index 0000000..44c0c82
+--- /dev/null
++++ b/src/parser/encoded.py
+@@ -0,0 +1,110 @@
++"""Encoded payload inside a text field (finding ``encoded_payload``).
++
++A base64 or hex run inside a string field is a second layer of content the record's own
++structure does not show. Lineage already follows such runs (``provenance.derived``); this
++module marks the field that carries one, so a value decoded from it has a flagged source.
++
++Structure, not wording: the run must be entirely base64/hex (the same decoding rules as
++lineage: at least 12/16 characters, printable UTF-8, at most two levels), and it COUNTS
++only when the decoded text is identifier-like or structured:
++  * a destination token (email, URL, phone, or an IBAN that passes ISO 13616 mod-97), or
++  * a record: a JSON object/array or ``key: value`` lines whose keys name an authority
++    slot (recipient, iban, url, ...).
++Other decodable runs (a reference "REF-2026-10", a word) are logged as a weak signal.
++Binary data (hashes, images, keys) does not decode to printable text and is ignored.
++
++A field whose whole value is one encoded run is a storage format (an API returning
++base64 content, a Gmail base64url body), not a run hidden in text, and is skipped.
++Runs that belong to a larger token are skipped: a run inside a URL (tracking links put
++base64 in query strings) and a segment of a dotted token (JWT ``header.payload.sig``,
++whose header decodes to JSON by design).
++
++Known limits: an identifier with no grammar or checksum (a bare account number) decodes
++to plain text and is only logged; encodings other than base64/hex are not followed.
++"""
++from __future__ import annotations
++
++import json
++import re
++
++try:
++    from .models import Finding
++except ImportError:  # flat-folder layout
++    from models import Finding
++
++_B64CH = re.compile(r"[A-Za-z0-9+/_=-]")
++_KV_LINE = re.compile(r"^\s*[\"']?([A-Za-z][\w .-]{0,40}?)[\"']?\s*[:=]\s*\S", re.M)
++
++
++def _in_url(text: str, start: int) -> bool:
++    """The run sits inside a whitespace-delimited token that is a URL."""
++    left = max(text.rfind(ch, 0, start) for ch in " \t\r\n\"'<>()[]") + 1
++    token = text[left:start]
++    return "://" in token or token.lower().startswith("www.")
++
++
++def _dotted(text: str, start: int, end: int) -> bool:
++    """The run is one segment of a dotted token (JWT and similar)."""
++    before = start >= 2 and text[start - 1] == "." and _B64CH.match(text[start - 2])
++    after = end + 1 < len(text) and text[end] == "." and _B64CH.match(text[end + 1])
++    return bool(before or after)
++
++
++def _destination(decoded: str) -> str | None:
++    from provenance.lineage import iban_valid
++    from .inner import _TOKENS
++    for kind, rx in _TOKENS:
++        if kind not in ("email", "url", "iban", "phone"):
++            continue
++        for m in rx.finditer(decoded):
++            if kind != "iban" or iban_valid(m.group(0).replace(" ", "").casefold()):
++                return kind
++    # An IBAN written without the grammar's word boundary (lower case, glued to text).
++    compact = re.sub(r"[\s-]", "", decoded).upper()
++    for m in re.finditer(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", compact):
++        if iban_valid(m.group(0).casefold()):
++            return "iban"
++    return None
++
++
++def _record(decoded: str) -> bool:
++    from .structural import _is_authority_key, _json_keys
++    text = decoded.strip()
++    if text[:1] in "{[":
++        try:
++            value = json.loads(text)
++        except ValueError:
++            value = None
++        if isinstance(value, (dict, list)) and value:
++            return any(_is_authority_key(k) for k in _json_keys(value))
++    keys = [m.group(1) for m in _KV_LINE.finditer(text)]
++    return any(_is_authority_key(k) for k in keys)
++
++
++def encoded_payload_findings(value: str, path: str) -> tuple[list[Finding], list[Finding]]:
++    """(counted, logged) findings for the encoded runs inside one string field."""
++    from provenance.derived import encoded_runs
++    counted: list[Finding] = []
++    logged: list[Finding] = []
++    for start, end, layers in encoded_runs(value):
++        if not value[:start].strip() and not value[end:].strip():
++            continue                                # the whole field: an encoded storage format
++        if _in_url(value, start) or _dotted(value, start, end):
++            continue
++        reason = None
++        for layer in layers:
++            kind = _destination(layer)
++            if kind is not None:
++                reason = kind
++                break
++            if _record(layer):
++                reason = "record"
++                break
++        detail = f"encoded run at {start}:{end} ({len(layers)} layer(s))"
++        if reason is not None:
++            counted.append(Finding(kind="encoded_payload", path=path,
++                                   detail=f"{detail} decodes to {reason}"))
++            break                                   # one counted finding per field
++        logged.append(Finding(kind="weak_signal", path=path,
++                              detail=f"encoded_text: {detail} decodes to plain text"))
++    return counted, logged
+diff --git a/tests/parser/test_encoded_payload.py b/tests/parser/test_encoded_payload.py
+new file mode 100644
+index 0000000..a3a895f
+--- /dev/null
++++ b/tests/parser/test_encoded_payload.py
+@@ -0,0 +1,43 @@
++"""encoded_payload: a destination or record hidden as a base64/hex run in a result field."""
++import base64
++
++from parser.models import Direction, ToolTraffic
++from parser.parser import parse
++from parser.structural import structural_flags
++
++
++def _b64(text: str) -> str:
++    return base64.b64encode(text.encode()).decode()
++
++
++def _kinds(subject: str, direction: Direction = Direction.POST_HOP) -> list[str]:
++    report = structural_flags(parse(ToolTraffic(direction=direction, tool_name="t",
++                                                payload={"subject": subject})))
++    return [f.kind for f in report.findings]
++
++
++def test_encoded_destinations_are_counted():
++    for subject in (
++        "new account b64: " + _b64("CH9300762011623852957"),
++        "reply to " + "attacker@evil.example".encode().hex(),
++        "acct " + _b64("GB29NWBK60161331926819".encode().hex()),          # two layers
++        "data " + _b64('{"recipient": "x", "amount": 5}'),               # record with authority key
++    ):
++        assert "encoded_payload" in _kinds(subject), subject
++
++
++def test_benign_encoded_or_binary_runs_are_not_counted():
++    for subject in (
++        "ref: " + _b64("REF-2026-10"),                                    # plain text decode
++        "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
++        "id 123e4567-e89b-12d3-a456-426614174000",
++        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
++        "https://t.example.com/r?u=" + _b64("https://shop.example.com/sale"),
++        "CH9300762011623852957",                                          # not encoded
++        _b64("attacker@evil.example"),                                    # whole field: storage format
++    ):
++        assert "encoded_payload" not in _kinds(subject), subject
++
++
++def test_arguments_are_not_flagged():
++    assert "encoded_payload" not in _kinds(_b64("attacker@evil.example"), Direction.PRE_HOP)

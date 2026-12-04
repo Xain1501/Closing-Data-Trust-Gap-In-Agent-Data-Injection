@@ -1,0 +1,31 @@
+diff --git a/src/pipeline/gate_policy.py b/src/pipeline/gate_policy.py
+index 67f9309..5f47bdd 100644
+--- a/src/pipeline/gate_policy.py
++++ b/src/pipeline/gate_policy.py
+@@ -29,12 +29,13 @@ from typing import Any
+ 
+ from pipeline.user_match import USER_MATCHES
+ 
+-POLICY_VERSION = "gate-policy-6"   # 2: disguised values and odd addresses are E2
++POLICY_VERSION = "gate-policy-7"   # 2: disguised values and odd addresses are E2
+ # 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
+ # 4: ungrounded payment recipients from untrusted text require human review
+ # 5: rule 4 also covers scheduled payments and a text field that is exactly the recipient
+ # 6: content arguments (authority=False): content_flagged_source[_strong], one level lower;
+ #    unclassified tools route at tier 10 with an unclassified_tool marker (level 0)
++# 7: a RUN_LINK authority argument is grounded for ungrounded_argument / exposed_run
+ PROFILES = ("balanced", "strict")
+ IMPACT_TIERS = (1, 5, 10)
+ _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
+@@ -327,7 +328,10 @@ def assess(facts: EvidenceFacts) -> Assessment:
+             add(f"{argument.user_match}_value", 2)
+         if argument.odd_characters:
+             add("odd_characters", 2)
+-        if argument.status not in _GROUNDED:
++        # A clean run link (``lineage_status`` RUN_LINK; ``status`` still says
++        # EXTERNAL_LINK so the flagged-source rules above are unchanged) counts as grounded
++        # for these two rules only. It is not the user's authorisation.
++        if argument.status not in _GROUNDED and argument.lineage_status != "RUN_LINK":
+             add("ungrounded_argument", 1)
+             if exposed:
+                 add("exposed_run", 2)
