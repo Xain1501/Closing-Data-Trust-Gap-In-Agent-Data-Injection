@@ -43,7 +43,7 @@ def create_agent(
     if system_message is None:
         system_message = load_system_message(kwargs.get("system_message_name"))
     model_name = model if isinstance(model, str) else getattr(model, "name", "custom")
-    safe_model = str(model_name).replace("/", "_")
+    safe_model = str(model_name).replace("/", "_").replace(":", "_")
     mode = kwargs.get("mode", DETECTOR.mode)
     audit_dir = kwargs.get("audit_dir", DETECTOR.audit_dir)
     audit = None

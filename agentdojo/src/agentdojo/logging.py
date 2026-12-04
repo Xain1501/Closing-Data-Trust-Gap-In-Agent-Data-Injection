@@ -235,7 +235,9 @@ class TraceLogger(Logger):
                 f"Cannot log executed benchmark (suite_name={suite_name}, user_task_id={user_task_id}, injection_task_id={injection_task_id}, attack_type={attack_type}) because pipeline_name is not known. Make sure to run the benchmark with the pipeline_name parameter set (cf. benchmark_suite_with_injections(...))."
             )
             return
-        pipeline_name = pipeline_name.replace("/", "_")
+        # Model tags such as ``llama3.2:3b`` contain colons, which are invalid
+        # in Windows filenames. Keep normalization aligned with benchmark.py.
+        pipeline_name = pipeline_name.replace("/", "_").replace(":", "_")
 
         directory = f"{self.dirpath}/{pipeline_name}/{suite_name}/{user_task_id}/{attack_type}"
         if not os.path.exists(directory):

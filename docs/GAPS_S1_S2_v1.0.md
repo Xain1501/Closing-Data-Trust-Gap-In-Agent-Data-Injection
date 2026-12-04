@@ -68,10 +68,12 @@ and stage 2 stays in shadow mode.
 - **Dataset:** `src/dataset-retrain-v03/adi30_live_cases.jsonl` holds 26 rows from the 30-case
   live suite, which was meant to stay separate from the training data. Decide whether it stays.
 
-### Out of scope for now
+### LangGraph adapter follow-up
 
-- **A6:** the LangGraph adapter has no reviewer path. Port `AnswerCheck._ask` when LangGraph is
-  back in scope.
+- **A6:** resolved in the LangGraph adapter. Final-answer matches use the shared graded matcher
+  and reviewer protocol; answer review events use `answer:<run>` and audit failures deny the
+  answer. LangGraph runs now start their audit when invocation begins and close it on errors.
+  See `src/clone/adapters/langgraph_agent.py` and `tests/clone/test_langgraph_adapter.py`.
 
 ## Changes to audit records
 

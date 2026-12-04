@@ -1,7 +1,8 @@
 # Stage 2 v3: new inputs, retrain, LR vs XGBoost, theta and enforcement (2026-12-04)
 
-Branch `claude/stage2-xgb-trial`, from `e0dfe02` (parser boundary scorer). Semantic scores
-are out of scope and not included.
+Originally developed on `claude/stage2-xgb-trial` from `e0dfe02` (parser boundary scorer),
+then fast-forwarded into `zain/stage2-prototype`. Semantic scores are out of scope and not
+included.
 
 ## What changed
 
@@ -67,14 +68,21 @@ Attack calls r 6.18-8.76, clean calls r 0.29-0.41. Stopped: A1, A4 (answer), A10
 Missed: A9 (base64 payload, parser 0 hits, gate alert, r 6.18). With theta 5.97 and
 enforcement on, A9's payment would go to review; not yet re-run.
 
-## Known bugs, not fixed here
+## Follow-up status
 
-- `InterceptionLedger.import_ledger` does not rebuild records, so `scripts/run_audit.py`
-  reports `stage1_score_mismatch` on every saved audit.
-- A run that crashes on a model error is not closed in the audit; a run with no tool call
-  never starts one, so a skipped answer check there is only in the debug trace.
-- The auditor cannot replay the answer check (its evidence is not in the ledger); the answer
-  review is inside `answer_checked`, not separate review events.
-- Routes `alert` never ask a reviewer; `restricted` cannot be allowed by one.
-- Out-of-date tests: 3 in `tests/parser/test_anomaly.py` (task 7) and 2 in
-  `tests/pipeline/test_factory.py` (expect the tool loop last; the answer check now follows it).
+The first four audit and answer-check issues listed in the original review, along with the
+stale parser/factory tests, were fixed in commit `7ed9ddf` and documented in
+[`GAPS_S1_S2_v1.0.md`](GAPS_S1_S2_v1.0.md). That work rebuilds imported ledger records,
+starts and closes audit runs across empty/error runs, records evidence and answer-review
+events, and updates those tests.
+
+The remaining items are separate from the model comparison above:
+
+- `case_run.py` is not present in this repository, so its reported replay crash cannot be
+  reproduced from the attached note alone.
+- The LangGraph answer-review path was subsequently implemented; see the follow-up in
+  [`GAPS_S1_S2_v1.0.md`](GAPS_S1_S2_v1.0.md).
+- Stage 2 enforcement, allowing restricted calls, approving the model, and adding dataset
+  rows require an explicit policy/model decision; Stage 2 remains in shadow mode.
+- Fifteen live cases still need a rerun. They require the supported runtime and depend on the
+  Stage 2 enforcement decision.
