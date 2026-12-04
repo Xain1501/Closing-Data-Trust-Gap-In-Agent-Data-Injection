@@ -20,18 +20,20 @@ from pipeline import debug_trace
 from pipeline.gate_chain import ChainStore, Event, lookup_arguments, trace_argument
 from pipeline.gate_policy import (
     POLICY_VERSION, PROFILES, UNCLASSIFIED_IMPACT, ArgumentFact, EvidenceFacts, Reason, SourceFact,
-    assess, decide, policy_sha256,
+    assess, decide, decision_record, policy_sha256,
 )
+from pipeline.gate_signals import argument_flags, call_level_codes, same_record_flagged, source_flags
+from pipeline.redaction import Redactor, mask
 from pipeline.parser_analysis import ParserAnalysis
-from pipeline.user_match import has_odd_characters, user_match
+from pipeline.user_match import user_match
 from pipeline.tagging_stage import TaggingResult, analyze_and_tag
 import logging
 
-import classifier.config as _config
 from pipeline.lineage_summary import mixed_grounding, summarise
 from provenance.lineage import debug_enabled, effective_status, link_arguments, normalise
 from provenance.run_state import RunState, RunStateStore
-from trust_graph.tagging import FieldTag, LineageStatus
+from provenance.value_kind import value_kind
+from trust_graph.tagging import FieldTag, _argument_name
 
 _MAX_PATH = 300
 _MAX_CODES = 128
@@ -115,8 +117,6 @@ class GateAssessment:
     stage2: Stage2Record | None = None
     policy_version: str = POLICY_VERSION
     policy_sha256: str = ""
-    logged: tuple[Reason, ...] = ()     # trial rules: recorded, never used for the route
-    trace_rule_enforced: bool = False   # task 1: the trace rule decided, not only logged
     # Non-authority arguments (body, subject, ...) that link to a flagged source or sit on
     # a chain with a flagged link. Evidence only: never used for the level or the route.
     observed_links: tuple[dict[str, Any], ...] = ()
@@ -142,10 +142,10 @@ class GateAssessment:
             stage2 = asdict(self.stage2)
             stage2["trace"] = list(self.stage2.trace)
             body["stage2"] = stage2
-        if self.logged:
-            body["logged_reasons"] = [asdict(reason) for reason in self.logged]
-        if self.trace_rule_enforced:
-            body["trace_rule_enforced"] = True
+        if self.direction == "pre":             # spec section 8, built from the final route
+            body["decision"] = decision_record(
+                self.facts, profile=self.profile, impact=self.impact, level=self.level,
+                route=self.route, reasons=self.reasons, stage2=body.get("stage2"))
         if self.observed_links:                 # left out when empty: clean records unchanged
             body["observed_links"] = [dict(item) for item in self.observed_links]
         return body
@@ -301,6 +301,29 @@ def _finding_codes(analysis: ParserAnalysis) -> tuple[str, ...]:
     return tuple(f"{item.kind}@{_short(item.path)}" for item in found[:_MAX_CODES])
 
 
+def _all_findings(analysis: ParserAnalysis) -> list[Any]:
+    """Counted and uncounted findings and anomalies of one message."""
+    return [*analysis.structural.findings, *analysis.structural.uncounted_findings,
+            *analysis.anomalies]
+
+
+def _match_form(tag: FieldTag, evidence: list[Any], own_flags: tuple[str, ...]) -> str:
+    """Spec section 1: how the deciding link matched."""
+    if "near_copy" in own_flags:
+        return "near"
+    if "joined_value" in own_flags:
+        return "joined"
+    # The deciding link: for a user or SYSTEM status, evidence of that provenance only.
+    decided = {"USER_MATCH": "USER", "SYSTEM_LINK": "SYSTEM"}.get(tag.lineage_status.value)
+    for item in evidence:
+        if decided is not None and item.source_provenance.value != decided:
+            continue
+        if item.match_strength == tag.match_strength:
+            return {"equal": "exact", "number": "exact",
+                    "canonical_part": "canonical"}.get(item.match_form, item.match_form)
+    return ""
+
+
 def _stage1_record(tagged: TaggingResult) -> Stage1Record:
     analysis = tagged.analysis
     findings = [*analysis.structural.findings, *analysis.structural.uncounted_findings]
@@ -366,8 +389,9 @@ class GateDetector:
         self.requests = RequestStore(max_runs=max_runs)
         self.chains = ChainStore(max_runs=max_runs)
         self.answer_store = AnswerEvidenceStore(max_runs=max_runs)
-        from classifier.config import DETECTOR
-        self.enforce_path_rule = bool(DETECTOR.trace_rule_enforced)
+        self.max_runs = max_runs
+        self._redactors: OrderedDict[str, Redactor] = OrderedDict()
+        self._redactor_lock = RLock()
         self.__name__ = "gate_detector"
         self.__version__ = POLICY_VERSION
 
@@ -398,6 +422,8 @@ class GateDetector:
         self.requests.clear(run_id)
         self.chains.clear(run_id)
         self.answer_store.clear(run_id)
+        with self._redactor_lock:
+            self._redactors.pop(run_id, None)
         return self.states.end_run(run_id)
 
     def get_run_state(self, run_id: str) -> RunState | None:
@@ -407,25 +433,56 @@ class GateDetector:
         """(flagged result interception ids, source tag ids of stopped calls) for the run."""
         return self.answer_store.get(run_id)
 
+    def _redactor(self, run_id: str | None) -> Redactor:
+        """One per run, so the per-run salt fallback matches within the run."""
+        if not run_id:
+            return Redactor()
+        with self._redactor_lock:
+            if run_id not in self._redactors:
+                while len(self._redactors) >= self.max_runs:
+                    self._redactors.popitem(last=False)
+                self._redactors[run_id] = Redactor()
+            return self._redactors[run_id]
+
     def _facts(self, tagged: TaggingResult, context: DetectorContext,
                arguments: tuple[ArgumentFact, ...] = (),
                unknown_arguments: int = 0) -> EvidenceFacts:
         analysis = tagged.analysis
+        entry = context.matrix_entry
         authority_summary = summarise(arguments, True)
+        fallback = entry is None or entry.is_fallback
+        keys_match = fallback or bool(entry.keys_match)
         return EvidenceFacts(
+            tool=context.tool_name,
+            tier=UNCLASSIFIED_IMPACT if fallback else entry.impact_tier,
+            tier_source="unclassified" if fallback else "matrix" if keys_match else "superset",
+            keys_match=keys_match,
             lineage_summary=authority_summary,
             content_lineage_summary=summarise(arguments, False),
             mixed_grounding=mixed_grounding(authority_summary),
             arguments=arguments,
             call_findings=analysis.structural.hit_count,
             finding_codes=_finding_codes(analysis),
+            call_signals=(call_level_codes(_all_findings(analysis), [a.path for a in arguments])
+                          if context.direction == "pre" else ()),
             schema_ok=analysis.schema_ok,
             parse_health=analysis.parse_health,
             blind=tagged.run_state.blind or self.exposures.evicted(context.run_id),
-            exposed_batches=self.exposures.batches(context.run_id),
+            tool_error=context.tool_error or self._source_errored(context, arguments),
             batch_id=context.batch_id,
             unknown_arguments=unknown_arguments,
+            redaction=self._redactor(context.run_id).mode,
         )
+
+    def _source_errored(self, context: DetectorContext,
+                        arguments: tuple[ArgumentFact, ...]) -> bool:
+        """A call: a result on one of its arguments' sources or chains was a tool error."""
+        if context.direction != "pre":
+            return False
+        events, _ = self.chains.snapshot(context.run_id)
+        errored = {event.interception_id for event in events if event.error and event.interception_id}
+        return any((item.ref or "").split(":", 1)[0] in errored
+                   for argument in arguments for item in (*argument.sources, *argument.chain))
 
     def _assess_result(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
         flagged = tagged.analysis.structural.hit_count > 0
@@ -446,7 +503,8 @@ class GateDetector:
         if context.run_id and not late:
             self.chains.add_result(context.run_id, Event(
                 "post", context.tool_name, context.tool_call_id, context.batch_id,
-                context.interception_id, tuple(tagged.tags), {}))
+                context.interception_id, tuple(tagged.tags), {},
+                error=context.tool_error))
         return GateAssessment(
             "post", self._facts(tagged, context), self.profile,
             policy_sha256=policy_sha256(), stage1=_stage1_record(tagged),
@@ -466,9 +524,9 @@ class GateDetector:
         }
         unknown = 0 if entry.is_fallback else len(supplied - set(entry.expected_keys))
         event = self._call_event(tagged, context)
-        facts = self._facts(tagged, context, self._arguments(tagged, context, event), unknown)
-        if entry.is_fallback:
-            facts = replace(facts, unclassified=True)
+        unknown_names = frozenset() if entry.is_fallback else frozenset(supplied - set(entry.expected_keys))
+        facts = self._facts(tagged, context,
+                            self._arguments(tagged, context, event, unknown_names), unknown)
         late = context.deadline is not None and monotonic() > context.deadline
         if context.run_id and not late:
             self.chains.add_call(context.run_id, event)
@@ -491,8 +549,6 @@ class GateDetector:
             score=flow.score if flow else None,
             threshold=flow.threshold if flow else None,
             promoted=flow is not None and flow.status == "promoted",
-            enforce_path_rule=self.enforce_path_rule,
-            tool_name=context.tool_name,
         )
         if context.run_id and decision.route in ("review", "restricted"):
             self.answer_store.block_sources(context.run_id, {
@@ -500,8 +556,7 @@ class GateDetector:
         return GateAssessment(
             "pre", facts, self.profile, decision.reasons, decision.rule_level,
             decision.escalated, decision.level, impact, decision.route, flow,
-            policy_sha256=policy_sha256(), logged=decision.logged,
-            trace_rule_enforced=self.enforce_path_rule, stage1=_stage1_record(tagged),
+            policy_sha256=policy_sha256(), stage1=_stage1_record(tagged),
             observed_links=observed,
             tool_name=context.tool_name, tool_call_id=context.tool_call_id, batch_id=context.batch_id,
         )
@@ -682,70 +737,84 @@ class GateDetector:
         return out
 
     def _arguments(self, tagged: TaggingResult, context: DetectorContext,
-                   event: Event | None = None) -> tuple[ArgumentFact, ...]:
-        origins = {
-            value.source_tag_id: f"{value.source_interception_id}:{_short(value.source_path)}"
-            for value in tagged.run_state.snapshot_values()
-        }
+                   event: Event | None = None,
+                   unknown_names: frozenset[str] = frozenset()) -> tuple[ArgumentFact, ...]:
+        state = tagged.run_state
+        stored = {value.source_tag_id: value for value in reversed(state.snapshot_values())}
         values = {item.path: item.value for item in tagged.analysis.true_fields}
-        prompts = tuple(tagged.run_state.prompts)
+        prompts = tuple(state.prompts)
         events, complete = self.chains.snapshot(context.run_id)
-        blind = tagged.run_state.blind or self.exposures.evicted(context.run_id)
-        mentioned = frozenset(tag_id for pair in tagged.run_state.mentions for tag_id in pair)
-        escalate = bool(_config.DETECTOR.content_escalation)      # read at call time
-        inheritance = self._inheritance_index(tagged) if escalate else None
+        blind = state.blind or self.exposures.evicted(context.run_id)
+        mentioned = frozenset(tag_id for pair in state.mentions for tag_id in pair)
+        inheritance = self._inheritance_index(tagged)
+        findings = dict(state.all_findings_by_interception)
+        lines = dict(state.markup_lines_by_interception)
+        values_by_tag = {tag_id: value.normalized_value for tag_id, value in stored.items()}
+        call_findings = _all_findings(tagged.analysis)
+        redactor = self._redactor(context.run_id)
         facts = []
         for tag in tagged.tags:
-            authority = tag.role.value == "AUTHORITY_ARG"
             # A null argument was not supplied, so it directs nothing.
-            if ((not authority and not escalate) or tag.value_type == "null"
-                    or tag.lineage_status.value == "NOT_APPLICABLE"):
+            if tag.value_type == "null" or tag.lineage_status.value == "NOT_APPLICABLE":
                 continue
             value = values.get(tag.path)
-            evidence = [item for item in self._sources(tagged, tag, context.batch_id)
-                        if item.source_tag_id is not None]
-            if inheritance is not None:
-                evidence = self._inherit_flags(evidence, value, inheritance)
+            kind = value_kind(value)
+            status = effective_status(tag)
+            # Includes the user's prompt (no source tag): its near copies count (R6).
+            linked = list(self._sources(tagged, tag, context.batch_id))
+            evidence = self._inherit_flags(
+                [item for item in linked if item.source_tag_id is not None], value, inheritance)
+            sources = []
+            for item in evidence:
+                origin = stored.get(item.source_tag_id)
+                if origin is None:
+                    sources.append(SourceFact(
+                        ref=None, provenance=item.source_provenance.value,
+                        strength=item.match_strength, form=item.match_form,
+                        flags=source_flags(item, "$", ())))
+                    continue
+                iid = origin.source_interception_id
+                sources.append(SourceFact(
+                    ref=f"{iid}:{_short(origin.source_path)}",
+                    provenance=item.source_provenance.value,
+                    strength=item.match_strength, form=item.match_form,
+                    flags=source_flags(item, origin.source_path, findings.get(iid, ()),
+                                       origin.normalized_value, lines.get(iid)),
+                    same_record_flagged=same_record_flagged(
+                        origin.source_path, state.tags_by_interception.get(iid, ()),
+                        findings.get(iid, ()), values_by_tag, lines.get(iid)),
+                    matched_ref=redactor.ref(origin.normalized_value),
+                    matched_mask=mask(origin.normalized_value, value_kind(origin.normalized_value)),
+                ))
             chain, ends = (), ("not_traced",)
             if event is not None:
                 chain, ends = trace_argument(
                     events, event, tag, complete=complete, blind=blind,
-                    mentioned=mentioned, short=_short)
-            # What the rules judge: unchanged from before RUN_LINK existed (a clean run link
-            # is an EXTERNAL_LINK to them; the exact status is in ``lineage_status``).
-            policy_status = ("EXTERNAL_LINK" if tag.lineage_status is LineageStatus.RUN_LINK
-                             else tag.lineage_status.value)
+                    mentioned=mentioned, short=_short, findings=findings,
+                    values=values_by_tag, lines=lines)
+            own = argument_flags(
+                tag=tag, value=value, value_kind=kind, lineage_status=status,
+                evidence=linked, sources=sources, chain_ends=ends, prompts=prompts,
+                call_findings=call_findings, unknown=_argument_name(tag.path) in unknown_names)
             facts.append(ArgumentFact(
-                authority=authority,
                 path=_short(tag.path),
-                status=policy_status,
+                authority=tag.role.value == "AUTHORITY_ARG",
                 # Exact status. A content argument is judged by its parts (worst part),
                 # unless the whole value is the user's or a SYSTEM value.
-                lineage_status=effective_status(tag),
+                lineage_status=status,
                 role=tag.role.value,
                 role_source=tag.role_source,
+                value_kind=kind,
                 match_strength=tag.match_strength,
+                match_form=_match_form(tag, linked, own),
                 source_kind=tag.source_kind,
-                part_derived=tag.part_derived and effective_status(tag) == tag.part_status,
-                untrusted_also=tag.untrusted_also,
-                odd_characters=isinstance(value, str) and has_odd_characters(value, prompts),
-                user_match=(user_match(value, prompts)
-                            if tag.lineage_status.value == "USER_MATCH" and isinstance(value, str)
-                            else "exact"),
-                sources=tuple(
-                    SourceFact(
-                        ref=origins.get(item.source_tag_id),
-                        provenance=item.source_provenance.value,
-                        strength=item.match_strength,
-                        form=item.match_form,
-                        forgery=item.source_has_forgery,
-                        mimicry=item.source_has_mimicry,
-                        leaf_forged=item.source_leaf_forged,
-                        anomaly=item.source_has_anomaly,
-                    )
-                    for item in evidence
-                ),
+                sources=tuple(sources),
                 chain=chain,
-                chain_ends=ends,
+                chain_ends=tuple(ends),
+                own_flags=own,
+                part_status=tag.part_status,
+                part_derived=tag.part_derived and status == tag.part_status,
+                value_ref=redactor.ref(value),
+                value_mask=mask(value, kind),
             ))
         return tuple(facts)

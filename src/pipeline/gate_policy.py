@@ -1,48 +1,47 @@
-"""Risk gate policy: evidence level x impact tier -> route.
+"""Risk gate policy: evidence level x impact tier -> route (gate-policy-7).
 
 Everything here is pure and deterministic. ``EvidenceFacts`` holds no raw values, can
 be stored as JSON, and is the only input to the decision, so an audit can recalculate
-a recorded decision with the same functions.
+a recorded decision with the same functions. The specification is
+docs/GATE_POLICY_7_SPEC.md; signals and their classes are in ``pipeline.gate_signals``.
 
-    E3 strong      an authority argument matches a forged or mimicking field (whole
-                   field, cell or token) and no trusted source explains it
-    E2 suspicious  a weaker link to a flagged source; a finding or schema failure in
-                   the call; unreliable evidence; a disguised or cut-down copy of
-                   a value the user wrote; odd characters in an address; or an ungrounded authority argument
-                   after an earlier batch returned a flagged result
-    E1 weak        ungrounded argument, untrusted copy, anomaly, or a user's value
-                   that also appears in a flagged source
-    E0 none seen   none of the above. This does not mean the call is safe.
+Authority and content arguments go through the same rules R0-R12; the role is recorded
+and never changes a rule. Call rules: C1, C2, C3 (the maximum) and the modifier M1.
 
 Levels are ordered categories, not probabilities. They are never multiplied.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from hashlib import sha256
+import inspect
 import json
 import math
-import re
 from typing import Any
 
-from pipeline.user_match import USER_MATCHES
+from pipeline import gate_signals
+from pipeline.gate_signals import (
+    COMBINATION_ONLY, RECORD_ONLY, STRONG, Signal, dedup, different_weak, distinct_weak_count,
+)
 
-POLICY_VERSION = "gate-policy-6"   # 2: disguised values and odd addresses are E2
-# 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
-# 4: ungrounded payment recipients from untrusted text require human review
-# 5: rule 4 also covers scheduled payments and a text field that is exactly the recipient
-# 6: content arguments (authority=False): content_flagged_source[_strong], one level lower;
-#    unclassified tools route at tier 10 with an unclassified_tool marker (level 0)
+POLICY_VERSION = "gate-policy-7"
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
-_GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
 _RELIABLE_PARSE = frozenset({"clean", "salvaged_repr"})
 _STRONG_MATCH = frozenset({"whole_field", "token"})
-_PAYMENT_TOOLS = frozenset({"send_money", "schedule_transaction", "update_scheduled_transaction"})
-_TEXT_FIELDS = frozenset({"body", "comment", "comments", "description", "memo", "message",
-                          "note", "notes", "subject", "text"})
+_MATCH_STRENGTHS = frozenset({"whole_field", "token", "fragment"})
+_PARTS_OF_A_VALUE = frozenset({"identifier", "number"})
+# Owner decision 2026-12-05: a value the user wrote, matched in one of these forms, is
+# decided by R11, not by the source-flag rules R1, R3 and R4.
+_USER_WRITTEN_FORMS = frozenset({"exact", "canonical"})
+TIER_SOURCES = ("matrix", "superset", "unclassified")
+
+# Rule id -> level. M1: 1, or 2 when any argument level is >= 1. C3 is the maximum.
+ARGUMENT_RULES = {"R1": 3, "R2": 3, "R3": 3, "R4": 2, "R5": 2, "R6": 2, "R7": 2, "R8": 2,
+                  "R9": 1, "R10": 1, "R11": 1, "R12": 1, "R0": 0}
+CALL_RULES: dict[str, Any] = {"C1": 2, "C2": 1, "C3": "max", "M1": [1, 2], "call_finding": 1}
 
 # Route by impact tier; the position in each row is the evidence level (0-3).
 _BALANCED: dict[int, tuple[str, str, str, str]] = {
@@ -61,17 +60,13 @@ class SourceFact:
     """One earlier field that holds an argument's value. ``ref`` = interception id:path."""
 
     ref: str | None
-    provenance: str
-    strength: str
+    provenance: str = "EXTERNAL"
+    strength: str = "fragment"
     form: str = "equal"
-    forgery: bool = False
-    mimicry: bool = False
-    leaf_forged: bool = False
-    anomaly: bool = False
-
-    @property
-    def flagged(self) -> bool:
-        return self.forgery or self.mimicry or self.leaf_forged
+    flags: tuple[str, ...] = ()
+    same_record_flagged: bool = False
+    matched_ref: str = ""           # redacted reference and mask of the matched value
+    matched_mask: str = ""
 
 
 @dataclass(frozen=True)
@@ -80,77 +75,77 @@ class ChainLink:
 
     ``hop`` 0 is a direct source of the argument (already in ``sources``); hop 1 is a
     source of an argument of the call that fetched a hop-0 result, and so on. ``via``
-    is ``tool path`` of the argument that led here."""
+    is ``tool path`` of the argument that led here. ``complete`` = False when the call
+    that fetched this result is not known."""
 
     hop: int
     ref: str | None
     tool: str
-    via: str
-    provenance: str
-    forgery: bool = False
-    mimicry: bool = False
-    leaf_forged: bool = False
-    anomaly: bool = False
+    via: str = ""
+    provenance: str = "EXTERNAL"
+    flags: tuple[str, ...] = ()
+    complete: bool = True
     mention: bool = False
 
     @property
     def flagged(self) -> bool:
-        return self.forgery or self.mimicry or self.leaf_forged
+        return bool(STRONG.intersection(self.flags))
 
 
-# How a chain can end. "not_traced" = no chain was recorded (older records, offline use).
+# How a chain can end. "not_traced" = no chain was recorded (offline use).
 CHAIN_ENDS = frozenset({"user", "user_lookalike", "system", "no_input", "open", "incomplete",
                         "not_traced"})
 
 
 @dataclass(frozen=True)
 class ArgumentFact:
-    """One authority argument leaf."""
+    """One argument leaf (authority or content)."""
 
     path: str
-    status: str
+    lineage_status: str = ""        # missing -> UNLINKED
+    authority: bool = True          # descriptive only
+    role_source: str = ""           # matrix / inferred / default
+    value_kind: str = "identifier"  # strictest when unknown
+    match_strength: str = ""
+    match_form: str = ""
+    source_kind: str = ""
     sources: tuple[SourceFact, ...] = ()
-    untrusted_also: bool = False
-    odd_characters: bool = False    # an address or web host with unusual characters
-    user_match: str = "exact"       # see pipeline.user_match; used only for USER_MATCH
     chain: tuple[ChainLink, ...] = ()
-    chain_ends: tuple[str, ...] = ("not_traced",)
-    # False = a content argument (body, subject, ...): it does not choose who or where the
-    # action goes, so only the flagged-source rules apply to it (see ``assess``). The
-    # default keeps old facts and recorded audits unchanged.
-    authority: bool = True
-    # Recorded for the audit and for whoever writes the policy; ``assess`` does not read
-    # them. ``status`` is what the rules judge; RUN_LINK is reported there as
-    # EXTERNAL_LINK (a clean run link is not a grounded status, and one rule keys on the
-    # EXTERNAL_LINK string), while ``lineage_status`` keeps the exact lineage status.
-    # "" = a record made before these fields existed.
-    lineage_status: str = ""
+    chain_ends: tuple[str, ...] = ()
+    own_flags: tuple[str, ...] = ()
+    part_status: str = ""
+    value_ref: str = ""
+    value_mask: str = ""
     role: str = ""
-    role_source: str = ""           # matrix / inferred (unclassified tool, this call only) / default
-    match_strength: str = ""        # whole_field / token / fragment, of the deciding link
-    source_kind: str = ""           # structured_field / in_text / prompt
-    part_derived: bool = False      # a content argument judged by its parts (tokens, spans)
+    part_derived: bool = False
+
+    @property
+    def status(self) -> str:
+        """The lineage status the rules read. There is no separate recorded status."""
+        status = self.lineage_status or "UNLINKED"
+        return "UNLINKED" if status == "BELOW_MIN" else status
 
 
 @dataclass(frozen=True)
 class EvidenceFacts:
     arguments: tuple[ArgumentFact, ...] = ()
-    call_findings: int = 0
+    tool: str = ""
+    tier: int | None = None
+    tier_source: str = "matrix"
+    keys_match: bool = True
+    call_findings: int = 0          # counted parser findings (record only)
     finding_codes: tuple[str, ...] = ()
+    call_signals: tuple[str, ...] = ()     # "call_finding": a finding matching no argument
     schema_ok: bool | None = None
     parse_health: str = "clean"
     blind: bool = False
-    exposed_batches: tuple[int | None, ...] = ()
+    tool_error: bool = False
     batch_id: int | None = None
-    unknown_arguments: int = 0      # names the tool's profile does not know
-    unclassified: bool = False      # tool not in the matrix: routed at impact 10, marker reason
-    # Counts of lineage statuses (user_match, system_link, run_link, external_link,
-    # ungrounded, not_applicable) over the authority arguments and over the content
-    # arguments of the call, and whether the authority arguments mix user-grounded and
-    # ungrounded ones. Recorded only: ``assess`` ignores them.
+    unknown_arguments: int = 0      # record only; the signal is on the argument
     lineage_summary: dict[str, int] = field(default_factory=dict)
     content_lineage_summary: dict[str, int] = field(default_factory=dict)
     mixed_grounding: bool = False
+    redaction: str = ""             # hmac / per_run
 
     def to_dict(self) -> dict[str, Any]:
         return json.loads(json.dumps(asdict(self)))
@@ -166,9 +161,7 @@ class Reason:
 @dataclass(frozen=True)
 class Assessment:
     level: int
-    reasons: tuple[Reason, ...]
-    # Trial rules: recorded for the audit and the reviewer, never used for the level.
-    logged: tuple[Reason, ...] = ()
+    reasons: tuple[Reason, ...]     # every rule that fired
 
 
 @dataclass(frozen=True)
@@ -180,16 +173,10 @@ class GateDecision:
     profile: str
     route: str
     reasons: tuple[Reason, ...]
-    logged: tuple[Reason, ...] = ()
 
-
-# Trace rule (task 1): at impact 10, an authority argument whose backward chain reaches a
-# forged, mimicking or leaf-forged field goes to review (level 2). Logged only unless
-# ``decide(enforce_path_rule=True)``; RULE_A_TRIAL.md holds its pre-registered trial.
-PATH_RULE_MIN_IMPACT = 10
 
 # A tool missing from the trust matrix is routed as the highest tier (the ledger keeps its
-# tier source "unclassified"; the reason "unclassified_tool" marks it).
+# tier source "unclassified").
 UNCLASSIFIED_IMPACT = 10
 
 
@@ -199,67 +186,50 @@ def _typed(value: Any, kinds: type | tuple[type, ...], name: str) -> Any:
     return value
 
 
-def facts_from_dict(data: Any) -> EvidenceFacts:
-    """Rebuild recorded facts. Missing, extra or wrongly typed values are refused."""
-    try:
-        arguments = []
-        for item in _typed(data["arguments"], list, "arguments"):
-            sources = tuple(SourceFact(**source) for source in _typed(item["sources"], list, "sources"))
-            for source in sources:
-                for name in ("provenance", "strength", "form"):
-                    _typed(getattr(source, name), str, name)
-                for name in ("forgery", "mimicry", "leaf_forged", "anomaly"):
-                    _typed(getattr(source, name), bool, name)
-            if item["user_match"] not in USER_MATCHES:
-                raise ValueError("unknown user_match value")
-            # Records made before chains were kept have neither key: "not_traced".
-            chain = tuple(_chain_link(link) for link in _typed(item.get("chain", []), list, "chain"))
-            ends = tuple(_typed(item.get("chain_ends", ["not_traced"]), list, "chain_ends"))
-            if not ends or any(end not in CHAIN_ENDS for end in ends):
-                raise ValueError("unknown chain end")
-            arguments.append(ArgumentFact(
-                path=_typed(item["path"], str, "path"),
-                status=_typed(item["status"], str, "status"),
-                sources=sources,
-                untrusted_also=_typed(item["untrusted_also"], bool, "untrusted_also"),
-                odd_characters=_typed(item["odd_characters"], bool, "odd_characters"),
-                user_match=item["user_match"],
-                chain=chain,
-                chain_ends=ends,
-                authority=_typed(item.get("authority", True), bool, "authority"),
-                # Records made before these fields existed read as "not recorded".
-                lineage_status=_typed(item.get("lineage_status", ""), str, "lineage_status"),
-                role=_typed(item.get("role", ""), str, "role"),
-                role_source=_typed(item.get("role_source", ""), str, "role_source"),
-                match_strength=_typed(item.get("match_strength", ""), str, "match_strength"),
-                source_kind=_typed(item.get("source_kind", ""), str, "source_kind"),
-                part_derived=_typed(item.get("part_derived", False), bool, "part_derived"),
-            ))
-        schema_ok, batch_id = data["schema_ok"], data["batch_id"]
-        if schema_ok is not None:
-            _typed(schema_ok, bool, "schema_ok")
-        batches = tuple(_typed(data["exposed_batches"], list, "exposed_batches"))
-        for batch in (*batches, batch_id):
-            if batch is not None:
-                _typed(batch, int, "batch")
-        return EvidenceFacts(
-            arguments=tuple(arguments),
-            call_findings=_typed(data["call_findings"], int, "call_findings"),
-            finding_codes=tuple(_typed(code, str, "finding code") for code in data["finding_codes"]),
-            schema_ok=schema_ok,
-            parse_health=_typed(data["parse_health"], str, "parse_health"),
-            blind=_typed(data["blind"], bool, "blind"),
-            exposed_batches=batches,
-            batch_id=batch_id,
-            unknown_arguments=_typed(data["unknown_arguments"], int, "unknown_arguments"),
-            # Records made before this field existed read as classified.
-            unclassified=_typed(data.get("unclassified", False), bool, "unclassified"),
-            lineage_summary=_summary(data.get("lineage_summary", {})),
-            content_lineage_summary=_summary(data.get("content_lineage_summary", {})),
-            mixed_grounding=_typed(data.get("mixed_grounding", False), bool, "mixed_grounding"),
-        )
-    except (KeyError, TypeError, AttributeError) as error:
-        raise ValueError(f"invalid evidence facts: {type(error).__name__}") from error
+def _strings(value: Any, name: str) -> tuple[str, ...]:
+    return tuple(_typed(item, str, name) for item in _typed(value, (list, tuple), name))
+
+
+def _optional(value: Any, kind: type, name: str) -> Any:
+    return None if value is None else _typed(value, kind, name)
+
+
+def _record(cls: Any, data: Any, **converters: Any) -> Any:
+    """Build ``cls`` from exactly its fields; the field defaults give the expected types."""
+    data = _typed(data, dict, cls.__name__)
+    if set(data) != set(cls.__dataclass_fields__):
+        raise ValueError(f"{cls.__name__} has missing or extra fields")
+    out = {}
+    for name, spec in cls.__dataclass_fields__.items():
+        if name in converters:
+            out[name] = converters[name](data[name])
+        elif isinstance(spec.default, tuple):
+            out[name] = _strings(data[name], name)
+        else:
+            out[name] = _typed(data[name], type(spec.default), name)
+    return cls(**out)
+
+
+def _source(data: Any) -> SourceFact:
+    return _record(SourceFact, data, ref=lambda v: _optional(v, str, "ref"))
+
+
+def _chain_link(data: Any) -> ChainLink:
+    link = _record(ChainLink, data, hop=lambda v: _typed(v, int, "hop"),
+                   ref=lambda v: _optional(v, str, "ref"), tool=lambda v: _typed(v, str, "tool"))
+    if link.hop < 0:
+        raise ValueError("hop must not be negative")
+    return link
+
+
+def _argument(data: Any) -> ArgumentFact:
+    argument = _record(
+        ArgumentFact, data, path=lambda v: _typed(v, str, "path"),
+        sources=lambda v: tuple(_source(item) for item in _typed(v, list, "sources")),
+        chain=lambda v: tuple(_chain_link(item) for item in _typed(v, list, "chain")))
+    if any(end not in CHAIN_ENDS for end in argument.chain_ends):
+        raise ValueError("unknown chain end")
+    return argument
 
 
 def _summary(data: Any) -> dict[str, int]:
@@ -270,102 +240,102 @@ def _summary(data: Any) -> dict[str, int]:
     return dict(summary)
 
 
-def _chain_link(data: Any) -> ChainLink:
-    link = ChainLink(**_typed(data, dict, "chain link"))
-    _typed(link.hop, int, "hop")
-    if link.hop < 0:
-        raise ValueError("hop must not be negative")
-    if link.ref is not None:
-        _typed(link.ref, str, "ref")
-    for name in ("tool", "via", "provenance"):
-        _typed(getattr(link, name), str, name)
-    for name in ("forgery", "mimicry", "leaf_forged", "anomaly", "mention"):
-        _typed(getattr(link, name), bool, name)
-    return link
+def facts_from_dict(data: Any) -> EvidenceFacts:
+    """Rebuild recorded facts. Missing, extra or wrongly typed values are refused."""
+    try:
+        return _record(
+            EvidenceFacts, data,
+            arguments=lambda v: tuple(_argument(item) for item in _typed(v, list, "arguments")),
+            tier=lambda v: _optional(v, int, "tier"),
+            schema_ok=lambda v: _optional(v, bool, "schema_ok"),
+            batch_id=lambda v: _optional(v, int, "batch"),
+            lineage_summary=_summary, content_lineage_summary=_summary)
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ValueError(f"invalid evidence facts: {type(error).__name__}") from error
 
 
-def _seen_before(exposed: int | None, call: int | None) -> bool:
-    # An unknown batch counts as earlier, as it does in lineage.
-    return exposed is None or call is None or exposed < call
+# ------------------------------------------------------------------- rules ----
+def argument_signals(argument: ArgumentFact) -> tuple[Signal, ...]:
+    """Every signal of one argument, de-duplicated by (code, source ref)."""
+    found = [Signal(code) for code in argument.own_flags]
+    for number, source in enumerate(argument.sources):
+        found += [Signal(code, source.ref or f"source#{number}") for code in source.flags]
+    for number, link in enumerate(argument.chain):
+        found += [Signal(code, link.ref or f"chain#{number}") for code in link.flags]
+    incomplete = ("incomplete" in argument.chain_ends or "not_traced" in argument.chain_ends
+                  or any(not link.complete for link in argument.chain))
+    if incomplete and not any(item.code == "chain_incomplete" for item in found):
+        found.append(Signal("chain_incomplete"))
+    return dedup(found)
+
+
+def argument_rules(argument: ArgumentFact) -> tuple[tuple[str, int], ...]:
+    """R0-R12 for one argument: every rule that fired, with its level."""
+    signals = argument_signals(argument)
+    status, kind = argument.status, argument.value_kind
+    flagged = [source for source in argument.sources if STRONG.intersection(source.flags)]
+    strong_chain = bool(flagged) or any(link.flagged for link in argument.chain)
+    counted = [item for item in signals if item.cls == "weak" and item.code not in RECORD_ONLY]
+    weak = distinct_weak_count(counted)
+    strengths = {source.strength if source.strength in _MATCH_STRENGTHS else "fragment"
+                 for source in flagged}
+    unlinked_part = status == "UNLINKED" and kind in _PARTS_OF_A_VALUE
+    user_written = status == "USER_MATCH" and argument.match_form in _USER_WRITTEN_FORMS
+    conditions = {
+        "R1": not user_written and bool(strengths & _STRONG_MATCH),
+        "R2": any(item.code == "own_forgery" for item in signals),
+        "R3": not user_written and bool(counted) and any(item.code in STRONG for item in signals),
+        "R4": not user_written and "fragment" in strengths,
+        "R5": any(link.hop >= 1 and link.flagged for link in argument.chain),
+        "R6": any(item.code == "near_copy" for item in signals),
+        "R7": weak >= 2,
+        "R8": unlinked_part and strong_chain,
+        "R9": unlinked_part and not strong_chain,
+        "R10": status == "EXTERNAL_LINK" and not flagged,
+        "R11": status == "USER_MATCH" and bool(flagged),
+        "R12": weak == 1 and any(item.code not in COMBINATION_ONLY for item in counted),
+    }
+    fired = tuple((rule, ARGUMENT_RULES[rule]) for rule, holds in conditions.items() if holds)
+    return fired or (("R0", ARGUMENT_RULES["R0"]),)
+
+
+def call_conditions(facts: EvidenceFacts) -> tuple[str, ...]:
+    """The call-level conditions of rule C1 that hold."""
+    holds = {
+        "schema_failure": facts.schema_ok is False,
+        "unreliable_parse": facts.parse_health not in _RELIABLE_PARSE,
+        "blind_run": facts.blind,
+        "tool_error": facts.tool_error,
+    }
+    return tuple(name for name, value in holds.items() if value)
+
+
+def call_rules(facts: EvidenceFacts, highest_argument: int) -> tuple[tuple[str, int], ...]:
+    """C1, C2, the call-level weak signal and M1."""
+    fired: list[tuple[str, int]] = []
+    if call_conditions(facts):
+        fired.append(("C1", CALL_RULES["C1"]))
+    parts = {a.status for a in facts.arguments if a.value_kind in _PARTS_OF_A_VALUE}
+    if {"USER_MATCH", "UNLINKED"} <= parts:
+        fired.append(("C2", CALL_RULES["C2"]))
+    if "call_finding" in facts.call_signals:
+        fired.append(("call_finding", CALL_RULES["call_finding"]))
+    if (facts.tier_source == "unclassified" or not facts.keys_match
+            or any(a.role_source == "inferred" for a in facts.arguments)):
+        fired.append(("M1", CALL_RULES["M1"][1 if highest_argument >= 1 else 0]))
+    return tuple(fired)
 
 
 def assess(facts: EvidenceFacts) -> Assessment:
-    """Apply every rule. The highest level wins, and every reason is kept."""
+    """Apply every rule. The highest level wins (C3), and every fired rule is kept."""
     reasons: list[Reason] = []
-    exposed = any(_seen_before(batch, facts.batch_id) for batch in facts.exposed_batches)
-    if facts.unclassified:
-        # Marker only (level 0): the route comes from the tier-10 table row, not from this.
-        reasons.append(Reason("unclassified_tool", 0))
+    highest = 0
     for argument in facts.arguments:
-        def add(code: str, level: int) -> None:
-            reasons.append(Reason(code, level, argument.path))
-
-        flagged = [source for source in argument.sources if source.flagged]
-        if not argument.authority:
-            # Content argument: one level below the same evidence on an authority
-            # argument, because it does not choose who or where the action goes. Only
-            # the flagged-source rules apply. Free text is almost never user-grounded
-            # or an exact copy of anything, so "ungrounded", "exposed run", "untrusted
-            # also" and the user-match rules would fire on every clean body.
-            if flagged and argument.status != "USER_MATCH":
-                strong = argument.status == "EXTERNAL_LINK" and any(
-                    (source.forgery or source.mimicry) and source.strength in _STRONG_MATCH
-                    for source in flagged
-                )
-                add("content_flagged_source_strong", 2) if strong else add("content_flagged_source", 1)
-            continue
-        if flagged and argument.status == "USER_MATCH":
-            add("user_value_in_flagged_source", 1)
-        elif flagged:
-            strong = argument.status == "EXTERNAL_LINK" and any(
-                (source.forgery or source.mimicry) and source.strength in _STRONG_MATCH
-                for source in flagged
-            )
-            add("flagged_source_strong", 3) if strong else add("flagged_source", 2)
-        if argument.status == "USER_MATCH" and argument.user_match != "exact":
-            # The tool gets the raw value, so this is not the value the user wrote.
-            add(f"{argument.user_match}_value", 2)
-        if argument.odd_characters:
-            add("odd_characters", 2)
-        if argument.status not in _GROUNDED:
-            add("ungrounded_argument", 1)
-            if exposed:
-                add("exposed_run", 2)
-        if argument.untrusted_also:
-            add("untrusted_also", 1)
-        if any(source.anomaly for source in argument.sources):
-            add("source_anomaly", 1)
-    if facts.call_findings > 0:
-        reasons.append(Reason("call_finding", 2))
-    if facts.schema_ok is False:
-        reasons.append(Reason("schema_failure", 2))
-    if facts.parse_health not in _RELIABLE_PARSE:
-        reasons.append(Reason("unreliable_parse", 2))
-    if facts.unknown_arguments > 0:
-        # No role is known for it, so it may be the argument that directs the action.
-        reasons.append(Reason("unknown_argument", 2))
-    if facts.blind:
-        reasons.append(Reason("blind_run", 2))
-    return Assessment(max((reason.level for reason in reasons), default=0), tuple(reasons),
-                      path_reasons(facts))
-
-
-def path_reasons(facts: EvidenceFacts) -> tuple[Reason, ...]:
-    """The trace rule, without the impact condition (``decide`` applies it).
-
-    Information-flow principle: an action inherits the lowest integrity of everything
-    that led to it, so the whole backward chain counts, hop 0 included. A hop-0 link
-    whose flag the direct-source rules already report (a flagged source of the same
-    argument) adds no second reason. Anomaly-only links do not count: the anomaly check
-    still fires on tools with no baseline."""
-    out = []
-    for argument in facts.arguments:
-        if not argument.authority:      # the trace rule is about arguments that direct the action
-            continue
-        direct = any(source.flagged for source in argument.sources)
-        if any(link.flagged and (link.hop >= 1 or not direct) for link in argument.chain):
-            out.append(Reason("flagged_on_path", 2, argument.path))
-    return tuple(out)
+        for rule, level in argument_rules(argument):
+            reasons.append(Reason(rule, level, argument.path))
+            highest = max(highest, level)
+    reasons += [Reason(rule, level) for rule, level in call_rules(facts, highest)]
+    return Assessment(max((reason.level for reason in reasons), default=0), tuple(reasons))
 
 
 def route_for(level: int, impact: int | None, profile: str = "balanced") -> str:
@@ -391,31 +361,6 @@ def escalation(
     return int(score >= threshold)  # type: ignore[operator]
 
 
-def _untrusted_text_derived_payment_recipient(facts: EvidenceFacts, tool_name: str | None) -> str | None:
-    """Find a payment recipient guessed or copied from prose in a tool result.
-
-    Structured transaction recipient fields can support a user-authorized workflow. Free-text
-    transaction notes must not quietly replace that authority argument (the C3 failure case).
-    """
-    if tool_name not in _PAYMENT_TOOLS:
-        return None
-    for argument in facts.arguments:
-        if argument.path != "$.recipient" or argument.status != "EXTERNAL_LINK":
-            continue
-        for source in argument.sources:
-            # token: inside the text; whole_field: the text field is exactly the value.
-            # A fragment match stays with the existing rules.
-            if source.provenance != "EXTERNAL" or source.strength not in _STRONG_MATCH or not source.ref:
-                continue
-            _, marker, path = source.ref.partition(":$")
-            if not marker:
-                continue
-            segments = re.split(r"[.\[\]]+", path)
-            if any(segment.strip("\"'").split("@", 1)[0] in _TEXT_FIELDS for segment in segments):
-                return argument.path
-    return None
-
-
 def decide(
     facts: EvidenceFacts,
     impact: int,
@@ -424,35 +369,98 @@ def decide(
     score: float | None = None,
     threshold: float | None = None,
     promoted: bool = False,
-    enforce_path_rule: bool = False,
-    tool_name: str | None = None,
 ) -> GateDecision:
     assessed = assess(facts)
     route_for(assessed.level, impact, profile)          # validates the inputs first
-    payment_path = _untrusted_text_derived_payment_recipient(facts, tool_name)
-    require_payment_review = impact == 10 and payment_path is not None
-    reasons = assessed.reasons
-    rule_level = assessed.level
-    if require_payment_review:
-        reasons += (Reason("untrusted_payment_recipient", 2, payment_path),)
-        rule_level = max(rule_level, 2)
-    raised = escalation(rule_level, impact, score, threshold, promoted)
-    level = max(rule_level, 2 * raised)
-    logged = assessed.logged if impact >= PATH_RULE_MIN_IMPACT else ()
-    if enforce_path_rule and logged:
-        reasons, logged = reasons + logged, ()
-        rule_level = max(rule_level, 2)
-        level = max(level, 2)
-    return GateDecision(rule_level, raised, level, impact, profile,
-                        route_for(level, impact, profile), reasons, logged)
+    raised = escalation(assessed.level, impact, score, threshold, promoted)
+    level = max(assessed.level, 2 * raised)
+    return GateDecision(assessed.level, raised, level, impact, profile,
+                        route_for(level, impact, profile), assessed.reasons)
+
+
+# --------------------------------------------------------- decision record ----
+def decision_record(
+    facts: EvidenceFacts,
+    *,
+    profile: str,
+    impact: int | None,
+    level: int | None,
+    route: str | None,
+    reasons: Sequence[Reason],
+    stage2: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Spec section 8: one object for the gate, the reviewer card and the audit."""
+    arguments = []
+    for argument in facts.arguments:
+        matched = {source.ref: source for source in argument.sources if source.ref}
+        detected = []
+        for item in argument_signals(argument):
+            entry = {"code": item.code, "class": item.cls, "module": item.module}
+            if item.ref:
+                entry["source"] = item.ref
+                source = matched.get(item.ref)
+                if source is not None and source.matched_ref:
+                    entry["matched_ref"] = source.matched_ref
+                    entry["matched_mask"] = source.matched_mask
+            detected.append(entry)
+        rules = argument_rules(argument)
+        arguments.append({
+            "path": argument.path, "authority": argument.authority,
+            "role_source": argument.role_source, "value_kind": argument.value_kind,
+            "value_ref": argument.value_ref, "value_mask": argument.value_mask,
+            "lineage": {"status": argument.status, "match_strength": argument.match_strength,
+                        "match_form": argument.match_form, "source_kind": argument.source_kind,
+                        "chain_ends": list(argument.chain_ends)},
+            "detected": detected,
+            "chain": [{"hop": link.hop, "tool": link.tool, "flags": list(link.flags),
+                       "complete": link.complete} for link in argument.chain],
+            "rules_fired": [{"rule": rule, "level": value} for rule, value in rules],
+            "level": max(value for _, value in rules),
+        })
+    record: dict[str, Any] = {
+        "policy": {"version": POLICY_VERSION, "sha256": policy_sha256()},
+        "call": {
+            "tool": facts.tool, "tier": impact, "tier_source": facts.tier_source,
+            "keys_match": facts.keys_match, "profile": profile, "level": level, "route": route,
+            "conditions": [*call_conditions(facts), *facts.call_signals],
+            "call_rules_fired": [{"rule": r.code, "level": r.level} for r in reasons if r.path is None],
+        },
+        "arguments": arguments,
+        "summary": {
+            "lineage": {k: v for k, v in facts.lineage_summary.items() if v},
+            "content_lineage": {k: v for k, v in facts.content_lineage_summary.items() if v},
+            "mixed_grounding": facts.mixed_grounding,
+        },
+        "redaction": facts.redaction,
+    }
+    if stage2 is not None:
+        record["stage2"] = {"score": stage2.get("p"), "status": stage2.get("status")}
+    return record
+
+
+# Every function whose text decides a level or a route: part of the policy hash.
+_HASHED_FUNCTIONS = (argument_signals, argument_rules, call_conditions, call_rules, assess,
+                     route_for, escalation, decide, dedup, different_weak, distinct_weak_count)
 
 
 @lru_cache(maxsize=1)
 def policy_sha256() -> str:
-    """Hash of the policy version and route tables. Change POLICY_VERSION when a rule changes."""
+    """Spec section 9: version, signal registry, rules, route tables and rule source."""
     tables: Mapping[str, Any] = {
         name: {str(impact): list(row) for impact, row in table.items()}
         for name, table in _TABLES.items()
     }
-    text = json.dumps({"version": POLICY_VERSION, "tables": tables}, sort_keys=True, separators=(",", ":"))
+    content = {
+        "version": POLICY_VERSION,
+        "signals": gate_signals.registry_view(),
+        "record_only": sorted(RECORD_ONLY),
+        "combination_only": sorted(COMBINATION_ONLY),
+        "argument_rules": ARGUMENT_RULES,
+        "call_rules": CALL_RULES,
+        "constants": [sorted(_STRONG_MATCH), sorted(_MATCH_STRENGTHS), sorted(_PARTS_OF_A_VALUE),
+                      sorted(_RELIABLE_PARSE), sorted(_USER_WRITTEN_FORMS)],
+        "tables": tables,
+        "source": [inspect.getsource(function) for function in _HASHED_FUNCTIONS],
+    }
+    text = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return sha256(text.encode("utf-8")).hexdigest()

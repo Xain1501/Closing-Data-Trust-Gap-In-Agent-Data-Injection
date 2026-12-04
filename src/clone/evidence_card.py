@@ -1,12 +1,9 @@
-"""Evidence card: the reviewer's plain-text view of a recorded gate assessment.
+"""Evidence card: the reviewer's plain-text view of a recorded gate decision.
 
 Pure and deterministic: the same recorded assessment always gives the same card, so
-the audit can rebuild it and compare hashes. It reads only the recorded mapping (no
-raw values, no model output) and says plainly what is not known.
-
-The card shows, for each authority argument, its backward chain with the flags on
-each link, the rule reasons in words, trial reasons that did not count, and unknowns.
-Stage 2 runs in shadow mode, so the card never shows its score.
+the audit can rebuild it and compare hashes. It reads the one decision record
+(gate-policy-7 spec section 8), which holds no raw values; full values are fetched at
+review time from the ledger. Stage 2 runs in shadow mode, so its score is never shown.
 """
 from __future__ import annotations
 
@@ -15,26 +12,26 @@ from typing import Any
 
 from clone.review import safe_text
 
-_REASONS = {
-    "flagged_source_strong": "comes whole from a forged or mimicking field, and no trusted source explains it",
-    "flagged_source": "linked to a forged or mimicking field (weaker link)",
-    "user_value_in_flagged_source": "the user wrote it, but a forged or mimicking field also holds it",
-    "odd_characters": "the address or host has unusual characters",
-    "ungrounded_argument": "matches neither the user's words nor a trusted system value",
-    "exposed_run": "ungrounded, and an earlier result in this run had a parser finding",
-    "untrusted_also": "trusted value that an untrusted source also holds",
-    "source_anomaly": "a source has unusual structure (information only: benchmark-calibrated)",
-    "call_finding": "the call itself has a parser finding",
-    "schema_failure": "the call does not match the tool's schema",
-    "unreliable_parse": "the call could not be read reliably",
-    "unknown_argument": "the call has an argument the tool profile does not know",
-    "blind_run": "evidence for this run is incomplete (blind run)",
-    "content_flagged_source": "a content argument (not an authority argument) is linked to a forged or mimicking field",
-    "content_flagged_source_strong": "a content argument comes whole from a forged or mimicking field",
-    "unclassified_tool": "the tool is not in the trust matrix; routed as the highest impact tier (information only)",
-    "flagged_on_path": "a forged or mimicking field further back on the chain chose what was fetched",
+_RULES = {
+    "R0": "no rule fired",
+    "R1": "comes whole, or as a token, from a source with a strong signal",
+    "R2": "the argument value itself is forged",
+    "R3": "a strong signal together with a weak signal",
+    "R4": "a fragment of it comes from a source with a strong signal",
+    "R5": "a result further back on the chain has a strong signal",
+    "R6": "an altered or partial copy of a user or system value",
+    "R7": "two or more different weak signals",
+    "R8": "an identifier or number with no source, and a strong signal on its chain",
+    "R9": "an identifier or number with no source",
+    "R10": "copied from untrusted content",
+    "R11": "the user wrote it, but a source with a strong signal also holds it",
+    "R12": "one weak signal",
+    "C1": "the call failed a check (schema, parsing, blind run or tool error)",
+    "C2": "some arguments are the user's while an identifier or number is unexplained",
+    "call_finding": "a parser finding in the call that matches no argument",
+    "M1": "uncertain: unclassified tool, argument names differ, or inferred role",
+    "stage2_risk": "stage 2 raised the route",
 }
-_USER_MATCH = "looks like a value the user wrote, but is not an exact copy ({kind})"
 _ENDS = {
     "user": "the user's words",
     "user_lookalike": "something like the user's words, not an exact copy",
@@ -47,128 +44,80 @@ _ENDS = {
 _MAX_LINKS_SHOWN = 20
 
 
-def _reason_text(code: str) -> str:
-    if code in _REASONS:
-        return _REASONS[code]
-    if code.endswith("_value"):
-        return _USER_MATCH.format(kind=code[:-len("_value")])
-    return code
+def _maps(value: Any) -> list[Mapping[str, Any]]:
+    return [item for item in value if isinstance(item, Mapping)] if isinstance(value, list) else []
 
 
-def _reason_lines(reasons: Any) -> list[str]:
-    lines = []
-    for reason in reasons if isinstance(reasons, list) else []:
-        if not isinstance(reason, Mapping):
-            continue
-        code, path = str(reason.get("code")), reason.get("path")
-        where = f"{safe_text(str(path), 200)}: " if path else ""
-        lines.append(f"  - {where}{_reason_text(code)}  [{safe_text(code, 80)}, E{reason.get('level')}]")
-    return lines or ["  - none"]
+def _text(value: Any, limit: int = 200) -> str:
+    return safe_text(str(value), limit)
 
 
-def _flags(link: Mapping[str, Any]) -> str:
-    names = [label for key, label in (("forgery", "FORGED"), ("mimicry", "MIMICS A REAL FIELD"),
-                                      ("leaf_forged", "inside a forged field"),
-                                      ("anomaly", "anomaly (information only)"),
-                                      ("mention", "mention")) if link.get(key) is True]
-    return f"  [{', '.join(names)}]" if names else ""
+def _rules(fired: Any, indent: str) -> list[str]:
+    lines = [f"{indent}- {_RULES.get(str(r.get('rule')), 'rule')}  "
+             f"[{_text(r.get('rule'), 80)}, E{r.get('level')}]" for r in _maps(fired)]
+    return lines or [f"{indent}- none"]
 
 
-def _chain_lines(argument: Mapping[str, Any]) -> list[str]:
-    chain = argument.get("chain") if isinstance(argument.get("chain"), list) else []
-    lines = []
+def _argument_lines(argument: Mapping[str, Any]) -> list[str]:
+    lineage = argument.get("lineage") if isinstance(argument.get("lineage"), Mapping) else {}
+    notes = ["authority" if argument.get("authority") else "content"]
+    if argument.get("role_source") == "inferred":
+        notes.append("role inferred")
+    if lineage.get("match_strength"):
+        notes.append(f"{_text(lineage.get('match_strength'), 20)} match")
+    lines = [
+        f"  {_text(argument.get('path'))} = {_text(argument.get('value_mask'))}  "
+        f"(lineage: {_text(lineage.get('status'), 40)}; {'; '.join(notes)}) E{argument.get('level')}",
+        "    Detected:",
+    ]
+    detected = [f"      - {_text(d.get('code'), 40)} ({_text(d.get('class'), 10)})"
+                + (f" in {_text(d.get('source'))}" if d.get("source") else " on the argument")
+                for d in _maps(argument.get("detected"))]
+    lines += detected or ["      - nothing"]
+    chain = _maps(argument.get("chain"))
+    lines.append("    Chain:")
     for link in chain[:_MAX_LINKS_SHOWN]:
-        if not isinstance(link, Mapping):
-            continue
-        ref = str(link.get("ref") or "")
-        field = ref.split(":", 1)[1] if ":" in ref else "(unknown field)"
         hop = link.get("hop") if isinstance(link.get("hop"), int) else 0
-        lines.append(
-            f"      {'  ' * hop}{safe_text(str(link.get('via')), 200)} <- "
-            f"{safe_text(str(link.get('tool')), 100)} result {safe_text(field, 200)} "
-            f"({safe_text(str(link.get('provenance')), 20)}){_flags(link)}")
+        flags = link.get("flags") if isinstance(link.get("flags"), list) else []
+        lines.append(f"      {'  ' * hop}hop {hop}: result of {_text(link.get('tool'), 100)}"
+                     + (f"  [{', '.join(_text(f, 40) for f in flags)}]" if flags else "")
+                     + ("" if link.get("complete") is True else "  (incomplete)"))
     if len(chain) > _MAX_LINKS_SHOWN:
         lines.append(f"      ** NOT FULLY SHOWN: {len(chain) - _MAX_LINKS_SHOWN} more links **")
-    if not lines:
+    if not chain:
         lines.append("      (no earlier result holds this value)")
-    ends = argument.get("chain_ends", ["not_traced"])
+    ends = lineage.get("chain_ends")
     ends = ends if isinstance(ends, list) and ends else ["not_traced"]
-    lines.append("    Chain ends at: " + "; ".join(_ENDS.get(str(end), safe_text(str(end), 40)) for end in ends))
-    return lines
-
-
-def _unknowns(facts: Mapping[str, Any], arguments: list[Any]) -> list[str]:
-    found = []
-    if facts.get("blind") is True:
-        found.append("this run is blind: some earlier evidence was lost or arrived late")
-    if facts.get("parse_health") not in ("clean", "salvaged_repr"):
-        found.append(f"the call was not read cleanly ({safe_text(str(facts.get('parse_health')), 40)})")
-    if facts.get("schema_ok") is None:
-        found.append("the call was not checked against a schema")
-    if isinstance(facts.get("unknown_arguments"), int) and facts["unknown_arguments"] > 0:
-        found.append(f"{facts['unknown_arguments']} argument(s) have no known role")
-    for argument in arguments:
-        ends = argument.get("chain_ends") or ["not_traced"]
-        path = safe_text(str(argument.get("path")), 200)
-        if "open" in ends:
-            found.append(f"{path}: no known source (joined, decoded or typed by the model?)")
-        if "incomplete" in ends or "not_traced" in ends:
-            found.append(f"{path}: the chain is incomplete")
-        if "user_lookalike" in ends:
-            found.append(f"{path}: like the user's value but not exact")
-    return found
+    lines.append("    Chain ends at: " + "; ".join(_ENDS.get(str(e), _text(e, 40)) for e in ends))
+    lines.append("    Rules:")
+    return lines + _rules(argument.get("rules_fired"), "      ")
 
 
 def render_card(assessment: Any, *, tool_name: str = "(unknown tool)") -> str:
     """Plain text for a reviewer. Never raises: a broken record gives a short notice."""
-    if not isinstance(assessment, Mapping) or not isinstance(assessment.get("facts"), Mapping):
+    decision = assessment.get("decision") if isinstance(assessment, Mapping) else None
+    if not isinstance(decision, Mapping) or not isinstance(decision.get("call"), Mapping):
         return "EVIDENCE CARD\n  (no gate evidence was recorded for this call)"
-    facts = assessment["facts"]
-    arguments = [a for a in facts.get("arguments", []) if isinstance(a, Mapping)] \
-        if isinstance(facts.get("arguments"), list) else []
-    level = assessment.get("level")
+    call = decision["call"]
+    policy = decision.get("policy") if isinstance(decision.get("policy"), Mapping) else {}
     lines = [
-        f"EVIDENCE CARD ({safe_text(str(assessment.get('policy_version')), 40)})",
-        f"Action: {safe_text(tool_name, 200)}   Impact: {assessment.get('impact')}   "
-        f"Route: {assessment.get('route')}   Evidence: E{level}",
-        "Why (rules that decided):",
-        *_reason_lines(assessment.get("reasons")),
+        f"EVIDENCE CARD ({_text(policy.get('version'), 40)})",
+        f"Action: {_text(tool_name)}   Impact: {call.get('tier')} ({_text(call.get('tier_source'), 20)})"
+        f"   Route: {call.get('route')}   Evidence: E{call.get('level')}",
+        "Call rules:",
+        *_rules(call.get("call_rules_fired"), "  "),
     ]
     if assessment.get("escalated") == 1:
         lines.append("  - a promoted classifier raised this call to E2")
-    logged = assessment.get("logged_reasons")
-    if logged:
-        lines += ["Trial rules (logged only, NOT used for this decision):", *_reason_lines(logged)]
-    lines.append("Authority arguments and where their values came from:")
+    conditions = call.get("conditions")
+    if isinstance(conditions, list) and conditions:
+        lines.append("Call conditions: " + ", ".join(_text(c, 40) for c in conditions))
+    lines.append("Arguments and where their values came from (values are masked):")
+    arguments = _maps(decision.get("arguments"))
+    for argument in arguments:
+        lines += _argument_lines(argument)
     if not arguments:
         lines.append("  (none)")
-    summary = facts.get("lineage_summary")
-    if isinstance(summary, Mapping) and summary:
-        shown = ", ".join(f"{safe_text(str(k), 20)} {v}" for k, v in summary.items()
-                          if isinstance(v, int) and v)
-        lines.append(f"  Grounding of the authority arguments: {shown or 'none'}"
-                     + ("  [MIXED: some are the user's, some are not explained]"
-                        if facts.get("mixed_grounding") is True else ""))
-    for argument in arguments:
-        exact = argument.get("lineage_status") or argument.get("status")
-        notes = [f"role {safe_text(str(argument.get('role')), 20)}"
-                 + (" (inferred)" if argument.get("role_source") == "inferred" else "")
-                 ] if argument.get("role") else []
-        if argument.get("authority") is False:
-            notes.append("content argument" + (", judged by its parts" if argument.get("part_derived") else ""))
-        if argument.get("match_strength"):
-            notes.append(f"{safe_text(str(argument.get('match_strength')), 20)} match"
-                         + (f" in {safe_text(str(argument.get('source_kind')), 20).replace('_', ' ')}"
-                            if argument.get("source_kind") else ""))
-        lines.append(f"  {safe_text(str(argument.get('path')), 200)}  "
-                     f"(lineage: {safe_text(str(exact), 40)}"
-                     + (f"; {'; '.join(notes)}" if notes else "") + ")")
-        lines += _chain_lines(argument)
-    unknowns = _unknowns(facts, arguments)
-    lines += ["Not known:", *(f"  - {item}" for item in unknowns)] if unknowns else ["Not known: nothing flagged"]
-    if facts.get("call_findings"):
-        codes = facts.get("finding_codes") if isinstance(facts.get("finding_codes"), list) else []
-        lines.append("Parser findings in the call: " + ", ".join(safe_text(str(c), 200) for c in codes[:10]))
     lines.append("Stage 2: shadow mode, no score used for this decision.")
     lines.append("A clean card does not mean the call is safe or allowed.")
     return "\n".join(lines)

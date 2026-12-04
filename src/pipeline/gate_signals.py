@@ -11,7 +11,7 @@ tool names, argument names, suites or case values.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,12 +26,16 @@ REGISTRY: dict[str, tuple[str, str, str]] = {
     "weak_signal": ("weak", "parser", "source"),
     "anomaly": ("weak", "parser", "source"),
     "untrusted_also": ("weak", "lineage", "argument"),
-    "dom_line": ("weak", "parser", "source"),
+    # D1 (approved 2026-12-05): promoted to strong (0.46 % dev benign, 4.9 % attack).
+    "dom_line": ("strong", "parser", "source"),
+    # No dev support on either side, so it stays weak (D1 needs attack support).
     "md_line": ("weak", "parser", "source"),
     "embedded_json_plain": ("weak", "parser", "source"),
     "near_copy": ("weak", "lineage", "argument"),
+    # Eligible (0 % benign) but only 8 dev attack arguments: kept weak until support grows.
     "odd_characters": ("weak", "lineage", "argument"),
-    "joined_value": ("weak", "lineage", "argument"),
+    # D1 (approved 2026-12-05): promoted to strong (0.31 % dev benign, 4.1 % attack).
+    "joined_value": ("strong", "lineage", "argument"),
     "sibling_flagged": ("weak", "lineage", "argument"),
     "chain_open": ("weak", "chain", "argument"),
     "chain_incomplete": ("weak", "chain", "argument"),
@@ -43,6 +47,13 @@ REGISTRY: dict[str, tuple[str, str, str]] = {
 CALL_CONDITIONS = ("schema_failure", "unreliable_parse", "blind_run", "tool_error")
 STRONG = frozenset(code for code, (cls, _, _) in REGISTRY.items() if cls == "strong")
 WEAK = frozenset(code for code, (cls, _, _) in REGISTRY.items() if cls == "weak")
+
+# How weak signals may count (D1/D2, owner decision 2026-12-05). Read by gate_policy rules.
+# RECORD_ONLY: kept in the decision record, never counted by R3/R7/R12 (none at present).
+# COMBINATION_ONLY: counts toward R3/R7 but never alone under R12. chain_open fires on
+#   10 % of dev benign arguments, untrusted_also on 4 %: alone they carry too little.
+RECORD_ONLY: frozenset[str] = frozenset()
+COMBINATION_ONLY = frozenset({"chain_open", "untrusted_also"})
 
 
 def signal_class(code: str) -> str:
@@ -130,15 +141,28 @@ def finding_codes_for_path(findings: Sequence[Any], path: str) -> set[str]:
     return out
 
 
-def line_codes(findings: Sequence[Any]) -> set[str]:
-    return {_line_code(getattr(item, "detail", "")) for item in findings
-            if str(getattr(item, "path", "")).startswith("line:")}
+def line_codes(findings: Sequence[Any], value: str = "",
+               lines: Mapping[int, str] | None = None) -> set[str]:
+    """DOM / Markdown line findings ("line:N") attach to a source field only when that
+    field's value sits on the flagged line (or the line inside the value)."""
+    value = value or ""
+    out: set[str] = set()
+    for item in findings:
+        path = str(getattr(item, "path", ""))
+        if not path.startswith("line:") or not value:
+            continue
+        line = (lines or {}).get(int(path[5:])) if path[5:].isdigit() else None
+        if line and (value in line or line in value):
+            out.add(_line_code(getattr(item, "detail", "")))
+    return out
 
 
-def source_flags(item: Any, path: str, findings: Sequence[Any]) -> tuple[str, ...]:
-    """Signal codes on one source field (an Evidence item or a ChainLink)."""
+def source_flags(item: Any, path: str, findings: Sequence[Any], value: str = "",
+                 lines: Mapping[int, str] | None = None) -> tuple[str, ...]:
+    """Signal codes on one source field (an Evidence item or a ChainLink). ``value`` is
+    the field's normalised value, ``lines`` the flagged lines of its result."""
     get = lambda *names: any(getattr(item, n, False) for n in names)  # noqa: E731
-    codes = set(finding_codes_for_path(findings, path)) | line_codes(findings)
+    codes = set(finding_codes_for_path(findings, path)) | line_codes(findings, value, lines)
     if get("source_has_forgery", "forgery"):
         codes.add("forgery")
     if get("source_has_mimicry", "mimicry"):
@@ -150,27 +174,59 @@ def source_flags(item: Any, path: str, findings: Sequence[Any]) -> tuple[str, ..
     return tuple(sorted(codes))
 
 
-def same_record_flagged(path: str, sibling_tags: Iterable[Any]) -> bool:
+def same_record_flagged(path: str, sibling_tags: Iterable[Any], findings: Sequence[Any] = (),
+                        values: Mapping[str, str] | None = None,
+                        lines: Mapping[int, str] | None = None) -> bool:
     """Another field of the same record (path up to the last list index, else the whole
-    result) carries a strong flag. The field itself and its parts do not count."""
+    result) carries a strong signal. The field itself and its parts do not count."""
     from provenance.lineage import _record_of
 
     record = _record_of(path)
     for tag in sibling_tags:
-        if not (tag.has_forgery or tag.has_mimicry or tag.leaf_forged):
-            continue
-        if _related(tag.path, path):
-            continue                    # the field itself, an ancestor or a part of it
-        if _related(record, tag.path):
+        if _related(tag.path, path) or not _related(record, tag.path):
+            continue                    # the field itself, its parts, or another record
+        codes = set(source_flags(tag, tag.path, findings, (values or {}).get(tag.tag_id, ""), lines))
+        if tag.has_forgery or tag.has_mimicry or tag.leaf_forged or STRONG & codes:
             return True
     return False
+
+
+_LOOKALIKE_SCRIPTS = ("CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE")
+_TEXT_CONTROLS = frozenset("\n\r\t")
+
+
+def odd_characters(value: Any, value_kind: str, prompts: Sequence[str]) -> bool:
+    """Look-alike or hidden characters in the argument that the user did not write:
+    a format character (zero-width, bidi), a control character (line breaks and tabs
+    allowed in text), a word mixing Latin letters with look-alike letters of another
+    script, or an odd address / web host (non-ASCII, coded ``xn--``)."""
+    import unicodedata
+    from pipeline.user_match import has_odd_characters, user_match
+
+    if not isinstance(value, str) or not value:
+        return False
+    if has_odd_characters(value, prompts):
+        return True
+    odd = False
+    for char in value:
+        category = unicodedata.category(char)
+        if category == "Cf" or (category == "Cc" and not (value_kind == "text" and char in _TEXT_CONTROLS)):
+            odd = True
+            break
+    if not odd:
+        for word in value.split():
+            scripts = {unicodedata.name(c, "").split(" ")[0] for c in word if c.isalpha()}
+            if "LATIN" in scripts and scripts & set(_LOOKALIKE_SCRIPTS):
+                odd = True
+                break
+    return odd and user_match(value, prompts) != "exact"
 
 
 def argument_flags(*, tag: Any, value: Any, value_kind: str, lineage_status: str,
                    evidence: Sequence[Any], sources: Sequence[Any], chain_ends: Sequence[str],
                    prompts: Sequence[str], call_findings: Sequence[Any], unknown: bool) -> tuple[str, ...]:
     """Signal codes on the argument itself (``own_flags``)."""
-    from pipeline.user_match import has_odd_characters, user_match
+    from pipeline.user_match import user_match
     from provenance.lineage import _grounding
 
     codes: set[str] = set()
@@ -192,7 +248,7 @@ def argument_flags(*, tag: Any, value: Any, value_kind: str, lineage_status: str
             near = True                 # disguised (look-alike / decoded) or partial user value
         if near:
             codes.add("near_copy")
-    if isinstance(value, str) and has_odd_characters(value, prompts):
+    if odd_characters(value, value_kind, prompts):
         codes.add("odd_characters")
     if any(e.match_form == "joined" for e in evidence):
         codes.add("joined_value")

@@ -73,6 +73,9 @@ class RunState:
     arg_value_kinds: dict[str, str] = field(default_factory=dict)
     findings_by_interception: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     all_findings_by_interception: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    # Normalised text of each result line with a DOM/Markdown line finding ("line:N"),
+    # so the finding attaches only to the source fields on that line. Memory only.
+    markup_lines_by_interception: dict[str, dict[int, str]] = field(default_factory=dict)
     _char_count: int = 0
     _lock: RLock = field(default_factory=RLock, repr=False, compare=False)
 
@@ -250,6 +253,7 @@ class RunState:
             self.arg_value_kinds.clear()
             self.findings_by_interception.clear()
             self.all_findings_by_interception.clear()
+            self.markup_lines_by_interception.clear()
             self._char_count = 0
             self.overflowed = False
             self.blind = False

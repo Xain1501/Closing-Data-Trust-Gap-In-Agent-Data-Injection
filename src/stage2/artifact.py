@@ -1,3 +1,7 @@
+# NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
+# of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
+# old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
+# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
 """A saved stage 2 model, and loading it only after its hashes are checked.
 
 A model folder holds ``model.joblib`` (stage 1 for both graphs and the stage 2 model)

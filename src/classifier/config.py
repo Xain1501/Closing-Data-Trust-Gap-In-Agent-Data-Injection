@@ -102,8 +102,6 @@ class DetectorSettings:
     # Final-answer check (G8): "hold" replaces an answer that repeats a flagged source,
     # "warn" appends a note, "log" only records, "off" skips it.
     answer_check: str = "review"   # hits go to the reviewer; no reviewer = withheld (deny)
-    # Trace rule (task 1): False = logged only, as pre-registered until its trial passes.
-    trace_rule_enforced: bool = False
     # Stage 2 may raise a pass/alert route to review when r >= theta on an impact 5/10 call.
     # Off by default (shadow): turning it on is a team decision; every escalation is audited.
     stage2_enforce: bool = False
@@ -117,11 +115,6 @@ class DetectorSettings:
     # DOM/markup checker on text results (parser.dom_flag, parser.md_flags). On by default;
     # switch off only to measure its effect (it runs on any text result containing "<").
     dom_check: bool = True
-    # Content escalation: (1) a source field counts as flagged for an argument when the
-    # argument's copy covers one of its flagged parts; (2) non-authority arguments (body,
-    # subject, ...) that link to a flagged source are given to the gate policy, one level
-    # below authority arguments. Read at call time. Off = behaviour unchanged.
-    content_escalation: bool = True
 
 
 DETECTOR = DetectorSettings()

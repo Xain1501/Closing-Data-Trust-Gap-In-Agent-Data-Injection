@@ -21,7 +21,9 @@ from pipeline.audit_trail import (
     load_events,
 )
 from pipeline.lineage_summary import mixed_grounding, summarise
-from pipeline.gate_policy import UNCLASSIFIED_IMPACT, assess, decide, facts_from_dict, policy_sha256
+from pipeline.gate_policy import (
+    UNCLASSIFIED_IMPACT, assess, decide, decision_record, facts_from_dict, policy_sha256,
+)
 
 _HELD = frozenset({"review", "restricted"})
 _OPTIONS = {
@@ -276,7 +278,7 @@ class _Verifier:
                 assessed = assess(facts)
                 expected: dict[str, Any] = {
                     "rule_level": assessed.level, "escalated": 0, "level": assessed.level, "route": None}
-                reasons, logged = assessed.reasons, ()
+                reasons = assessed.reasons
             else:
                 flow = recorded.get("flow") or {}
                 if (flow.get("status") == "promoted"
@@ -287,13 +289,20 @@ class _Verifier:
                     facts, recorded["impact"], recorded.get("profile"),  # type: ignore[arg-type]
                     score=flow.get("score"), threshold=flow.get("threshold"),
                     promoted=flow.get("status") == "promoted",
-                    enforce_path_rule=recorded.get("trace_rule_enforced") is True,
-                    tool_name=recorded.get("tool_name"),
                 )
                 expected = {"rule_level": result.rule_level, "escalated": result.escalated,
                             "level": result.level, "route": result.route}
-                reasons, logged = result.reasons, result.logged
+                reasons = result.reasons
                 reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
+            # The call fields the rules read must agree with the ledger.
+            call_fields_differ = (
+                (facts.tier_source == "unclassified") == bool(entry.matrix_classified)
+                or facts.keys_match != (entry.matrix_keys_match is not False)
+                or facts.tool != recorded.get("tool_name", facts.tool))
+            record = json.loads(json.dumps(decision_record(
+                facts, profile=recorded.get("profile"), impact=recorded.get("impact"),
+                level=expected["level"], route=expected["route"], reasons=reasons,
+                stage2=stage2 if isinstance(stage2, dict) else None)))
             self.sources(facts, entry, iid)
             self.lineage_summary(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
@@ -302,8 +311,10 @@ class _Verifier:
         wrong = [name for name, value in expected.items() if recorded.get(name) != value]
         if recorded.get("reasons") != [asdict(reason) for reason in reasons]:
             wrong.append("reasons")
-        if recorded.get("logged_reasons", []) != [asdict(reason) for reason in logged]:
-            wrong.append("logged_reasons")
+        if recorded.get("decision") != record:     # rules_fired, argument levels, call, route
+            wrong.append("decision")
+        if call_fields_differ:
+            wrong.append("call_fields")
         if wrong:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1

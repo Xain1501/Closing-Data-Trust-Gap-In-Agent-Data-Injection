@@ -8,6 +8,7 @@ from pathlib import Path
 R=Path(__file__).resolve().parents[1]; sys.path[:0]=[str(R/"scripts"),str(R/"src"),str(R/"agentdojo/src")]
 from collections import Counter, defaultdict
 import benchmark_gate as B
+B.require_policy_6()          # reads gate-policy-6 facts only
 from classifier.flow_features import TARGET_ARGUMENTS, FEATURES
 from pipeline.gate_policy import assess
 auth=defaultdict(set)

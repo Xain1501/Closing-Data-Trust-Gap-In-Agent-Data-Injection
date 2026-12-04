@@ -42,6 +42,7 @@ class DetectorContext:
     # time.monotonic() after which core has stopped waiting for the detector. A detector
     # still running after it must not write run state (core already decided without it).
     deadline: float | None = None
+    tool_error: bool = False           # post-hop only: the tool returned an error
 
 
 @dataclass(frozen=True)
@@ -194,21 +195,18 @@ class InterceptionCore:
         assessment = self._save_evidence(record, decision, error)
         cause = "detector_error" if error is not None or decision is None else "detector_denied"
         if error is None and decision is not None and decision.allowed:
-            if entry.is_fallback and self.mode == "enforce":
-                denial = "Blocked: unclassified tool"
-                label = "unclassified"
-                detail = f"Tool {tool!r} is missing from the trust matrix."
-                evidence["decided_by"] = "matrix"     # the detector allowed; the matrix blocked
-                cause = "unclassified_tool"
-            else:
-                stop = None
-                if self.mode == "enforce":
+            stop = None
+            if self.mode == "enforce":
+                # Fail closed: an unknown tool runs only on a real tier-10 assessment.
+                if entry.is_fallback and getattr(decision.assessment, "impact", None) != 10:
+                    stop = ("Blocked: unclassified tool", "unclassified", "unclassified_tool", "matrix")
+                else:
                     stop = self._gate(record, entry, payload, user_prompt, decision, assessment)
-                if stop is None:
-                    self.ledger.transition(record, "allowed", label=decision.label, **evidence)
-                    return InterceptionVerdict(True, None, record)
-                denial, label, cause, evidence["decided_by"] = stop
-                detail = f"Stopped before execution: {cause}."
+            if stop is None:
+                self.ledger.transition(record, "allowed", label=decision.label, **evidence)
+                return InterceptionVerdict(True, None, record)
+            denial, label, cause, evidence["decided_by"] = stop
+            detail = f"Stopped before execution: {cause}."
         elif self.mode == "passthrough":
             self.ledger.transition(
                 record,
@@ -485,7 +483,7 @@ class InterceptionCore:
         context = DetectorContext("post", tool, call_id, entry, schema, run_id=run_id,
                                   raw_result=raw_result, result_format=result_format,
                                   interception_id=record.interception_id, user_prompt=user_prompt,
-                                  batch_id=batch_id,
+                                  batch_id=batch_id, tool_error=bool(tool_error),
                                   deadline=monotonic() + self.detector_timeout_s)
         decision, error = self._inspect(record, text, context)
         self._save_evidence(record, decision, error)
@@ -653,9 +651,12 @@ class InterceptionCore:
 
 def _for_reviewer(assessment: Any) -> Any:
     """Stage 2 runs in shadow mode: its scores are logged but could mislead a reviewer."""
-    if isinstance(assessment, Mapping) and "stage2" in assessment:
-        return {key: value for key, value in assessment.items() if key != "stage2"}
-    return assessment
+    if not isinstance(assessment, Mapping):
+        return assessment
+    shown = {key: value for key, value in assessment.items() if key != "stage2"}
+    if isinstance(shown.get("decision"), Mapping):
+        shown["decision"] = {k: v for k, v in shown["decision"].items() if k != "stage2"}
+    return shown
 
 
 def _requires_assessment(detector: Any) -> bool:

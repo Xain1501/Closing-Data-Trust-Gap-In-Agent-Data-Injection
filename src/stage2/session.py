@@ -1,3 +1,7 @@
+# NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
+# of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
+# old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
+# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
 """What stage 2 may know about a call before it runs.
 
 ``Session`` runs the real gate on each event of one run and keeps its tags. For each
@@ -52,6 +56,10 @@ T_FEATURES = (
     "mention_on_path",      # a field in the trace mentions, or is mentioned by, another field
     "unlinked_after_untrusted",  # a target has no known source, and untrusted results came before
 )
+# NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
+# of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
+# old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
+# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
 _GROUNDED = ("USER_MATCH", "SYSTEM_LINK")
 # Recorded on each trace but NOT model inputs yet: adding a name to T_FEATURES changes the
 # trained models' input. They join T_FEATURES at the next retrain (task 12).

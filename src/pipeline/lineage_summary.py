@@ -25,14 +25,14 @@ _KEY_OF = {"USER_MATCH": "user_match", "SYSTEM_LINK": "system_link", "RUN_LINK":
 
 def summarise(arguments: Iterable[Any], authority: bool) -> dict[str, int]:
     """Status counts over the authority (or the content) argument facts; ``{}`` when the
-    call has none of that kind. An old record without ``lineage_status`` uses ``status``."""
+    call has none of that kind."""
     counts = dict.fromkeys(SUMMARY_KEYS, 0)
     seen = False
     for argument in arguments:
         if bool(argument.authority) is not authority:
             continue
         seen = True
-        key = _KEY_OF.get(argument.lineage_status or argument.status)
+        key = _KEY_OF.get(argument.lineage_status or "UNLINKED")
         if key is not None:
             counts[key] += 1
     return counts if seen else {}

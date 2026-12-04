@@ -21,9 +21,11 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 import logging
 from threading import RLock
+from types import SimpleNamespace
 from typing import Any, Mapping
 
 from pipeline.gate_policy import ChainLink
+from pipeline.gate_signals import source_flags
 from provenance.lineage import debug_enabled
 
 MAX_LINKS = 50          # per argument; more is marked incomplete
@@ -41,6 +43,7 @@ class Event:
     evidence: Mapping[str, tuple[Any, ...]]       # calls: argument path -> its sources
     inexact: frozenset[str] = frozenset()         # calls: arguments only like a user value
     fetched_by: int | None = None                 # results: index of the fetching call
+    error: bool = False                          # results: the tool returned an error
 
 
 @dataclass
@@ -118,6 +121,9 @@ def trace_argument(
     blind: bool = False,
     mentioned: frozenset[str] = frozenset(),
     short: Any = str,
+    findings: Mapping[str, tuple[Any, ...]] | None = None,   # interception id -> parser findings
+    values: Mapping[str, str] | None = None,                 # tag id -> normalised value
+    lines: Mapping[str, Mapping[int, str]] | None = None,    # interception id -> flagged lines
 ) -> tuple[tuple[ChainLink, ...], tuple[str, ...]]:
     """Breadth-first walk from one argument of ``call``. Each result is followed once."""
     fields = {tag.tag_id: (index, tag) for index, event in enumerate(events)
@@ -152,13 +158,16 @@ def trace_argument(
                 ends.add("incomplete")
                 break
             origin = events[index]
+            flags = source_flags(SimpleNamespace(
+                forgery=field.has_forgery, mimicry=field.has_mimicry, leaf_forged=field.leaf_forged,
+                anomaly=getattr(field, "has_anomaly", False)),
+                field.path, (findings or {}).get(origin.interception_id, ()),
+                (values or {}).get(field.tag_id, ""), (lines or {}).get(origin.interception_id))
             links.append(ChainLink(
                 hop=hop,
                 ref=f"{origin.interception_id}:{short(field.path)}" if origin.interception_id else None,
-                tool=origin.tool, via=via, provenance=field.provenance.value,
-                forgery=bool(field.has_forgery), mimicry=bool(field.has_mimicry),
-                leaf_forged=bool(field.leaf_forged), anomaly=bool(getattr(field, "has_anomaly", False)),
-                mention=field.tag_id in mentioned,
+                tool=origin.tool, via=via, provenance=field.provenance.value, flags=flags,
+                complete=origin.fetched_by is not None, mention=field.tag_id in mentioned,
             ))
             if debug_enabled():
                 logging.getLogger("lineage.debug").debug(
