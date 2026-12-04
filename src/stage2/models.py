@@ -26,7 +26,9 @@ from sklearn.isotonic import IsotonicRegression
 from xgboost import XGBClassifier
 
 from classifier.config import DEFAULTS, config_hash, config_payload
-from stage2.features_v3 import NAMES as V3_NAMES
+from stage2.features_v3 import FORGERY_NAMES, NAMES as _ALL_NAMES
+
+V3_NAMES = tuple(name for name in _ALL_NAMES if name not in FORGERY_NAMES)   # v3 stays as trained
 from stage2.session import T_FEATURES
 
 Row = Mapping[str, Any]

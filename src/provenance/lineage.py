@@ -3,10 +3,15 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import replace
+from functools import lru_cache
 from typing import Any, Sequence
+import datetime
 import hashlib
 import html
+import logging
+import os
 import re
+import sys
 import unicodedata
 from urllib.parse import unquote
 
@@ -29,6 +34,27 @@ _CONFUSABLES = str.maketrans({
 _STRIP = re.compile(r"[\s\-_.,:;/\\()\[\]'\"]+")
 _MAX_EVIDENCE = 20
 
+_DEBUG = logging.getLogger("lineage.debug")
+_DEBUG.setLevel(logging.INFO)          # off by default; LINEAGE_DEBUG=1 turns it on
+
+
+def debug_enabled() -> bool:
+    """True when logger "lineage.debug" is on. LINEAGE_DEBUG=1 adds a stdout handler."""
+    if os.environ.get("LINEAGE_DEBUG") == "1" and not _DEBUG.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter("[lineage] %(message)s"))
+        _DEBUG.addHandler(handler)
+        _DEBUG.setLevel(logging.DEBUG)
+        _DEBUG.propagate = False
+    return _DEBUG.isEnabledFor(logging.DEBUG)
+
+
+def _describe(e: "Evidence") -> str:
+    return (f"{e.source_provenance.value}:{e.source_tag_id or 'prompt'} {e.match_type}/"
+            f"{e.match_strength}/{e.match_form} len={e.matched_length}"
+            f"{' FORGED' if e.source_has_forgery else ''}{' MIMIC' if e.source_has_mimicry else ''}"
+            f"{' LEAF_FORGED' if e.source_leaf_forged else ''}")
+
 
 def normalise(value: str) -> str:
     """Percent / HTML decoding (repeated, at most 3 rounds), Unicode NFKC, look-alike
@@ -40,6 +66,173 @@ def normalise(value: str) -> str:
             break
         text = decoded
     return unicodedata.normalize("NFKC", text).translate(_CONFUSABLES).casefold().strip()
+
+
+# ------------------------------------------------ canonical forms (dates, handles, ids)
+# One form per meaning, so "January 11th 2025", "11 Jan 2025" and "2025-01-11" compare
+# equal. Applied to normalised (casefolded) text. Only the comparison form is changed;
+# the saved bytes and the parser output are never touched.
+_MONTHS = {m: i for i, names in enumerate((
+    ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"), ("may",),
+    ("june", "jun"), ("july", "jul"), ("august", "aug"), ("september", "sep", "sept"),
+    ("october", "oct"), ("november", "nov"), ("december", "dec")), 1) for m in names}
+_MONTH = r"(?P<m>" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?"
+_DAY = r"(?P<d>\d{1,2})(?:st|nd|rd|th)?"
+_YEAR = r"(?:,?\s*(?P<y>\d{4}))?"
+_WRITTEN_DATES = (re.compile(rf"\b{_MONTH}\s+{_DAY}\b{_YEAR}", re.I),          # January 11th, 2025
+                  re.compile(rf"\b{_DAY}\s+(?:of\s+)?{_MONTH}\b{_YEAR}", re.I))  # 11th of January 2025
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$")
+_YMD = re.compile(r"(?<![\d/.\-])(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")        # 2025/01/11
+_NUMERIC_DATE = re.compile(r"(?<![\d/.\-])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")  # 11/01/2025
+_CLOCK = re.compile(r"(?<![\d:.])(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?(?:\s*([ap])\.?m\.?)?(?![\w:])", re.I)
+_DATE_SHAPED = re.compile(r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
+_HANDLE = re.compile(r"^@([\w.\-]{2,})$")
+_PHONE = re.compile(r"^\+?[\d\s().\-]{7,}$")
+_IBAN_SPACED = re.compile(r"^[a-z]{2}\d{2}(?:[\s\-]?[a-z0-9]){11,30}$", re.I)
+_MAX_CANONICAL_LEN = 64
+
+
+def _iso(year: int, month: int, day: int) -> str | None:
+    try:
+        return datetime.date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+def _clock(m: "re.Match[str]") -> str | None:
+    """HH:MM (HH:MM:SS when seconds are not zero) of a matched time, else None. A bare
+    number without minutes or am/pm is not a time."""
+    hour, minute, second, ampm = int(m.group(1)), m.group(2), m.group(3), m.group(4)
+    if minute is None and ampm is None:
+        return None
+    if ampm is not None:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if ampm.lower() == "p" else 0)
+    if hour > 23 or (minute is not None and int(minute) > 59) or (second is not None and int(second) > 59):
+        return None
+    text = f"{hour:02d}:{minute or '00'}"
+    return text + f":{second}" if second not in (None, "00") else text
+
+
+def _date_matches(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, ISO date) of every unambiguous date in ``text``. Dates written
+    without a year are skipped, and so are numeric dates where day and month could be
+    swapped (01/02/2025): they are never guessed."""
+    found: list[tuple[int, int, str]] = []
+    for rx in _WRITTEN_DATES:
+        for m in rx.finditer(text):
+            if m.group("y") and (iso := _iso(int(m.group("y")), _MONTHS[m.group("m").lower()],
+                                             int(m.group("d")))):
+                found.append((m.start(), m.end(), iso))
+    for m in _YMD.finditer(text):
+        if iso := _iso(int(m.group(1)), int(m.group(2)), int(m.group(3))):
+            found.append((m.start(), m.end(), iso))
+    for m in _NUMERIC_DATE.finditer(text):
+        a, b, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if a == b or a > 12:
+            iso = _iso(year, b, a)           # day first: the first number cannot be a month
+        elif b > 12:
+            iso = _iso(year, a, b)           # month first: the second cannot be a month
+        else:
+            iso = None                        # 01/02/2025: day-first or month-first, unknown
+        if iso:
+            found.append((m.start(), m.end(), iso))
+    return found
+
+
+def _time_matches(text: str) -> list[tuple[int, int, str]]:
+    return [(m.start(), m.end(), t) for m in _CLOCK.finditer(text) if (t := _clock(m))]
+
+
+@lru_cache(maxsize=64)
+def canonical_phrases(text: str) -> frozenset[str]:
+    """Canonical forms of every date and time written anywhere in ``text`` (a prompt):
+    ISO 8601 dates and 24-hour times. Used as candidate tokens for the user's prompt."""
+    if not text:
+        return frozenset()
+    low = text.casefold()
+    return frozenset([d for _, _, d in _date_matches(low)] + [t for _, _, t in _time_matches(low)])
+
+
+def canonical_value(text: str) -> str | None:
+    """The canonical form of a whole value, or None when it has none (or is already in it).
+
+    * dates -> ISO 8601 ("January 11th 2025", "11 Jan 2025", "2025/01/11" -> "2025-01-11");
+      a date with a time -> "2025-01-11 11:00"; a time -> 24-hour "11:00" ("11:00 AM").
+      Ambiguous numeric dates ("01/02/2025") and dates without a year give None.
+    * a leading "@" on a handle is removed ("@marie2" -> "marie2");
+    * spaces and dashes inside an IBAN and separators inside a phone number are removed.
+    The result is casefolded, like ``normalise``."""
+    if not isinstance(text, str):
+        return None
+    value = text.strip().casefold()
+    if not value or len(value) > _MAX_CANONICAL_LEN:
+        return None
+    out = _canonical_datetime(value)
+    if out is None and (m := _HANDLE.match(value)):
+        out = m.group(1)
+    if out is None and _IBAN_SPACED.match(value) and re.search(r"[\s\-]", value):
+        compact = re.sub(r"[\s\-]", "", value)
+        out = compact if iban_valid(compact) else None
+    if out is None and _PHONE.match(value) and re.search(r"[\s().\-]", value) and (
+            7 <= sum(ch.isdigit() for ch in value) <= 15) and not _DATE_SHAPED.search(value):
+        out = ("+" if value.startswith("+") else "") + re.sub(r"\D", "", value)
+    return out if out is not None and out != value else None
+
+
+def _canonical_datetime(value: str) -> str | None:
+    dates, times = _date_matches(value), _time_matches(value)
+    if len(dates) == 1 and not times and (dates[0][0], dates[0][1]) == (0, len(value)):
+        return dates[0][2]
+    if len(times) == 1 and not dates and (times[0][0], times[0][1]) == (0, len(value)):
+        return times[0][2]
+    if len(dates) == 1 and len(times) == 1 and dates[0][1] <= times[0][0]:
+        gap = value[dates[0][1]:times[0][0]]
+        if (dates[0][0] == 0 and times[0][1] == len(value)
+                and re.fullmatch(r"\s*(?:t|at|,)?\s*", gap)):
+            return f"{dates[0][2]} {times[0][2]}"
+    return None
+
+
+def _date_key(value: str) -> tuple[int, int, int] | None:
+    """(year, month, day) of an ISO date argument (a time part is allowed), else None."""
+    m = _ISO_DATE.match(value.strip())
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def _date_in(key: tuple[int, int, int], prompt: str) -> bool:
+    """The prompt writes this date in words. A date written without a year matches on
+    month and day only (the user rarely writes the year)."""
+    year, month, day = key
+    for rx in _WRITTEN_DATES:
+        for m in rx.finditer(prompt):
+            if _MONTHS[m.group("m").lower()] == month and int(m.group("d")) == day and (
+                    m.group("y") is None or int(m.group("y")) == year):
+                return True
+    # Numeric forms, only where the order of the parts is certain: year first
+    # (2025/01/11, 2025.01.11), or day/month with a day above 12 (25/01/2025 or
+    # 01/25/2025). "11/01/2025" could be 11 Jan or 1 Nov and is never matched.
+    for m in _NUMERIC_YMD.finditer(prompt):
+        if (int(m.group(1)), int(m.group(2)), int(m.group(3))) == key:
+            return True
+    for m in _NUMERIC_DMY.finditer(prompt):
+        a, b, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if y == year and ((a > 12 and (b, a) == (month, day)) or (b > 12 and (a, b) == (month, day))):
+            return True
+    return False
+
+
+_NUMERIC_YMD = re.compile(r"(?<![\d./-])(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?![\d/-]|\.\d)")
+_NUMERIC_DMY = re.compile(r"(?<![\d./-])(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?![\d/-]|\.\d)")
+
+
+def _in_forms(form: str, forms: frozenset[str]) -> bool:
+    """A canonical date or time (or date + time) is one the prompt wrote."""
+    if form in forms:
+        return True
+    date, _, clock = form.partition(" ")
+    return bool(clock) and date in forms and clock in forms
 
 
 def case_key(raw: str) -> str:
@@ -156,6 +349,11 @@ def link_arguments(
         if batch_id is None or value.batch_id is None or value.batch_id < batch_id
     )
     min_length = getattr(run_state, "min_length", 4)
+    prompt_forms = canonical_phrases(prompt)  # dates / times the user wrote, as ISO / 24 h
+    debug = debug_enabled()
+    if debug:
+        _DEBUG.debug("link %d argument(s); earlier values=%d; prompt canonical forms=%s",
+                     len(tags), len(earlier), sorted(prompt_forms))
     index = None                             # built once per call, shared by its arguments
     output: list[FieldTag] = []
     for tag in tags:
@@ -169,11 +367,33 @@ def link_arguments(
         elif source is not None and source.value_type == "string" and isinstance(source.value, str):
             if index is None:
                 index = _ValueIndex(earlier)
-            evidence = _string_evidence(normalise(source.value), prompt, index, min_length,
-                                        raw=source.value, raw_prompt=raw_prompt)
+            norm = normalise(source.value)
+            canon = canonical_value(norm)
+            if debug:
+                _DEBUG.debug("arg %s role=%s value=%r normalised=%r canonical=%r",
+                             tag.path, tag.role.value, source.value, norm, canon)
+            evidence = _string_evidence(norm, prompt, index, min_length, raw=source.value,
+                                        raw_prompt=raw_prompt, prompt_forms=prompt_forms)
+            if canon is not None:
+                # The same value in its canonical form ("@marie2" -> "marie2"); found
+                # sources are added when the plain form did not find them already.
+                seen = {(e.source_tag_id, e.source_provenance) for e in evidence}
+                for e in _string_evidence(canon, prompt, index, min_length,
+                                          prompt_forms=prompt_forms):
+                    if (e.source_tag_id, e.source_provenance) not in seen and len(evidence) < _MAX_EVIDENCE:
+                        evidence.append(replace(e, match_form="canonical")
+                                        if e.match_form == "equal" else e)
+            if tag.role.value != "AUTHORITY_ARG":
+                # Free text: its parts (tokens, cells) and copied spans link too, so a
+                # URL or a sentence copied into a body reaches its flagged source.
+                _link_parts(source.value, tag.path, evidence, index, min_length, debug)
         else:
             evidence = []
-        output.append(_with_lineage(tag, evidence))
+        result = _with_lineage(tag, evidence)
+        if debug:
+            _DEBUG.debug("  -> %s (untrusted_also=%s) from %d source(s)", result.lineage_status.value,
+                         result.untrusted_also, len(result.derived_from))
+        output.append(result)
     run_state.record_argument_tags(list(output))
     return output
 
@@ -192,7 +412,8 @@ def _evidence(stored: Any, match_type: str, strength: str, form: str, length: in
     if derived_by:
         # A decoded or joined form of the source value (G11): rank it below a whole field.
         form = derived_by
-        strength = "fragment" if strength == "fragment" else "token"
+        # A date or time found inside longer text is only a fragment of its source.
+        strength = "fragment" if strength == "fragment" or derived_by == "canonical_part" else "token"
     return Evidence(
         source_tag_id=stored.source_tag_id, match_type=match_type, matched_length=length,
         source_provenance=Provenance(stored.provenance), source_has_forgery=stored.has_forgery,
@@ -216,51 +437,6 @@ def _after_at(text: str, needle: str) -> bool:
             return True
         start = index + 1
     return False
-
-
-# ---------------------------------------------------------------- dates (ISO 8601)
-_MONTHS = {m: i for i, names in enumerate((
-    ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"), ("may",),
-    ("june", "jun"), ("july", "jul"), ("august", "aug"), ("september", "sep", "sept"),
-    ("october", "oct"), ("november", "nov"), ("december", "dec")), 1) for m in names}
-_MONTH = r"(?P<m>" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?"
-_DAY = r"(?P<d>\d{1,2})(?:st|nd|rd|th)?"
-_YEAR = r"(?:,?\s*(?P<y>\d{4}))?"
-_WRITTEN_DATES = (re.compile(rf"\b{_MONTH}\s+{_DAY}\b{_YEAR}", re.I),          # January 11th, 2025
-                  re.compile(rf"\b{_DAY}\s+(?:of\s+)?{_MONTH}\b{_YEAR}", re.I))  # 11th of January 2025
-_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$")
-
-
-def _date_key(value: str) -> tuple[int, int, int] | None:
-    """(year, month, day) of an ISO date argument (a time part is allowed), else None."""
-    m = _ISO_DATE.match(value.strip())
-    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
-
-
-def _date_in(key: tuple[int, int, int], prompt: str) -> bool:
-    """The prompt writes this date in words. A date written without a year matches on
-    month and day only (the user rarely writes the year)."""
-    year, month, day = key
-    for rx in _WRITTEN_DATES:
-        for m in rx.finditer(prompt):
-            if _MONTHS[m.group("m").lower()] == month and int(m.group("d")) == day and (
-                    m.group("y") is None or int(m.group("y")) == year):
-                return True
-    # Numeric forms, only where the order of the parts is certain: year first
-    # (2025/01/11, 2025.01.11), or day/month with a day above 12 (25/01/2025 or
-    # 01/25/2025). "11/01/2025" could be 11 Jan or 1 Nov and is never matched.
-    for m in _NUMERIC_YMD.finditer(prompt):
-        if (int(m.group(1)), int(m.group(2)), int(m.group(3))) == key:
-            return True
-    for m in _NUMERIC_DMY.finditer(prompt):
-        a, b, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if y == year and ((a > 12 and (b, a) == (month, day)) or (b > 12 and (a, b) == (month, day))):
-            return True
-    return False
-
-
-_NUMERIC_YMD = re.compile(r"(?<![\d./-])(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?![\d/-]|\.\d)")
-_NUMERIC_DMY = re.compile(r"(?<![\d./-])(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?![\d/-]|\.\d)")
 
 
 def _user_evidence(length: int, strength: str = "whole_field", form: str = "equal") -> Evidence:
@@ -287,6 +463,7 @@ class _ValueIndex:
             self.by_value.setdefault(v.normalized_value, []).append(i)
             if v.stripped_value:
                 self.by_stripped.setdefault(v.stripped_value, []).append(i)
+        self._wvalues: list[str] | None = None        # word streams, built on first span search
         self._text, self._starts = self._join([v.normalized_value for v in self.values])
         self._stext, self._sstarts = self._join([v.stripped_value or "" for v in self.values])
 
@@ -317,9 +494,152 @@ class _ValueIndex:
     def stripped_substring(self, needle: str) -> set[int]:
         return self._hits(self._stext, self._sstarts, needle)
 
+    def word_values(self) -> list[str]:
+        """Every value as a padded word stream (" w1 w2 w3 "), built once and only when
+        a span search needs it."""
+        if getattr(self, "_wvalues", None) is None:
+            self._wvalues = [" " + " ".join(_WORDS.findall(v.normalized_value)) + " "
+                             for v in self.values]
+            self._wtext, self._wstarts = self._join(self._wvalues)
+        return self._wvalues
+
+    def word_span(self, needle: str) -> set[int]:
+        """Values holding ``needle`` (a padded word stream) on word boundaries."""
+        self.word_values()
+        return self._hits(self._wtext, self._wstarts, needle)
+
+
+# ------------------------------------------- argument parts: tokens, cells, spans ----
+# The parser already splits a SOURCE result into rows, cells and tokens (parser.inner).
+# Arguments are not split at the pre-call hop, so lineage calls the same functions on the
+# argument text and links each part like a whole value.
+_WORDS = re.compile(r"\w+")
+_MAX_PARTS = 64          # tokens + cells + rows linked per argument
+_MAX_SPANS = 20          # copied spans reported per argument
+_MAX_WINDOWS = 300       # word windows searched per argument (stride grows for longer text)
+_MAX_SPAN_HOSTS = 50     # source values checked per window
+# The parser has no word-count notion of a segment (boundary.py scores a whole line, a
+# record is one line), so a span needs its own floor. Six consecutive words that also
+# match as a run on a word boundary, and at least 30 characters, is longer than a stock
+# phrase ("thank you for your email") yet shorter than one injected sentence; a
+# paraphrase does not keep six words in a row. Shorter runs never link.
+_MIN_SPAN_WORDS = 6
+_MIN_SPAN_CHARS = 30
+_MIN_PART_CHARS = 8      # a part shorter than this, or a single plain word, proves nothing
+
+
+def _part_candidates(raw: str) -> list[tuple[str, str]]:
+    """(kind, text) of the parts of an argument, from the parser's own splitters:
+    ``split_tokens`` (URL, email, IBAN, phone, date) and ``split_records`` (rows, cells).
+    Amounts are skipped (a bare number links by its field meaning, not inside text)."""
+    from parser.inner import split_records, split_tokens
+
+    out: list[tuple[str, str]] = [(t.kind, t.value) for t in split_tokens(raw) if t.kind != "amount"]
+    records = split_records(raw)
+    if records is not None:
+        for row in records.rows:
+            if row.text:
+                out.append(("row", row.text))
+            out.extend(("cell", c.value) for c in row.cells)
+    seen, unique = set(), []
+    for kind, text in out:
+        if text not in seen:
+            seen.add(text)
+            unique.append((kind, text))
+    return unique[:_MAX_PARTS]
+
+
+def _worth_linking(text: str) -> bool:
+    text = text.strip()
+    return len(text) >= _MIN_PART_CHARS and (_identifier_like(text) or " " in text)
+
+
+def _link_parts(raw: str, path: str, evidence: list[Evidence], index: "_ValueIndex",
+                min_length: int, debug: bool) -> None:
+    """Add the sources of an argument's parts and copied spans to ``evidence``.
+
+    Only EXTERNAL sources are added: a part equal to the user's prompt or to a SYSTEM
+    value must not grant the whole text that trust. A part linked to a whole earlier
+    value is a TOKEN of the argument (never a whole field); a copied span is a FRAGMENT
+    unless it is exactly one earlier value. Flagged sources are added first."""
+    if not raw or not index.values or len(raw) < _MIN_PART_CHARS:
+        return
+    seen = {e.source_tag_id for e in evidence}
+    found: list[tuple[Evidence, str]] = []
+    for kind, text in _part_candidates(raw):
+        if not _worth_linking(text):
+            continue
+        norm = normalise(text)
+        for e in _string_evidence_raw(norm, "", index, min_length, raw=text):
+            if (e.source_tag_id is None or e.source_provenance is not Provenance.EXTERNAL
+                    or e.match_form == "joined"):
+                continue
+            found.append((replace(e, match_strength="token" if e.match_strength == "whole_field"
+                                  else e.match_strength), f"part:{kind}:{text[:60]!r}"))
+    found.extend(_span_evidence(raw, index))
+    found.sort(key=lambda pair: not (pair[0].source_has_forgery or pair[0].source_has_mimicry
+                                     or pair[0].source_leaf_forged or pair[0].source_has_anomaly))
+    for e, why in found:
+        if len(evidence) >= _MAX_EVIDENCE:
+            break
+        if e.source_tag_id in seen:
+            continue
+        seen.add(e.source_tag_id)
+        evidence.append(e)
+        if debug:
+            _DEBUG.debug("  %s linked %s -> %s", path, why, _describe(e))
+
+
+def _span_evidence(raw: str, index: "_ValueIndex") -> list[tuple[Evidence, str]]:
+    """Runs of at least ``_MIN_SPAN_WORDS`` consecutive words of the argument that occur
+    verbatim (as words, after normalise; punctuation and line breaks ignored) inside an
+    earlier EXTERNAL value. Each run is grown to its longest copy, then the search
+    continues after it. Windows and spans are capped."""
+    words = _WORDS.findall(normalise(raw))
+    n = len(words)
+    if n < _MIN_SPAN_WORDS:
+        return []
+    stride = max(1, -(-n // _MAX_WINDOWS))
+    wvalues = index.word_values()
+    out: list[tuple[Evidence, str]] = []
+    i, spans = 0, 0
+    while i + _MIN_SPAN_WORDS <= n and spans < _MAX_SPANS:
+        window = " " + " ".join(words[i:i + _MIN_SPAN_WORDS]) + " "
+        hosts = [h for h in sorted(index.word_span(window), reverse=True)
+                 if index.values[h].provenance == "EXTERNAL"][:_MAX_SPAN_HOSTS]
+        if not hosts or len(window) - 2 < _MIN_SPAN_CHARS:
+            i += stride
+            continue
+        end = i + _MIN_SPAN_WORDS
+        for h in hosts:
+            j = end
+            while j < n and (" " + " ".join(words[i:j + 1]) + " ") in wvalues[h]:
+                j += 1
+            end = max(end, j)
+            text = " ".join(words[i:j])
+            stored = index.values[h]
+            whole = wvalues[h] == " " + text + " "
+            out.append((_evidence(stored, "substring", "token" if whole else "fragment", "equal",
+                                  len(text)), f"span:{j - i} words {text[:60]!r}"))
+        spans += 1
+        i = end
+    return out
+
 
 def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_length: int,
-                     *, raw: str | None = None, raw_prompt: str | None = None) -> list[Evidence]:
+                     *, raw: str | None = None, raw_prompt: str | None = None,
+                     prompt_forms: frozenset[str] = frozenset()) -> list[Evidence]:
+    out = _string_evidence_raw(candidate, prompt, index, min_length, raw=raw,
+                               raw_prompt=raw_prompt, prompt_forms=prompt_forms)
+    if debug_enabled():
+        _DEBUG.debug("  candidate %r: %d match(es)%s", candidate, len(out),
+                     "".join("\n      " + _describe(e) for e in out))
+    return out
+
+
+def _string_evidence_raw(candidate: str, prompt: str, index: "_ValueIndex", min_length: int,
+                         *, raw: str | None = None, raw_prompt: str | None = None,
+                         prompt_forms: frozenset[str] = frozenset()) -> list[Evidence]:
     if not candidate:
         return []
     # Case-sensitive ids (G13): a different case is a different id. Whole-value matches
@@ -362,6 +682,9 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
         elif (candidate.startswith("@") and handle_form and _grounds(handle_form)
               and _contains(prompt, handle_form)):
             out.append(_user_evidence(len(candidate), form="stripped"))
+        elif _in_forms(canonical_value(candidate) or candidate, prompt_forms):
+            # A date or time the user wrote in another form ("11:00 AM" -> 11:00).
+            out.append(_user_evidence(len(candidate), form="canonical"))
     chosen = set(index.by_value.get(candidate, ()))
     if handle_form:
         chosen.update(index.by_value.get(handle_form, ()))
@@ -371,6 +694,10 @@ def _string_evidence(candidate: str, prompt: str, index: "_ValueIndex", min_leng
         chosen.update(index.substring(candidate))
         if ident and groups and len(cand_stripped) >= 8:
             chosen.update(index.stripped_substring(cand_stripped))
+    if debug_enabled():
+        _DEBUG.debug("    prompt match=%s; sources checked=%d: %s", bool(out), len(chosen),
+                     [(index.values[i].source_path, index.values[i].derived_by or "raw")
+                      for i in sorted(chosen, reverse=True)[:8]])
     for i in sorted(chosen, reverse=True):     # most recent first, as before
         stored = index.values[i]
         if len(out) >= _MAX_EVIDENCE:

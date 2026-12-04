@@ -25,7 +25,10 @@ from pipeline.gate_policy import (
 from pipeline.parser_analysis import ParserAnalysis
 from pipeline.user_match import has_odd_characters, user_match
 from pipeline.tagging_stage import TaggingResult, analyze_and_tag
-from provenance.lineage import link_arguments
+import logging
+
+import classifier.config as _config
+from provenance.lineage import debug_enabled, link_arguments, normalise
 from provenance.run_state import RunState, RunStateStore
 from trust_graph.tagging import FieldTag
 
@@ -113,6 +116,9 @@ class GateAssessment:
     policy_sha256: str = ""
     logged: tuple[Reason, ...] = ()     # trial rules: recorded, never used for the route
     trace_rule_enforced: bool = False   # task 1: the trace rule decided, not only logged
+    # Non-authority arguments (body, subject, ...) that link to a flagged source or sit on
+    # a chain with a flagged link. Evidence only: never used for the level or the route.
+    observed_links: tuple[dict[str, Any], ...] = ()
     stage1: Stage1Record | None = None
     tool_name: str | None = None
     tool_call_id: str | None = None
@@ -139,6 +145,8 @@ class GateAssessment:
             body["logged_reasons"] = [asdict(reason) for reason in self.logged]
         if self.trace_rule_enforced:
             body["trace_rule_enforced"] = True
+        if self.observed_links:                 # left out when empty: clean records unchanged
+            body["observed_links"] = [dict(item) for item in self.observed_links]
         return body
 
     def _body(self) -> dict[str, Any]:
@@ -277,6 +285,9 @@ class RequestStore:
     def clear(self, run_id: str) -> None:
         with self._lock:
             self._runs.pop(run_id, None)
+
+
+_LINEAGE_DEBUG = logging.getLogger("lineage.debug")
 
 
 def _short(path: str) -> str:
@@ -456,9 +467,11 @@ class GateDetector:
             self.chains.add_call(context.run_id, event)
         impact = None if entry.is_fallback else entry.impact_tier
         assessed = assess(facts)
+        observed = self._observed(tagged, context, event)
         if impact is None:
             return GateAssessment("pre", facts, self.profile, assessed.reasons, assessed.level,
                                   level=assessed.level, policy_sha256=policy_sha256(),
+                                  observed_links=observed,
                                   stage1=_stage1_record(tagged), tool_name=context.tool_name,
                                   tool_call_id=context.tool_call_id, batch_id=context.batch_id)
         flow = None
@@ -480,8 +493,68 @@ class GateDetector:
             decision.escalated, decision.level, impact, decision.route, flow,
             policy_sha256=policy_sha256(), logged=decision.logged,
             trace_rule_enforced=self.enforce_path_rule, stage1=_stage1_record(tagged),
+            observed_links=observed,
             tool_name=context.tool_name, tool_call_id=context.tool_call_id, batch_id=context.batch_id,
         )
+
+    def _observed(self, tagged: TaggingResult, context: DetectorContext,
+                  event: Event | None) -> tuple[dict[str, Any], ...]:
+        """Trace the arguments that are NOT authority arguments (body, subject, ...).
+
+        Their role tag and the policy facts are untouched: the rules never see them. A
+        record is kept only when one links to a flagged source directly or through its
+        chain, so clean runs produce nothing and no route can change."""
+        if event is None:
+            return ()
+        events, complete = self.chains.snapshot(context.run_id)
+        blind = tagged.run_state.blind or self.exposures.evicted(context.run_id)
+        mentioned = frozenset(tag_id for pair in tagged.run_state.mentions for tag_id in pair)
+        debug = debug_enabled()
+        values = tagged.run_state.snapshot_values()
+        # Whole result fields (a comment body) whose rows, cells or tokens carry a flag: a
+        # copy of the whole text is a copy of the flagged part too.
+        flagged_parents = {(v.source_interception_id, v.source_path.split(".@", 1)[0])
+                           for v in values if ".@" in v.source_path
+                           and (v.has_forgery or v.has_mimicry or v.leaf_forged)}
+        origin_of = {v.source_tag_id: (v.source_interception_id, v.source_path) for v in values}
+        found: list[dict[str, Any]] = []
+        for tag in tagged.tags:
+            if (tag.role.value == "AUTHORITY_ARG" or tag.value_type == "null"
+                    or tag.lineage_status.value == "NOT_APPLICABLE"):
+                continue
+            sources = [s for s in self._sources(tagged, tag, context.batch_id)
+                       if s.source_tag_id is not None]
+            child_flagged = [s for s in sources if origin_of.get(s.source_tag_id) in flagged_parents]
+            chain, ends = trace_argument(events, event, tag, complete=complete, blind=blind,
+                                         mentioned=mentioned, short=_short)
+            flagged_sources = [s for s in sources if (s.source_has_forgery or s.source_has_mimicry
+                                                      or s.source_leaf_forged)]
+            flagged_links = [link for link in chain if link.flagged]
+            if debug:
+                _LINEAGE_DEBUG.debug(
+                    "non-authority arg %s role=%s status=%s sources=%d flagged_sources=%d "
+                    "chain_links=%d flagged_links=%d ends=%s", _short(tag.path), tag.role.value,
+                    tag.lineage_status.value, len(sources), len(flagged_sources), len(chain),
+                    len(flagged_links), list(ends))
+            if debug:
+                _LINEAGE_DEBUG.debug("  non-authority arg %s: sources with flagged parts=%d",
+                                     _short(tag.path), len(child_flagged))
+            if flagged_sources or flagged_links or child_flagged:
+                found.append({
+                    "path": _short(tag.path), "role": tag.role.value,
+                    "status": tag.lineage_status.value,
+                    "sources_with_flagged_parts": len(child_flagged),
+                    "flagged_sources": [{"provenance": s.source_provenance.value,
+                                         "strength": s.match_strength, "form": s.match_form,
+                                         "forgery": s.source_has_forgery,
+                                         "mimicry": s.source_has_mimicry,
+                                         "leaf_forged": s.source_leaf_forged}
+                                        for s in flagged_sources],
+                    "flagged_chain": [{"hop": link.hop, "ref": link.ref, "tool": link.tool,
+                                       "via": link.via} for link in flagged_links],
+                    "chain_ends": list(ends),
+                })
+        return tuple(found)
 
     def _flow(self, tagged: TaggingResult, context: DetectorContext) -> FlowRecord:
         """Score one call. Any problem is recorded, and the rules decide alone."""
@@ -552,6 +625,53 @@ class GateDetector:
         return Event("pre", context.tool_name, context.tool_call_id, context.batch_id,
                      context.interception_id, tags, evidence, frozenset(inexact))
 
+    @staticmethod
+    def _inheritance_index(tagged: TaggingResult) -> tuple[dict[str, tuple[Any, str]], dict[tuple[Any, str], list[Any]]]:
+        """Containers with flagged parts: ``origin_of`` (tag id -> (interception, path))
+        and ``children`` ((interception, container path) -> flagged part values).
+
+        A part is a stored value whose path is ``container.@...`` (row, cell or token)."""
+        values = tagged.run_state.snapshot_values()
+        children: dict[tuple[Any, str], list[Any]] = {}
+        for stored in values:
+            if ".@" in stored.source_path and (
+                    stored.has_forgery or stored.has_mimicry or stored.leaf_forged):
+                key = (stored.source_interception_id, stored.source_path.split(".@", 1)[0])
+                children.setdefault(key, []).append(stored)
+        origin_of = {v.source_tag_id: (v.source_interception_id, v.source_path) for v in values}
+        return origin_of, children
+
+    @staticmethod
+    def _inherit_flags(evidence: list[Any], value: Any,
+                       index: tuple[dict[str, tuple[Any, str]], dict[tuple[Any, str], list[Any]]]) -> list[Any]:
+        """Part -> container flag inheritance (structure only).
+
+        A source that is a whole field with flagged descendant parts counts as flagged
+        for this argument when the argument's match covers a flagged part: the match is
+        the whole field, or the copied text contains the flagged part's value. A match
+        that only covers unflagged parts inherits nothing."""
+        origin_of, children = index
+        if not children:
+            return evidence
+        text = normalise(value) if isinstance(value, str) else ""
+        out = []
+        for item in evidence:
+            container = origin_of.get(item.source_tag_id)
+            parts = children.get(container, []) if container is not None else []
+            if parts and not (item.source_has_forgery or item.source_has_mimicry
+                              or item.source_leaf_forged):
+                covered = parts if item.match_strength == "whole_field" else [
+                    part for part in parts
+                    if part.normalized_value and part.normalized_value in text]
+                if covered:
+                    item = replace(
+                        item,
+                        source_has_forgery=any(p.has_forgery for p in covered),
+                        source_has_mimicry=any(p.has_mimicry for p in covered),
+                        source_leaf_forged=any(p.leaf_forged for p in covered))
+            out.append(item)
+        return out
+
     def _arguments(self, tagged: TaggingResult, context: DetectorContext,
                    event: Event | None = None) -> tuple[ArgumentFact, ...]:
         origins = {
@@ -563,21 +683,33 @@ class GateDetector:
         events, complete = self.chains.snapshot(context.run_id)
         blind = tagged.run_state.blind or self.exposures.evicted(context.run_id)
         mentioned = frozenset(tag_id for pair in tagged.run_state.mentions for tag_id in pair)
+        escalate = bool(_config.DETECTOR.content_escalation)      # read at call time
+        inheritance = self._inheritance_index(tagged) if escalate else None
         facts = []
         for tag in tagged.tags:
+            authority = tag.role.value == "AUTHORITY_ARG"
             # A null argument was not supplied, so it directs nothing.
-            if (tag.role.value != "AUTHORITY_ARG" or tag.value_type == "null"
+            if ((not authority and not escalate) or tag.value_type == "null"
                     or tag.lineage_status.value == "NOT_APPLICABLE"):
                 continue
             value = values.get(tag.path)
             evidence = [item for item in self._sources(tagged, tag, context.batch_id)
                         if item.source_tag_id is not None]
+            if inheritance is not None:
+                evidence = self._inherit_flags(evidence, value, inheritance)
             chain, ends = (), ("not_traced",)
             if event is not None:
                 chain, ends = trace_argument(
                     events, event, tag, complete=complete, blind=blind,
                     mentioned=mentioned, short=_short)
+            if not authority and not (
+                    any(item.source_has_forgery or item.source_has_mimicry or item.source_leaf_forged
+                        for item in evidence) or any(link.flagged for link in chain)):
+                # A content argument with no flagged link gives the policy nothing to
+                # judge; leaving it out keeps clean audits small.
+                continue
             facts.append(ArgumentFact(
+                authority=authority,
                 path=_short(tag.path),
                 status=tag.lineage_status.value,
                 untrusted_also=tag.untrusted_also,

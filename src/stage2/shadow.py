@@ -151,7 +151,9 @@ class Stage2Shadow:
             else:
                 row = view_row(view)
                 p, scores = model.score_row(row)
-            found = combine(view.route, p, view.impact, theta=model.theta, approved=False, scores=scores)
+            theta_for = getattr(model, "theta_for", None)
+            theta = theta_for(view.impact) if callable(theta_for) else model.theta
+            found = combine(view.route, p, view.impact, theta=theta, approved=False, scores=scores)
             if debug_trace.enabled():
                 debug_trace.emit("stage2", None, tool=view.tool, impact=view.impact, route=view.route,
                                  p=found.p, r=found.r, theta=found.theta, status=found.status,

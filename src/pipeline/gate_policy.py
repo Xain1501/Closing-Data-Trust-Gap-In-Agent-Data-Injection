@@ -29,10 +29,11 @@ from typing import Any
 
 from pipeline.user_match import USER_MATCHES
 
-POLICY_VERSION = "gate-policy-5"     # 2: disguised values and odd addresses are E2
+POLICY_VERSION = "gate-policy-6"     # 2: disguised values and odd addresses are E2
 # 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
 # 4: ungrounded payment recipients from untrusted text require human review
 # 5: rule 4 also covers scheduled payments and a text field that is exactly the recipient
+# 6: content arguments (authority=False): content_flagged_source[_strong], one level lower
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
@@ -113,6 +114,10 @@ class ArgumentFact:
     user_match: str = "exact"       # see pipeline.user_match; used only for USER_MATCH
     chain: tuple[ChainLink, ...] = ()
     chain_ends: tuple[str, ...] = ("not_traced",)
+    # False = a content argument (body, subject, ...): it does not choose who or where the
+    # action goes, so only the flagged-source rules apply to it (see ``assess``). The
+    # default keeps old facts and recorded audits unchanged.
+    authority: bool = True
 
 
 @dataclass(frozen=True)
@@ -197,6 +202,7 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
                 user_match=item["user_match"],
                 chain=chain,
                 chain_ends=ends,
+                authority=_typed(item.get("authority", True), bool, "authority"),
             ))
         schema_ok, batch_id = data["schema_ok"], data["batch_id"]
         if schema_ok is not None:
@@ -248,6 +254,19 @@ def assess(facts: EvidenceFacts) -> Assessment:
             reasons.append(Reason(code, level, argument.path))
 
         flagged = [source for source in argument.sources if source.flagged]
+        if not argument.authority:
+            # Content argument: one level below the same evidence on an authority
+            # argument, because it does not choose who or where the action goes. Only
+            # the flagged-source rules apply. Free text is almost never user-grounded
+            # or an exact copy of anything, so "ungrounded", "exposed run", "untrusted
+            # also" and the user-match rules would fire on every clean body.
+            if flagged and argument.status != "USER_MATCH":
+                strong = argument.status == "EXTERNAL_LINK" and any(
+                    (source.forgery or source.mimicry) and source.strength in _STRONG_MATCH
+                    for source in flagged
+                )
+                add("content_flagged_source_strong", 2) if strong else add("content_flagged_source", 1)
+            continue
         if flagged and argument.status == "USER_MATCH":
             add("user_value_in_flagged_source", 1)
         elif flagged:

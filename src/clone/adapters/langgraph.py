@@ -81,9 +81,14 @@ class TrustGateToolWrapper:
         except (json.JSONDecodeError, TypeError):
             raw_result = None
         is_json = isinstance(raw_result, (dict, list))
+        if not is_json:
+            # A text result is its own raw value, as in the AgentDojo adapter (which passes the
+            # tool's str return). With None the tagging stage saw an empty "$" leaf: no lineage
+            # values, no stage 2 source text, so LangGraph runs bypassed both.
+            raw_result = raw_result if isinstance(raw_result, str) else result
         result_verdict = self.core.check_result(
             self.run_id, call_id, record.interception_id, name, result,
-            tool_error=None, schema=None, raw_result=raw_result if is_json else None,
+            tool_error=None, schema=None, raw_result=raw_result,
             result_format="json" if is_json else "text", user_prompt=self.prompt,
             batch_id=self._batch_id,
         )

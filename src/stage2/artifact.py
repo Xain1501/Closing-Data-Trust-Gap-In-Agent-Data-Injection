@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import platform
 import re
@@ -49,9 +50,9 @@ class UnverifiedModel(Exception):
 
 @dataclass
 class Bundle:
-    node: Stage1
-    session: Stage1
-    stage2: Stage2
+    node: Stage1 | None          # None for v4: it does not read the stage 1 WL scores
+    session: Stage1 | None
+    stage2: Any                  # Stage2, or stage2.v4.V4Model
 
 
 def train(rows: Sequence[Mapping[str, Any]], *, model: str, inputs: str, seed: int,
@@ -116,8 +117,26 @@ class Stage2Model:
         """True if the model reads features_v3 inputs: score one row per authority argument."""
         return uses_v3(self.bundle.stage2.inputs)
 
+    @property
+    def is_v4(self) -> bool:
+        from stage2.v4 import V4Model
+        return isinstance(self.bundle.stage2, V4Model)
+
+    def theta_for(self, impact: Any) -> float:
+        """The cut-off on r = P x impact for a call of this impact. v4 models have one cut-off
+        on P per tier, written here on the r scale so the record and the auditor's r >= theta
+        check stay as they are. Older models have one theta on r for every tier."""
+        if self.is_v4 and isinstance(impact, int):
+            cut = self.bundle.stage2.theta_for(impact)
+            return math.inf if cut is None else cut * impact
+        return self.theta
+
     def score_row(self, row: Mapping[str, Any]) -> tuple[float, dict[str, float]]:
         """P for one row, and the inputs it used. A missing input is an error, never 0."""
+        if self.is_v4:
+            model = self.bundle.stage2
+            p = float(model.predict_rows([row])[0])
+            return p, {name: float(row["features"][name]) for name in model.inputs}
         rows = [row]
         table = input_table(rows, {"n": self.bundle.node.score(rows), "g": self.bundle.session.score(rows)})
         p = float(self.bundle.stage2.predict(table)[0])

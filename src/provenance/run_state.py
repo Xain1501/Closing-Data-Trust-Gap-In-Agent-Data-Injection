@@ -138,7 +138,15 @@ class RunState:
         from provenance.derived import decoded_forms, joined_forms
         from provenance.lineage import stripped
 
+        from provenance.lineage import canonical_phrases, canonical_value, normalise
+
         forms = [(v, "decoded") for v in decoded_forms(raw)]
+        whole = normalise(raw)
+        if (canon := canonical_value(whole)) is not None:
+            forms.append((canon, "canonical"))           # "January 11th 2025" -> 2025-01-11
+        elif ".@" not in tag.path and 8 <= len(whole) <= 50_000:
+            # Dates and times written inside longer text: fragments of this source.
+            forms += [(v, "canonical_part") for v in sorted(canonical_phrases(whole)) if v != whole]
         if ".@" not in tag.path and ("\n" in raw or "," in raw):    # whole leaves only
             # Cells: lines and table cells, each without a leading "Key:".
             cells = [_KEY_PREFIX.sub("", part) for part in re.split(r"[\n,;|\t]", raw)

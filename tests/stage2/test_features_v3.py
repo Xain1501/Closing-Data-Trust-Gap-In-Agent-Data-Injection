@@ -11,7 +11,7 @@ from classifier.graph_dataset import _matrix_entry
 from clone.core import DetectorContext
 from stage2 import datasets as data
 from stage2.datasets import Step
-from stage2.features_v3 import NAMES, argument_row, authority_arguments, features
+from stage2.features_v3 import FORGERY_NAMES, NAMES, argument_row, authority_arguments, features
 from stage2.models import INPUTS, T_FEATURES
 from stage2.session import view_row
 from stage2.shadow import MODELS, Stage2Shadow, gate_factory
@@ -64,7 +64,10 @@ def live(model):
 
 
 def test_input_sets():
-    assert INPUTS["v3"] == ("s_call", "s_path", "h", "n", "g", *NAMES)
+    # v3 stays as trained: the v4 forgery inputs are computed alongside but not part of it.
+    assert INPUTS["v3"] == ("s_call", "s_path", "h", "n", "g",
+                            *(n for n in NAMES if n not in FORGERY_NAMES))
+    assert set(FORGERY_NAMES) <= set(NAMES)
     assert INPUTS["v3_graphs"] == (*INPUTS["v3"], "wl:trace", "wl:session")
     assert INPUTS["all"] == ("s_call", "s_path", "h", "n", "g", *T_FEATURES)
     assert not any(name.startswith(("sh_", "ctx_")) for name in NAMES)

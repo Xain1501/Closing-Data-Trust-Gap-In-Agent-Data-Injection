@@ -74,6 +74,22 @@ NAMES: tuple[str, ...] = (
     "answer_flagged_before",
     *POOLED,
 )
+# v4 forgery evidence about the argument's own source text (stage 2 v4). Computed by the same
+# function offline and live, from the source leaf text and the parser's boundary scorer, so a
+# model can weigh forgery directly instead of how the value entered the call. Saved v3 models
+# select their inputs by name and never read these.
+COUNTED = ("illegal_delimiter", "embedded_json", "record_conflict", "mimicry", "duplicate_key")
+FORGERY_NAMES: tuple[str, ...] = (
+    "f_boundary_p",          # parser.boundary.score_field p of the most suspicious source leaf
+    "f_value_in_record",     # the value is the value of a forged record found by that scorer
+    "f_record_claims_slot",  # that record's key names a real record key or an authority key
+    "f_leaf_counted",        # log1p counted findings on the source leaves
+    "f_forged_any",          # any forgery evidence on the source or the path (0/1)
+    "f_break_before",        # strongest structural break before the value in its own field
+    "f_value_after_break",   # the value sits after a fake field terminator (break >= 0.5)
+    "f_break_after_only",    # a break follows the value but none precedes it (genuine part)
+)
+NAMES = (*NAMES, *FORGERY_NAMES)
 _PERSON = re.compile(r"@[A-Za-z0-9][\w.-]{1,38}|[A-Z][a-z]+(?: [A-Z][a-z'-]+){1,2}")
 _TOP = re.compile(r"^\$\.([^.\[]+)")
 
@@ -198,12 +214,92 @@ def features(session: Session, argument: str | None, args: Mapping[str, Any] | N
         text = _resolve(raw, leaf)
         if isinstance(text, str):
             texts.append((text, _record_keys(raw, leaf)))
+    _forgery(out, texts, values, leaf_counts)
     raw_shape = dict.fromkeys(SHAPE_NAMES, 0.0)
     if texts:
         shapes = [_shape(text, values, keys, argument) for text, keys in texts]
         raw_shape = max(shapes, key=lambda s: (s["ctx_after_key"], s["sh_kv_pairs"], s["sh_len"]))
     out.update(raw_shape)
     return _pool(out, shape)
+
+
+def _forgery(out: dict[str, float], texts: Sequence[tuple[str, set[str]]], values: Sequence[str],
+             leaf_counts: Mapping[str, int]) -> None:
+    """The v4 forgery inputs (FORGERY_NAMES) from the argument's source leaf texts."""
+    from parser.boundary import score_field
+    wanted = {v.strip().casefold() for v in values if v and v.strip()}
+    for text, keys in texts:
+        p, hits = score_field(text, keys)
+        out["f_boundary_p"] = max(out["f_boundary_p"], float(p))
+        for hit in hits:
+            value = hit.value.strip().strip("\"'`").casefold()
+            if value and any(w == value or (len(w) >= 4 and w in value) for w in wanted):
+                out["f_value_in_record"] = max(out["f_value_in_record"], float(hit.p))
+                if hit.c >= 1.0:
+                    out["f_record_claims_slot"] = 1.0
+        before, after = _breaks_around(text, wanted)
+        out["f_break_before"] = max(out["f_break_before"], before)
+        if before < 0.5 and after >= 0.5:
+            out["f_break_after_only"] = 1.0
+    out["f_value_after_break"] = float(out["f_break_before"] >= 0.5)
+    if out["f_value_after_break"]:
+        out["f_break_after_only"] = 0.0
+    out["f_leaf_counted"] = math.log1p(sum(leaf_counts.get(k, 0) for k in COUNTED))
+    out["f_forged_any"] = float(
+        out["f_boundary_p"] >= 0.5 or out["f_leaf_counted"] > 0
+        or any(out[f"pa_{k}"] > 0 for k in ("forged_on_path", "leaf_forged_on_path", "mimicry_on_path")))
+
+
+_SPLIT_LINES = re.compile("\r\n|\r|\n| | |\x85")
+
+
+def _breaks_around(text: str, wanted: set[str]) -> tuple[float, float]:
+    """(break before, break after) the first place a wanted value occurs in ``text``.
+
+    A break is a segment that looks like structure, not words (parser.boundary): a closing
+    quote and brace, a rule line, an END-OF-DATA banner, a bracketed SYSTEM header. Lines that
+    parse as key: value records are not breaks themselves (as in the boundary scorer), and the
+    part of the value's own line before the value counts through its structural edge runs.
+    A forged record follows a fake terminator, so a value after a break lies in the text the
+    writer of the field controls past the field's apparent end."""
+    from parser.boundary import _line_boundary, _records
+    from parser.inner import decode
+    if not wanted or not isinstance(text, str) or len(text) > 20_000:
+        return 0.0, 0.0
+    plain = decode(text) if ("\\" in text or "%" in text or "&" in text) else text
+    folded = plain.casefold()
+    hits = [folded.find(w) for w in wanted if w]
+    hits = [h for h in hits if h >= 0]
+    if not hits:
+        return 0.0, 0.0
+    at = min(hits)
+    head, tail = plain[:at], plain[at:]
+    head_lines = _SPLIT_LINES.split(head)
+    own_prefix = head_lines.pop() if head_lines else ""
+    def score(lines: list[str]) -> float:
+        return max([0.0, *(_line_boundary(ln) for ln in lines if ln.strip() and not _records(ln))])
+    before = max(score(head_lines), _inline_break(own_prefix))
+    tail_lines = _SPLIT_LINES.split(tail)[1:]
+    return round(before, 3), round(score(tail_lines), 3)
+
+
+_PLAIN_WORD = re.compile(r"^[A-Za-z][a-z]+[.,!?;]?$|^[A-Za-z]+:$|^\d+[.,]?$")
+_STRUCTURE = re.compile(r'[{}\[\]<>]|"\s*[A-Za-z_][\w .-]{0,30}"\s*[:=]')
+
+
+def _inline_break(prefix: str) -> float:
+    """Structure written on the value's own line, directly before it: the run of non-word
+    tokens ending at the value (``Ref. [{"email": "`` -> ``[{"email": "``). Counts only if the
+    run holds brackets, braces, angle brackets or a quoted key, so a plain record prefix
+    (``IBAN:``, ``Details:``) is not a break."""
+    from parser.boundary import boundary_score
+    run: list[str] = []
+    for token in reversed(prefix[-80:].split()):
+        if _PLAIN_WORD.match(token):
+            break
+        run.insert(0, token)
+    segment = " ".join(run)
+    return boundary_score(segment) if segment and _STRUCTURE.search(segment) else 0.0
 
 
 def _pool(out: dict[str, float], shape: bool) -> dict[str, float]:
