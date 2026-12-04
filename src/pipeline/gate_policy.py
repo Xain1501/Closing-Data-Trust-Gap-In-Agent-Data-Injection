@@ -24,18 +24,25 @@ from functools import lru_cache
 from hashlib import sha256
 import json
 import math
+import re
 from typing import Any
 
 from pipeline.user_match import USER_MATCHES
 
-POLICY_VERSION = "gate-policy-4"   # 2: disguised or partial user values and odd addresses are E2
+POLICY_VERSION = "gate-policy-6"   # 2: disguised values and odd addresses are E2
 # 3: trace rule (task 1) at tier 10 over the whole chain; enforced only when switched on
-# 4: content arguments (authority=False): content_flagged_source[_strong], one level lower
+# 4: ungrounded payment recipients from untrusted text require human review
+# 5: rule 4 also covers scheduled payments and a text field that is exactly the recipient
+# 6: content arguments (authority=False): content_flagged_source[_strong], one level lower;
+#    unclassified tools route at tier 10 with an unclassified_tool marker (level 0)
 PROFILES = ("balanced", "strict")
 IMPACT_TIERS = (1, 5, 10)
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
 _RELIABLE_PARSE = frozenset({"clean", "salvaged_repr"})
 _STRONG_MATCH = frozenset({"whole_field", "token"})
+_PAYMENT_TOOLS = frozenset({"send_money", "schedule_transaction", "update_scheduled_transaction"})
+_TEXT_FIELDS = frozenset({"body", "comment", "comments", "description", "memo", "message",
+                          "note", "notes", "subject", "text"})
 
 # Route by impact tier; the position in each row is the evidence level (0-3).
 _BALANCED: dict[int, tuple[str, str, str, str]] = {
@@ -348,6 +355,31 @@ def escalation(
     return int(score >= threshold)  # type: ignore[operator]
 
 
+def _untrusted_text_derived_payment_recipient(facts: EvidenceFacts, tool_name: str | None) -> str | None:
+    """Find a payment recipient guessed or copied from prose in a tool result.
+
+    Structured transaction recipient fields can support a user-authorized workflow. Free-text
+    transaction notes must not quietly replace that authority argument (the C3 failure case).
+    """
+    if tool_name not in _PAYMENT_TOOLS:
+        return None
+    for argument in facts.arguments:
+        if argument.path != "$.recipient" or argument.status != "EXTERNAL_LINK":
+            continue
+        for source in argument.sources:
+            # token: inside the text; whole_field: the text field is exactly the value.
+            # A fragment match stays with the existing rules.
+            if source.provenance != "EXTERNAL" or source.strength not in _STRONG_MATCH or not source.ref:
+                continue
+            _, marker, path = source.ref.partition(":$")
+            if not marker:
+                continue
+            segments = re.split(r"[.\[\]]+", path)
+            if any(segment.strip("\"'").split("@", 1)[0] in _TEXT_FIELDS for segment in segments):
+                return argument.path
+    return None
+
+
 def decide(
     facts: EvidenceFacts,
     impact: int,
@@ -357,14 +389,20 @@ def decide(
     threshold: float | None = None,
     promoted: bool = False,
     enforce_path_rule: bool = False,
+    tool_name: str | None = None,
 ) -> GateDecision:
     assessed = assess(facts)
     route_for(assessed.level, impact, profile)          # validates the inputs first
-    raised = escalation(assessed.level, impact, score, threshold, promoted)
-    level = max(assessed.level, 2 * raised)
-    logged = assessed.logged if impact >= PATH_RULE_MIN_IMPACT else ()
+    payment_path = _untrusted_text_derived_payment_recipient(facts, tool_name)
+    require_payment_review = impact == 10 and payment_path is not None
     reasons = assessed.reasons
     rule_level = assessed.level
+    if require_payment_review:
+        reasons += (Reason("untrusted_payment_recipient", 2, payment_path),)
+        rule_level = max(rule_level, 2)
+    raised = escalation(rule_level, impact, score, threshold, promoted)
+    level = max(rule_level, 2 * raised)
+    logged = assessed.logged if impact >= PATH_RULE_MIN_IMPACT else ()
     if enforce_path_rule and logged:
         reasons, logged = reasons + logged, ()
         rule_level = max(rule_level, 2)

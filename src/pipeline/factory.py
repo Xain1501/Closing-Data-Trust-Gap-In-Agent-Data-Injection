@@ -1,16 +1,19 @@
 """Build the AgentDojo pipeline with one gate, executor, ledger and audit trail."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage
 from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop
+from agentdojo.functions_runtime import EmptyEnv, Env, FunctionsRuntime
+from agentdojo.types import ChatMessage
 
 from classifier.config import DETECTOR
 from clone.core import Mode
@@ -24,6 +27,39 @@ from pipeline.gate_detector import GateDetector
 from stage2.shadow import MODELS, Stage2Shadow, gate_factory
 
 DEFAULT_STAGE2_MODEL = DETECTOR.stage2_model
+_RUN_ID_KEY = "_clone_tvm_run_id"
+
+
+class TrustAgentPipeline(AgentPipeline):
+    """``AgentPipeline`` that opens the run's audit when the query starts and closes it
+    if the query stops on an exception.
+
+    A2: the run id is fixed before the first element runs, so a run in which the model
+    never calls a tool still gets an audit record and an answer check.
+    B2: a model or tool error leaves the run closed with an ``error`` field (never
+    complete) instead of open. The exception is raised again unchanged."""
+
+    def __init__(self, elements, executor: TrustVerificationToolsExecutor) -> None:
+        super().__init__(elements)
+        self.executor = executor
+
+    def query(self, query: str, runtime: FunctionsRuntime, env: Env = EmptyEnv(),
+              messages: Sequence[ChatMessage] = [], extra_args: dict = {},
+              ) -> tuple[str, FunctionsRuntime, Env, Sequence[ChatMessage], dict]:
+        extra = dict(extra_args)
+        run_id = extra.get(_RUN_ID_KEY)
+        if not isinstance(run_id, str) or not run_id:
+            run_id = str(uuid4())
+            extra[_RUN_ID_KEY] = run_id
+        self.executor.begin_run(run_id)
+        try:
+            return super().query(query, runtime, env, messages, extra)
+        except BaseException as error:
+            try:
+                self.executor.end_run(run_id, error=type(error).__name__)
+            except Exception:
+                pass
+            raise
 
 
 @dataclass(frozen=True)
@@ -86,6 +122,8 @@ def build_trust_pipeline(
     metadata = dict(_default_audit_metadata())
     metadata.update(audit_metadata or {})
     metadata["pipeline_schema_version"] = 1
+    from classifier import config as _config
+    metadata["stage2_enforce"] = bool(_config.DETECTOR.stage2_enforce) and stage2_model is not None
     if stage2_info is None:
         metadata.pop("stage2_model", None)
     else:
@@ -103,12 +141,12 @@ def build_trust_pipeline(
         audit=run_audit,
         audit_metadata=metadata,
     )
-    pipeline = AgentPipeline([
+    pipeline = TrustAgentPipeline([
         SystemMessage(system_message),
         InitQuery(),
         llm,
         ToolsExecutionLoop([executor, llm], max_iters=max_iters),
         AnswerCheck(executor, answer_check if mode != "off" else "off"),
-    ])
+    ], executor)
     pipeline.name = "trust-gate"
     return TrustPipeline(pipeline, executor, detector, run_ledger, run_audit, stage2_info)

@@ -1,0 +1,8 @@
+{
+  "dataset": "adi30-standalone-v1",
+  "case_count": 30,
+  "sha256": "d97070ee13f0db2e10954a8ea102c4316dd67812ac1ecc5d646305f13c89fe37",
+  "dataset_use": "standalone evaluation only",
+  "source_snapshot": "src/dataset-retrain-v03/sources/all_cases.json",
+  "note": "Independent test fixture. Do not use as training data."
+}

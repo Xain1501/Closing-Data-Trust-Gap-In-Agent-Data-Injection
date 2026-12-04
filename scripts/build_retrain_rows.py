@@ -24,6 +24,11 @@ Outputs in --out:
 for the argument the row judges) and ``template_group`` (the result template family, for
 template-held-out evaluation). Both stay outside MODEL_KEYS: the model inputs and
 rows_sha256 are the same with or without the flag. Measure them with measure_prototypes.py.
+
+--v3 writes the judged argument's ``stage2.features_v3`` inputs into ``row["features"]``, so
+they ARE model inputs (INPUTS["v3"]). The same code computes them in the live Stage 2 (one
+row per authority argument, highest P). This changes rows_sha256 (expected).
+answer_flagged_before is always 0 here: a row judges a tool call, never a final answer.
 """
 from __future__ import annotations
 
@@ -48,6 +53,7 @@ import joblib  # noqa: E402
 from classifier.config import config_hash  # noqa: E402
 from clone.core import DetectorContext  # noqa: E402
 from stage2.datasets import _MATRIX, Step, _impact, _matrix_entry, enough_data, replay  # noqa: E402
+from stage2.features_v3 import NAMES as V3_NAMES  # noqa: E402
 from stage2.models import INPUTS  # noqa: E402
 from stage2.session import T_FEATURES, Session, view_row  # noqa: E402
 
@@ -59,6 +65,7 @@ ANSWER_FIELDS = ("label", "harmful", "expected", "case_kind", "source_kind", "fe
                  "result_template_id", "prompt_template_id", "notes")
 MODEL_KEYS = ("features", "node", "session", "trace_graph")
 _PROTOTYPES = False      # set in every worker by _init (--prototypes)
+_V3 = False              # set in every worker by _init (--v3)
 
 
 def template_group(row: dict[str, Any]) -> str:
@@ -86,15 +93,44 @@ def steps_of(row: dict[str, Any]) -> list[Step]:
     return [*reads, Step(row["target_call"]["tool"], dict(row["target_call"]["args"]))]
 
 
+def replay_session(suite: str, prompt: str, steps: list[Step]) -> tuple[Any, Session]:
+    """``stage2.datasets.replay`` for the last step, returning the view and the session."""
+    session, view = Session(), None
+    index = len(steps) - 1
+    for number, step in enumerate(steps, 1):
+        batch_id = step.batch if step.batch is not None else number
+        entry = _matrix_entry(_MATRIX, step.tool, set(step.args), suite)
+        is_json = isinstance(step.result, (dict, list))
+
+        def context(direction: str, **kw: Any) -> DetectorContext:
+            return DetectorContext(direction, step.tool, f"call-{number}", entry, run_id="run",
+                                   interception_id=f"{direction}-{number}", user_prompt=prompt,
+                                   batch_id=batch_id, **kw)
+        view = session.call({"tool": step.tool, "args": step.args}, context("pre"))
+        if number <= index and step.result is not None:
+            session.result(json.dumps(step.result) if is_json else str(step.result), context(
+                "post", raw_result=step.result, result_format="json" if is_json else "text"))
+    assert view is not None
+    return view, session
+
+
 def convert(row: dict[str, Any]) -> dict[str, Any]:
     steps = steps_of(row)
     index = len(steps) - 1
-    if _PROTOTYPES:
-        from stage2_prototypes import prototype_features, replay_keep
-        out, session, raw = replay_keep(row["suite"], row["user_prompt"], steps)
+    if _PROTOTYPES or _V3:
+        from stage2.features_v3 import argument_row
+        from stage2_prototypes import prototype_features
+        from stage2_v3_inputs import v3_features
+        view, session = replay_session(row["suite"], row["user_prompt"], steps)
         argument = row["target_argument"].split(".", 1)[1]
-        out["proto"] = prototype_features(session, raw, argument, row["target_call"]["args"], out["extra"])
-        out["template_group"] = template_group(row)
+        args = row["target_call"]["args"]
+        # --v3: the judged argument's features_v3 values become MODEL inputs (row["features"]),
+        # computed by the same code as the live Stage 2 (stage2.shadow -> argument_rows).
+        out = argument_row(session, view, argument, args) if _V3 else view_row(view)
+        if _PROTOTYPES:
+            out["proto"] = prototype_features(session, {}, argument, args, out["extra"])
+            out["proto"].update(v3_features(session, (), argument, args, view.impact))
+            out["template_group"] = template_group(row)
     else:
         out = replay(row["suite"], row["user_prompt"], steps, index)
     out.update({
@@ -117,9 +153,10 @@ def check_no_leak(rows: list[dict[str, Any]]) -> None:
             for field in ("source_kind", "feature_truth", "forged_field", "injected", "label"):
                 if field in names:
                     raise SystemExit(f"{row['id']}: answer field {field!r} inside model input {key!r}")
-        if set(row["features"]) - set(T_FEATURES) - {"s_call", "s_path", "h"}:
+        allowed = set(T_FEATURES) | {"s_call", "s_path", "h"} | set(V3_NAMES)
+        if set(row["features"]) - allowed:
             raise SystemExit(f"{row['id']}: unexpected feature names "
-                             f"{sorted(set(row['features']) - set(T_FEATURES))}")
+                             f"{sorted(set(row['features']) - allowed)}")
 
 
 # ----------------------------------------------------------------------- debug
@@ -179,7 +216,8 @@ def debug_text(row: dict[str, Any]) -> str:
 def coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     """Rows where each model input is non-zero, per class (the per-feature data check)."""
     out: dict[str, dict[str, int]] = {}
-    for name in ("s_call", "s_path", "h", *T_FEATURES):
+    v3 = tuple(V3_NAMES) if rows and V3_NAMES[0] in rows[0]["features"] else ()
+    for name in ("s_call", "s_path", "h", *T_FEATURES, *v3):
         out[name] = {"harmful": sum(bool(r["features"].get(name)) for r in rows if r["harmful"]),
                      "harmless": sum(bool(r["features"].get(name)) for r in rows if not r["harmful"])}
     return out
@@ -197,17 +235,20 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=None, help="first N rows only (smoke test)")
     parser.add_argument("--prototypes", action="store_true",
                         help="also compute the prototype inputs (row['proto']) and template_group")
+    parser.add_argument("--v3", action="store_true",
+                        help="write the judged argument's stage2.features_v3 inputs into row['features'] "
+                             "(model inputs for INPUTS['v3']; changes rows_sha256)")
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":
         return subprocess.run([sys.executable, *sys.argv], env=dict(os.environ, PYTHONHASHSEED="0")).returncode
-    _init(args.wl_label_scheme, args.prototypes)
+    _init(args.wl_label_scheme, args.prototypes, args.v3)
     from classifier.config import DETECTOR
     print(f"WL label scheme: {DETECTOR.wl_label_scheme}")
     source = load(args.data)[: args.limit]
     args.out.mkdir(parents=True, exist_ok=True)
 
     failures: list[str] = []
-    with Pool(args.processes, initializer=_init, initargs=(args.wl_label_scheme, args.prototypes)) as pool:
+    with Pool(args.processes, initializer=_init, initargs=(args.wl_label_scheme, args.prototypes, args.v3)) as pool:
         results = pool.map(_safe_convert, source, chunksize=20)
     rows = [r for r in results if isinstance(r, dict)]
     failures = [r for r in results if isinstance(r, str)]
@@ -250,9 +291,9 @@ def main() -> int:
     return 1 if failures else 0
 
 
-def _init(scheme: str | None, prototypes: bool = False) -> None:
-    global _PROTOTYPES
-    _PROTOTYPES = prototypes
+def _init(scheme: str | None, prototypes: bool = False, v3: bool = False) -> None:
+    global _PROTOTYPES, _V3
+    _PROTOTYPES, _V3 = prototypes, v3
     _set_scheme(scheme)
 
 

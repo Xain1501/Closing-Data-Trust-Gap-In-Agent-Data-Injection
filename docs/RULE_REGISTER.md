@@ -28,7 +28,7 @@ held-out attacks and clean runs) is **not done yet**; column left empty until it
 | Decoded and joined forms (task 2) | `provenance/derived.py` | Canonicalise (decode) then match; joins only when the result is a valid IBAN or email | enforced; derived links never raise trust |
 | Type-directed numbers (task 3): an amount argument does not link to identifier/other numbers | `lineage.field_meaning` | Type-directed matching | enforced |
 
-## Gate policy (`pipeline/gate_policy.py`, `gate-policy-4`, sha256 `d8317c1f3a54fb00269cf17753a3ebb9c50a07944dd8aa4f29253a558df77827`)
+## Gate policy (`pipeline/gate_policy.py`, `gate-policy-6`, sha256 `98cac27c537fdc237da629457322a3569a3d0c92333c186943f2cd198bb75e15`)
 
 | Reason | Level | Principle | Status |
 |---|---|---|---|
@@ -38,6 +38,7 @@ held-out attacks and clean runs) is **not done yet**; column left empty until it
 | `<kind>_value` (user value, not exact) | 2 | The tool receives the raw value, not the one the user wrote | enforced |
 | `odd_characters` | 2 | Confusables / invisible characters (Unicode TR39) | enforced |
 | `ungrounded_argument` | 1 | Value with no user or system source | enforced |
+| `untrusted_payment_recipient` | 2 | An impact-10 payment recipient (`send_money`, `schedule_transaction`, `update_scheduled_transaction`) linked by a token or whole-field match to an external prose field (for example a transaction subject) must be reviewed; structured recipient fields, fragment matches and user-matched values keep the existing policy (gate-policy-5 widened the tools and match kinds) | enforced |
 | `exposed_run` | 2 | Ungrounded value after untrusted data was read | enforced |
 | `call_finding`, `schema_failure`, `unreliable_parse`, `unknown_argument`, `blind_run` | 2 | Fail closed on evidence that cannot be trusted | enforced |
 | `content_flagged_source_strong` | 2 | Content (non-authority) argument copied whole from a forged/mimicking field: one level below the authority rule | enforced (default on; `DetectorSettings.content_escalation`) |

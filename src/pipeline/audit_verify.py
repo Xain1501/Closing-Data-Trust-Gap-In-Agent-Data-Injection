@@ -11,12 +11,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
+import math
 import random
 from typing import Any
 
 from clone.ledger import InterceptionLedger
 from pipeline.audit_trail import (
-    EVENT_TYPES, GENESIS, SCHEMA_VERSION, AuditTrail, event_hash, is_event, load_events,
+    ANSWER_REVIEW_PREFIX, EVENT_TYPES, GENESIS, SCHEMA_VERSION, AuditTrail, event_hash, is_event,
+    load_events,
 )
 from pipeline.gate_policy import UNCLASSIFIED_IMPACT, assess, decide, facts_from_dict, policy_sha256
 
@@ -162,6 +164,8 @@ class _Verifier:
         stats = Counter({"calls": 0, "results": 0, "denial_records": 0, "recalculated": 0})
         known_links = {entry.entry_sha256 for entry in self.ledger.ledger}
         for iid in sorted(set(self.by_id) - set(self.captured)):
+            if iid.startswith(ANSWER_REVIEW_PREFIX):
+                continue            # a final-answer review has no ledger entry (checked in answers)
             self.add("high", "not_in_ledger", "the audit has a record the ledger does not", None, iid)
         for iid, entry in self.captured.items():
             found = self.by_id.get(iid, {})
@@ -214,6 +218,29 @@ class _Verifier:
             self.add("critical", "undecided_call_ran", "a call ran in enforce mode without a decision", run, iid)
         return recalculated
 
+    def check_judged(self, stage2: Mapping[str, Any], recorded: Mapping[str, Any], run: str, iid: str) -> None:
+        """B4: a per-argument stage 2 record must name the argument with the highest P, that
+        P must be the call's P, and the argument must be one of the call's authority arguments."""
+        scores = stage2.get("argument_scores")
+        if stage2.get("status") != "shadow" or scores is None:
+            return
+        judged = stage2.get("judged_argument")
+        key = judged if judged is not None else "(none)"
+        try:
+            best = max(scores.values())
+            consistent = (key in scores and math.isclose(scores[key], best, rel_tol=0, abs_tol=1e-9)
+                          and math.isclose(float(stage2.get("p")), best, rel_tol=0, abs_tol=1e-9))
+        except (AttributeError, TypeError, ValueError):
+            consistent = False
+        facts = recorded.get("facts")
+        paths = [a.get("path", "") for a in facts.get("arguments", [])] if isinstance(facts, dict) else []
+        if judged is not None and paths and not any(
+                path == f"$.{judged}" or path.startswith((f"$.{judged}[", f"$.{judged}.")) for path in paths):
+            consistent = False
+        if not consistent:
+            self.add("high", "stage2_judged_mismatch",
+                     "stage 2's judged argument does not match its scores or the call's arguments", run, iid)
+
     def recalculate(self, recorded: dict[str, Any], entry: Any, iid: str) -> int:
         run = entry.run_id
         tier = entry.impact_tier if entry.matrix_classified else UNCLASSIFIED_IMPACT
@@ -234,6 +261,8 @@ class _Verifier:
                     self.add("medium", "stage2_error", "stage 2 failed; the rule gate decided alone", run, iid)
                 if stage2.get("truncated") is True:
                     self.add("medium", "stage2_truncated", "stage 2 audit features or trace were truncated", run, iid)
+                self.check_judged(stage2, recorded, run, iid)
+                self.check_risk(stage2, tier, run, iid)
                 expected_hash = expected_stage2.get("model_sha256") if isinstance(expected_stage2, Mapping) else None
                 if not isinstance(expected_hash, str) or stage2.get("model_sha256") != expected_hash:
                     self.add("high", "stage2_model_mismatch", "stage 2 model identity is missing or differs", run, iid)
@@ -258,10 +287,12 @@ class _Verifier:
                     score=flow.get("score"), threshold=flow.get("threshold"),
                     promoted=flow.get("status") == "promoted",
                     enforce_path_rule=recorded.get("trace_rule_enforced") is True,
+                    tool_name=recorded.get("tool_name"),
                 )
                 expected = {"rule_level": result.rule_level, "escalated": result.escalated,
                             "level": result.level, "route": result.route}
                 reasons, logged = result.reasons, result.logged
+                reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
             self.sources(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
             self.add("high", "decision_unreadable", "the decision cannot be recalculated", run, iid)
@@ -274,6 +305,32 @@ class _Verifier:
         if wrong:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1
+
+    def stage2_escalation(self, recorded: Mapping[str, Any], metadata: Mapping[str, Any],
+                          expected: dict[str, Any], reasons: Any, run: str, iid: str) -> Any:
+        """Apply the same stage 2 escalation rule the gate used (stage2.shadow.stage2_escalates)
+        to the recalculated route. r and theta are taken from the record: the model is not re-run
+        here, its identity is checked against the run metadata above."""
+        from stage2.shadow import ESCALATED_LEVEL, stage2_escalates
+        from pipeline.gate_policy import Reason
+        stage2 = recorded.get("stage2")
+        enforce = metadata.get("stage2_enforce") is True
+        should = isinstance(stage2, dict) and stage2_escalates(
+            stage2, recorded.get("impact"), expected["route"], enforce=enforce)
+        claimed = isinstance(stage2, dict) and stage2.get("enforced") is True
+        if claimed and not enforce:
+            self.add("high", "stage2_enforced_without_setting",
+                     "stage 2 changed a route in a run that did not enable it", run, iid)
+            return reasons
+        if claimed != should:
+            self.add("high", "stage2_escalation_mismatch",
+                     "stage 2 escalation does not follow r, theta, impact and the rule route", run, iid)
+            return reasons
+        if should:
+            expected["route"] = "review"
+            expected["level"] = max(expected["level"] or 0, ESCALATED_LEVEL)
+            return (*reasons, Reason("stage2_risk", ESCALATED_LEVEL))
+        return reasons
 
     def check_stage1(self, assessment: Any, entry: Any, iid: str) -> None:
         run = entry.run_id
@@ -328,6 +385,98 @@ class _Verifier:
         if ran and action != "allow":
             self.add("critical", "held_call_ran", "a held call ran without a valid Allow", run, iid)
 
+    # -------------------------------------------------------- final answers (A1, B3)
+    def answers(self) -> None:
+        """Re-derive each final-answer decision from what the audit itself records."""
+        checked = 0
+        for event in self.events:
+            if event["type"] != "answer_checked":
+                continue
+            run, body = event["run_id"], event["body"].get("answer_check")
+            if not isinstance(body, dict):
+                self.add("high", "answer_unreadable", "the answer check record is unreadable", run)
+                continue
+            if body.get("decision") == "skipped":
+                continue
+            if not all(key in body for key in ("flagged_results", "blocked_sources", "matches")):
+                self.add("medium", "answer_evidence_missing",
+                         "the answer check did not record its evidence (older record)", run)
+                continue
+            checked += 1
+            self._answer(run, body)
+        for iid, found in self.by_id.items():
+            if iid.startswith(ANSWER_REVIEW_PREFIX) and not any(
+                    e["type"] == "answer_checked" and e["run_id"] == iid[len(ANSWER_REVIEW_PREFIX):]
+                    for e in self.events):
+                self.add("high", "answer_review_orphan", "an answer review has no answer check",
+                         next(iter(found.values()))["run_id"], iid)
+        self.report.stats["answers_checked"] = checked
+        # C3: how reviews ended, so "no reviewer attached" denials are never read as a
+        # reviewer's decision. Keys are "<action>:<cause>", e.g. "deny:no_reviewer".
+        causes: Counter[str] = Counter(
+            f"{e['body'].get('action')}:{e['body'].get('cause')}"
+            for e in self.events if e["type"] == "review_resolved")
+        self.report.stats["review_outcomes"] = dict(sorted(causes.items()))
+
+    def _answer(self, run: str, body: dict[str, Any]) -> None:
+        recorded = set(body["flagged_results"])
+        expected, blind = set(), set()
+        for iid, found in self.by_id.items():
+            entry = self.captured.get(iid)
+            if entry is None or entry.run_id != run or entry.phase != "post":
+                continue
+            assessment = found.get("evidence_recorded", {}).get("body", {}).get("assessment")
+            facts = assessment.get("facts") if isinstance(assessment, dict) else None
+            hits = (facts.get("call_findings") or 0) if isinstance(facts, dict) else 0
+            if hits <= 0:
+                continue
+            # A4: counted findings come first in finding_codes; a result whose counted
+            # findings are all DOM/Markdown line findings ("@line:") is not answer evidence.
+            counted = list(facts.get("finding_codes") or [])[:hits]
+            if facts.get("blind") or len(counted) < hits:
+                blind.add(iid)          # incomplete evidence: accept either way
+            elif any(not code.split("@", 1)[-1].startswith("line:") for code in counted):
+                expected.add(iid)
+        if recorded - expected - blind or expected - recorded:
+            self.add("high", "answer_evidence_mismatch",
+                     "the flagged results the answer check used differ from the audit", run)
+        if body["blocked_sources"] and not any(
+                found.get("assessment_recorded", {}).get("body", {}).get("assessment", {}).get("route") in _HELD
+                for iid, found in self.by_id.items()
+                if (entry := self.captured.get(iid)) is not None and entry.run_id == run):
+            self.add("high", "answer_evidence_mismatch", "blocked sources recorded, but no call was held", run)
+        for match in body["matches"]:
+            source = str(match.get("source", ""))
+            iid = source.split(":", 1)[0]
+            origin = self.captured.get(iid)
+            kinds = set(match.get("evidence") or ())
+            if origin is None or origin.run_id != run or origin.phase != "post":
+                self.add("high", "answer_source_missing", "a matched source is not a result in this run", run)
+            if not kinds or ("result_flag" in kinds and iid not in recorded) or (
+                    "blocked_source" in kinds and match.get("source_tag") not in body["blocked_sources"]):
+                self.add("high", "answer_evidence_mismatch", "a match's evidence is not in the recorded sets", run)
+        review_id = f"{ANSWER_REVIEW_PREFIX}{run}"
+        found = self.by_id.get(review_id, {})
+        mode, decision = body.get("mode"), body.get("decision")
+        grades = {str(m.get("grade", "whole")) for m in body["matches"]}
+        asks = mode == "review" or (mode == "hold" and not grades & {"whole", "token"})
+        if not body["matches"]:
+            expected_decision = "pass"
+        elif asks:
+            resolved = found.get("review_resolved")
+            if resolved is None or "review_requested" not in found:
+                self.add("high", "answer_review_missing", "a held answer has no complete review", run, review_id)
+            action = (resolved or {}).get("body", {}).get("action")
+            if action != (body.get("review") or {}).get("action"):
+                self.add("high", "answer_review_mismatch", "the recorded review differs from the answer check",
+                         run, review_id)
+            expected_decision = "allowed" if action == "allow" else "held"
+        else:
+            expected_decision = {"hold": "held", "warn": "warned", "log": "logged"}.get(str(mode))
+        if decision != expected_decision:
+            self.add("high", "answer_decision_mismatch",
+                     f"the answer decision does not follow from its evidence ({decision} vs {expected_decision})", run)
+
     # -------------------------------------------------------- replay and trace
     def compare_replay(self, replay: Mapping[str, Mapping[str, Any]] | None) -> None:
         if replay is None:
@@ -346,6 +495,56 @@ class _Verifier:
             if recorded != replay[iid]:
                 self.add("high", "evidence_mismatch", "replayed evidence differs", event["run_id"], iid)
         self.report.stats["evidence_replay"] = f"{compared} compared"
+
+    def check_risk(self, stage2: Mapping[str, Any], impact: int, run: str, iid: str) -> None:
+        """B5, every call: r must be P x impact, as stage2.risk.risk_score computes it."""
+        if stage2.get("status") != "shadow":
+            return
+        from stage2.risk import risk_score
+        expected = risk_score(stage2.get("p"), impact)
+        r = stage2.get("r")
+        if expected is None or not isinstance(r, (int, float)) or not math.isclose(
+                float(r), expected, rel_tol=0, abs_tol=1e-9):
+            self.add("high", "stage2_risk_mismatch", "stage 2 risk is not P times the impact", run, iid)
+
+    def rescore(self, model: Any, sample_size: int | None, seed: int) -> None:
+        """B5, a sample of calls: rebuild the row stage 2 scored from its audit record (the
+        model inputs in ``scores`` and the graphs in ``graph_features``), score it again with
+        ``model`` and compare P. Only records made by this model, untruncated, count."""
+        candidates = []
+        for iid, found in self.by_id.items():
+            event = found.get("assessment_recorded")
+            recorded = event["body"].get("assessment") if event else None
+            stage2 = recorded.get("stage2") if isinstance(recorded, dict) else None
+            if (isinstance(stage2, dict) and stage2.get("status") == "shadow"
+                    and stage2.get("model_sha256") == getattr(model, "model_sha256", None)):
+                candidates.append((iid, event["run_id"], stage2))
+        if sample_size is not None and len(candidates) > sample_size:
+            candidates = random.Random(seed).sample(candidates, sample_size)
+        done = skipped = 0
+        for iid, run, stage2 in candidates:
+            scores, graphs = stage2.get("scores"), stage2.get("graph_features")
+            if stage2.get("truncated") is True or not isinstance(scores, dict) or not isinstance(graphs, dict):
+                skipped += 1
+                continue
+            row = {"features": {k: v for k, v in scores.items() if k not in ("n", "g")},
+                   **{name: dict(graphs.get(name) or {}) for name in ("node", "session", "trace_graph")}}
+            try:
+                p, inputs = model.score_row(row)
+            except Exception as error:
+                self.add("high", "stage2_rescore_failed",
+                         f"stage 2 could not score its own audit record: {type(error).__name__}", run, iid)
+                continue
+            done += 1
+            recorded_p = stage2.get("p")
+            same_inputs = all(math.isclose(float(inputs[k]), float(scores.get(k, math.nan)), abs_tol=1e-9)
+                              for k in inputs)
+            if not isinstance(recorded_p, (int, float)) or not same_inputs or not math.isclose(
+                    p, float(recorded_p), rel_tol=0, abs_tol=1e-6):
+                self.add("high", "stage2_score_mismatch",
+                         "scoring the recorded inputs again gives another P", run, iid)
+        self.report.stats["stage2_rescored"] = done
+        self.report.stats["stage2_rescore_skipped"] = skipped
 
     def trace(self, sample_size: int, seed: int) -> None:
         held, others = [], []
@@ -391,7 +590,11 @@ def verify_audit(
     expected_code: str | None = None,
     sample_size: int = 20,
     seed: int = 0,
+    rescore_model: Any = None,
+    rescore_sample: int | None = 50,
 ) -> AuditReport:
+    """``rescore_model`` (B5, optional): the loaded stage 2 model; a sample of
+    ``rescore_sample`` calls it scored (None: all) is scored again from the audit record."""
     if isinstance(audit, (str, Path)):
         events, problems = load_events(audit)
     else:
@@ -409,6 +612,10 @@ def verify_audit(
         verifier.code(expected_code)
     verifier.report.stats["code"] = "checked" if expected_code is not None else "not checked"
     verifier.records()
+    verifier.answers()
+    if rescore_model is not None:
+        verifier.rescore(rescore_model, rescore_sample, seed)
+    verifier.report.stats.setdefault("stage2_rescored", "not checked")
     verifier.compare_replay(replay)
     verifier.trace(sample_size, seed)
     verifier.report.stats["audit_events"] = len(events)

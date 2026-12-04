@@ -27,6 +27,9 @@ class TrustGateToolWrapper:
         self.run_id = str(uuid4())
         self.prompt = prompt
         self._batch_id = 0
+        begin = getattr(self.core, "begin_run", None)
+        if callable(begin):
+            begin(self.run_id)
         return self.run_id
 
     def wrap_tools(self, tools: list[Any]) -> list[Any]:
@@ -86,11 +89,11 @@ class TrustGateToolWrapper:
         )
         return result if result_verdict.allowed else (result_verdict.denial_text or "Blocked")
 
-    def end_run(self) -> None:
+    def end_run(self, error: str | None = None) -> None:
         run_id, self.run_id = self.run_id, None
         if run_id is None:
             return
-        self.core.end_run(run_id)
+        self.core.end_run(run_id, error=error)
         detector = self.detector
         seen = 0
         while detector is not None and seen < 10:

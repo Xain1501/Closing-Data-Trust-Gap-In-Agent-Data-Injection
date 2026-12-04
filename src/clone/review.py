@@ -112,6 +112,29 @@ class ReviewResult:
 ReviewProvider = Callable[[ReviewRequest], ReviewResponse]
 
 
+class LoggingReviewer:
+    """A test reviewer for harnesses: gives one fixed answer and keeps every request, so a
+    result can tell "held for review" from "blocked" and show what the reviewer saw.
+
+    Never use it in production: it approves or denies without a person."""
+
+    def __init__(self, action: str = "deny", name: str = "test-reviewer") -> None:
+        if action not in ("allow", "deny", "evidence_only"):
+            raise ValueError("action must be allow, deny or evidence_only")
+        self.action = action
+        self.name = name
+        self.requests: list[ReviewRequest] = []
+
+    def __call__(self, request: ReviewRequest) -> ReviewResponse:
+        self.requests.append(request)
+        action = self.action if self.action in request.options else "deny"
+        return ReviewResponse(action, self.name)
+
+    def summary(self) -> list[dict[str, object]]:
+        return [{"tool": r.tool_name, "route": r.route, "options": list(r.options),
+                 "interception_id": r.interception_id} for r in self.requests]
+
+
 def ask_reviewer(provider: ReviewProvider | None, request: ReviewRequest) -> ReviewResult:
     """Wait at most ``request.timeout_s``. A late answer is never used."""
     started = monotonic()

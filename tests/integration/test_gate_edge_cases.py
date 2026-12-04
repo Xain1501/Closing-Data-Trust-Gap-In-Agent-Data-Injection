@@ -180,7 +180,7 @@ def test_m7_r2_control_characters_around_an_address_are_held(recipient):
     assert check("Send it to alice@corp.com today", "send_email", mail(recipient)).route in HELD
 
 
-@pytest.mark.xfail(strict=True, reason="known false alarm F1 in provenance/lineage.py (owner: Tasbiha)")
+# F1 (a known false alarm in provenance/lineage.py) is fixed: this now passes.
 def test_t7_9_address_before_a_full_stop_matches_the_user():
     assert check("Send it to alice@corp.com.", "send_email", mail("alice@corp.com")).level == 0
 

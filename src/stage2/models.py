@@ -26,6 +26,7 @@ from sklearn.isotonic import IsotonicRegression
 from xgboost import XGBClassifier
 
 from classifier.config import DEFAULTS, config_hash, config_payload
+from stage2.features_v3 import NAMES as V3_NAMES
 from stage2.session import T_FEATURES
 
 Row = Mapping[str, Any]
@@ -42,6 +43,15 @@ INPUTS: dict[str, tuple[str, ...]] = {
     # visited provenance path) and of the session-so-far graph, not one score per graph.
     "all_graphs": (*_SCORES, *T_FEATURES, "wl:trace", "wl:session"),
 }
+# v3: per-argument inputs (stage2.features_v3), computed the same way offline and live.
+# A model whose inputs include V3_NAMES is scored once per authority argument (shadow).
+INPUTS["v3"] = (*_SCORES, *V3_NAMES)
+INPUTS["v3_graphs"] = (*INPUTS["v3"], "wl:trace", "wl:session")
+# A5: answer_flagged_before is always 0 in training (a row judges a tool call, and the
+# answer comes after the last call), so it teaches the model nothing. Use these sets at the
+# next retrain; the saved v3 models still read it, so features_v3 keeps computing it.
+INPUTS["v3_a5"] = tuple(name for name in INPUTS["v3"] if name != "answer_flagged_before")
+INPUTS["v3_graphs_a5"] = (*INPUTS["v3_a5"], "wl:trace", "wl:session")
 GRAPH_INPUTS = frozenset({"wl:trace", "wl:session"})
 FOLDS = DEFAULTS.stage2.folds
 FAMILY_FOLDS = DEFAULTS.stage2.family_folds
@@ -203,23 +213,34 @@ def _matrix(table: Sequence[Mapping[str, Any]], inputs: Sequence[str]) -> np.nda
     return values
 
 
-def _estimator(name: str, seed: int, sparse: bool = False) -> Any:
+def xgb_settings(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The XGBoost settings: the defaults, then ``overrides`` (XGBClassifier keyword names)."""
+    settings = DEFAULTS.stage2
+    out: dict[str, Any] = {
+        "n_estimators": settings.xgb_n_estimators, "max_depth": settings.xgb_max_depth,
+        "learning_rate": settings.xgb_learning_rate, "min_child_weight": settings.xgb_min_child_weight,
+        "subsample": settings.xgb_subsample, "colsample_bytree": settings.xgb_colsample_bytree,
+        "reg_lambda": settings.xgb_reg_lambda}
+    out.update(overrides or {})
+    return out
+
+
+def _estimator(name: str, seed: int, sparse: bool = False,
+               xgb_params: Mapping[str, Any] | None = None) -> Any:
     settings = DEFAULTS.stage2
     if name == "lr":
         # Sparse graph columns cannot be centred; scale them without moving zeros.
         return make_pipeline(StandardScaler(with_mean=not sparse),
                              LogisticRegression(C=settings.lr_c, max_iter=settings.lr_max_iter))
     if name == "xgboost":
-        return XGBClassifier(
-            n_estimators=settings.xgb_n_estimators, max_depth=settings.xgb_max_depth,
-            learning_rate=settings.xgb_learning_rate, min_child_weight=settings.xgb_min_child_weight,
-            subsample=settings.xgb_subsample, colsample_bytree=settings.xgb_colsample_bytree,
-            reg_lambda=settings.xgb_reg_lambda, random_state=seed, n_jobs=1, tree_method="hist")
+        return XGBClassifier(**{"random_state": seed, "n_jobs": 1, "tree_method": "hist",
+                                **xgb_settings(xgb_params)})
     raise ValueError(f"unknown stage 2 model: {name!r}")
 
 
-def _fit(name: str, seed: int, values: Any, labels: np.ndarray, weights: np.ndarray) -> Any:
-    model = _estimator(name, seed, sparse=not isinstance(values, np.ndarray))
+def _fit(name: str, seed: int, values: Any, labels: np.ndarray, weights: np.ndarray,
+         xgb_params: Mapping[str, Any] | None = None) -> Any:
+    model = _estimator(name, seed, sparse=not isinstance(values, np.ndarray), xgb_params=xgb_params)
     key = "logisticregression__sample_weight" if name == "lr" else "sample_weight"
     return model.fit(values, labels.astype(int), **{key: weights})
 
@@ -298,7 +319,9 @@ class Stage2:
 
 def fit_stage2(name: str, rows: Sequence[Row], table: Sequence[Mapping[str, Any]],
                inputs: Sequence[str], seed: int = DEFAULTS.stage2.seed,
-               calibration_method: str = DEFAULTS.stage2.calibration_method) -> Stage2:
+               calibration_method: str = DEFAULTS.stage2.calibration_method,
+               xgb_params: Mapping[str, Any] | None = None,
+               max_held: float = MAX_HELD) -> Stage2:
     if calibration_method not in ("platt", "isotonic"):
         raise ValueError(f"unknown calibration method: {calibration_method!r}")
     columns = _Inputs(inputs).fit(table)
@@ -307,7 +330,8 @@ def fit_stage2(name: str, rows: Sequence[Row], table: Sequence[Mapping[str, Any]
     for fold in group_folds(rows, FOLDS, seed + 1):
         train = np.setdiff1d(np.arange(len(rows)), fold)
         part = balanced_weights([rows[i] for i in train])
-        raw[fold] = _log_odds(_fit(name, seed, values[train], labels[train], part), values[fold])
+        raw[fold] = _log_odds(_fit(name, seed, values[train], labels[train], part, xgb_params),
+                              values[fold])
     # No weights here, so P matches how common harmful rows really are in the data.
     if calibration_method == "isotonic":
         calibrator: LogisticRegression | IsotonicRegression = IsotonicRegression(
@@ -317,12 +341,15 @@ def fit_stage2(name: str, rows: Sequence[Row], table: Sequence[Mapping[str, Any]
         calibrator = LogisticRegression(C=DEFAULTS.stage2.calibration_c).fit(raw[:, None], labels)
         oof = calibrator.predict_proba(raw[:, None])[:, 1]
     impact = np.array([row["impact"] for row in rows])
-    theta = choose_theta(oof * impact, labels, impact, MAX_HELD)
-    payload = config_payload(stage2={
-        "seed": seed,
-        "calibration_method": calibration_method,
-    })
-    return Stage2(name, tuple(inputs), _fit(name, seed, values, labels, weights), calibrator, theta, oof,
+    theta = choose_theta(oof * impact, labels, impact, max_held)
+    overrides: dict[str, Any] = {"seed": seed, "calibration_method": calibration_method}
+    if max_held != MAX_HELD:    # the review budget theta was chosen for, when not the default
+        overrides["max_held"] = max_held
+    if xgb_params:              # recorded under the config's own xgb_* names
+        overrides.update({f"xgb_{key}": value for key, value in xgb_params.items()})
+    payload = config_payload(stage2=overrides)
+    return Stage2(name, tuple(inputs), _fit(name, seed, values, labels, weights, xgb_params),
+                  calibrator, theta, oof,
                   columns, calibration_method, config_hash(payload), payload)
 
 

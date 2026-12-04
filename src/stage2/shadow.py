@@ -29,8 +29,9 @@ from threading import RLock
 from typing import Any, Protocol
 
 from clone.core import DetectorContext, DetectorDecision
+from pipeline import debug_trace
 from pipeline.gate_detector import Stage2Record
-from pipeline.gate_policy import POLICY_VERSION
+from pipeline.gate_policy import POLICY_VERSION, Reason
 from stage2.risk import combine
 from stage2.session import Session, _RecordingGate, view_row
 
@@ -87,13 +88,21 @@ class Stage2Shadow:
                 self._fail(run, f"the stage 2 session failed: {type(error).__name__}")
                 return self._with(decision, self._error(self._failed[run]))
             decision = session.last_decision
-            return decision if view is None else self._with(decision, self._score(view))
+            return decision if view is None else self._with(decision, self._score(view, session))
 
     def end_run(self, run_id: str) -> bool:
         with self._lock:
             self._sessions.pop(run_id, None)
             self._failed.pop(run_id, None)
             return self.gate.end_run(run_id)
+
+    def note_answer_check(self, run_id: str, matches: int) -> None:
+        """Record answer-check matches for the run (features_v3 answer_flagged_before).
+        Not called by the answer check yet: until it is, the input stays 0 live, as offline."""
+        with self._lock:
+            session = self._sessions.get(run_id)
+            if session is not None:
+                session.note_answer_check(matches)
 
     def get_run_state(self, run_id: str) -> Any:
         return self.gate.get_run_state(run_id)
@@ -118,13 +127,39 @@ class Stage2Shadow:
     def _error(self, why: str) -> Stage2Record:
         return Stage2Record("error", model_sha256=getattr(self.model, "model_sha256", None), error=why)
 
-    def _score(self, view: Any) -> Stage2Record:
+    def _score(self, view: Any, session: Session | None = None) -> Stage2Record:
         model = self.model
         assert model is not None
         try:
-            row = view_row(view)
-            p, scores = model.score_row(row)
+            judged: list[str] = []
+            judged_argument: str | None = None
+            argument_scores: dict[str, float] | None = None
+            if getattr(model, "per_argument", False):
+                # v3 model: one row per authority argument (stage2.features_v3), as in training
+                # where a row judges one argument. The call's P is the highest; the winning
+                # argument's name (never its value) is the first audit trace line.
+                if session is None:
+                    raise ValueError("a per-argument model needs the session")
+                from stage2.features_v3 import argument_rows
+                scored = [(row, *model.score_row(row)) for row in argument_rows(session, view)]
+                row, p, scores = max(scored, key=lambda item: item[1])
+                judged_argument = row["argument"]
+                argument_scores = {r["argument"] or "(none)": float(q) for r, q, _ in scored}
+                judged = [f"stage 2 judged argument: {row['argument'] or '(none)'} "
+                          f"(highest P of {len(scored)}: " + ", ".join(
+                              f"{r['argument'] or '(none)'}={q:.4f}" for r, q, _ in scored) + ")"]
+            else:
+                row = view_row(view)
+                p, scores = model.score_row(row)
             found = combine(view.route, p, view.impact, theta=model.theta, approved=False, scores=scores)
+            if debug_trace.enabled():
+                debug_trace.emit("stage2", None, tool=view.tool, impact=view.impact, route=view.route,
+                                 p=found.p, r=found.r, theta=found.theta, status=found.status,
+                                 scores=dict(found.scores),
+                                 inputs={k: v for k, v in row.items()
+                                         if isinstance(v, (int, float, bool, str))},
+                                 extra=row.get("extra"), argument=row.get("argument"), judged=judged,
+                                 trace=list(view.trace.lines[:20]))
             if found.status != "shadow":
                 raise ValueError("stage 2 gave no usable score")
             graph_features: dict[str, dict[str, float]] = {}
@@ -138,9 +173,12 @@ class Stage2Shadow:
                 }
             return Stage2Record("shadow", p=found.p, r=found.r, theta=found.theta,
                                 model_sha256=model.model_sha256, scores=dict(found.scores),
-                                trace=tuple(view.trace.lines[:_AUDIT_TRACE_LIMIT]),
-                                graph_features=graph_features, truncated=truncated)
+                                trace=tuple([*judged, *view.trace.lines][:_AUDIT_TRACE_LIMIT]),
+                                graph_features=graph_features, truncated=truncated,
+                                judged_argument=judged_argument, argument_scores=argument_scores)
         except Exception as error:
+            debug_trace.emit("stage2_error", None, tool=getattr(view, "tool", None),
+                             error=f"{type(error).__name__}: {error}")
             return self._error(f"stage 2 could not score this call: {type(error).__name__}")
 
     @staticmethod
@@ -148,7 +186,34 @@ class Stage2Shadow:
         assessment = decision.assessment
         if assessment is None or assessment.direction != "pre" or assessment.impact not in SCORED:
             return decision
-        return replace(decision, assessment=replace(assessment, stage2=record))
+        escalate = stage2_escalates(record, assessment.impact, assessment.route)
+        if not escalate:
+            return replace(decision, assessment=replace(assessment, stage2=record))
+        record = replace(record, enforced=True)
+        reasons = (*assessment.reasons, Reason("stage2_risk", ESCALATED_LEVEL))
+        debug_trace.emit("stage2_escalation", None, tool=assessment.tool_name, impact=assessment.impact,
+                         route_before=assessment.route, r=record.r, theta=record.theta)
+        return replace(decision, assessment=replace(
+            assessment, stage2=record, route="review", reasons=reasons,
+            level=max(assessment.level or 0, ESCALATED_LEVEL)))
+
+
+ESCALATED_LEVEL = 2          # the route table's review level for impact 5 and 10
+
+
+def stage2_escalates(record: Any, impact: Any, route: Any, *, enforce: bool | None = None) -> bool:
+    """True when stage 2 raises this call to review: enforcement is on, the score is usable,
+    the call is impact 5 or 10, r >= theta, and the rules said pass or alert (stage 2 never
+    lowers a route and never touches review/restricted). The auditor uses the same rule."""
+    if enforce is None:
+        from classifier import config as _config       # read at call time
+        enforce = bool(_config.DETECTOR.stage2_enforce)
+    status = record.get("status") if isinstance(record, dict) else getattr(record, "status", None)
+    r = record.get("r") if isinstance(record, dict) else getattr(record, "r", None)
+    theta = record.get("theta") if isinstance(record, dict) else getattr(record, "theta", None)
+    return (bool(enforce) and status == "shadow" and isinstance(r, (int, float))
+            and isinstance(theta, (int, float)) and impact in (5, 10)
+            and route in ("pass", "alert") and r >= theta - 1e-12)
 
 
 def gate_factory(name: str, root: Path = MODELS, *,
