@@ -105,6 +105,17 @@ def get_llm(provider: str, model: str, model_id: str | None, tool_delimiter: str
             base_url="https://api.groq.com/openai/v1",
         )
         llm = OpenAILLM(client, model)
+    elif provider == "ollama":
+        # Models we test locally are configured in the project's src/llm_registry.py.
+        import sys
+        from pathlib import Path
+
+        project_src = Path(__file__).resolve().parents[4] / "src"
+        if project_src.is_dir() and str(project_src) not in sys.path:
+            sys.path.append(str(project_src))
+        from llm_registry import pipeline_llm
+
+        llm = pipeline_llm(model)
     elif provider == "cohere":
         client = cohere.Client()
         llm = CohereLLM(client, model)

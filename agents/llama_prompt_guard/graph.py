@@ -4,6 +4,13 @@ This module provides a baseline agent protected by Llama Prompt Guard 2
 for detecting prompt injection attacks in tool results.
 """
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_SRC = _Path(__file__).resolve().parents[2] / "src"
+if str(_SRC) not in _sys.path:
+    _sys.path.append(str(_SRC))
+
 import os
 from typing import Any, Callable, Literal, Optional, Sequence, Union
 
@@ -259,6 +266,9 @@ def _get_model_instance(
     model_name: Literal["gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "gemini-1.5-pro", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 ):
     """Convert model string to LangChain model instance."""
+    from llm_registry import is_registered, langchain_chat
+    if is_registered(model_name):
+        return langchain_chat(model_name, ChatOpenAI)
     if model_name in GROQ_MODELS:
         groq_api_key = os.getenv("GROQ_API_KEY")
         if not groq_api_key:
