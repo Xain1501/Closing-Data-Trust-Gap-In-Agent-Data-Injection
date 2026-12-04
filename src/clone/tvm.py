@@ -22,11 +22,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from typing import Any, Literal
 
 ImpactTier = Literal[1, 5, 10]
 DEFAULT_MATRIX_PATH = Path(__file__).with_name("tool_matrix.json")
+MATRIX_PATH_ENV = "TOOL_MATRIX_PATH"   # set to load another matrix (e.g. tasbiha_tvm.json) by default
 MATRIX_SCHEMA_VERSION = 2
 
 # Vocabularies (kept as strings here; trust_graph.tagging owns the enums).
@@ -227,9 +229,15 @@ def _entry_from_raw(raw: Any, index: int) -> ToolMatrixEntry:
     )
 
 
-def load_tool_matrix(path: str | Path = DEFAULT_MATRIX_PATH) -> TrustMatrix:
-    """Load and validate the checked-in TVM JSON into immutable records."""
-    source_bytes = Path(path).read_bytes()
+def matrix_path() -> Path:
+    """The matrix to load when none is given: ``$TOOL_MATRIX_PATH`` if set and non-empty, else the default."""
+    override = os.environ.get(MATRIX_PATH_ENV)
+    return Path(override) if override else DEFAULT_MATRIX_PATH
+
+
+def load_tool_matrix(path: str | Path | None = None) -> TrustMatrix:
+    """Load and validate a TVM JSON into immutable records (``None``: ``matrix_path()``)."""
+    source_bytes = Path(matrix_path() if path is None else path).read_bytes()
     document = json.loads(source_bytes.decode("utf-8"))
     if not isinstance(document, Mapping) or not isinstance(document.get("tools"), list):
         raise ValueError("Trust matrix must be an object with a 'tools' list.")

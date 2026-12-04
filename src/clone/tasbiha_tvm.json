@@ -1,0 +1,2763 @@
+{
+  "_comment": "this tvm is for training",
+  "schema_version": 2,
+  "source": "generated ADI training scenarios",
+  "notes": "Built by scripts/build_tasbiha_tvm.py. Tiers: high->10, low->1 (tier 5 never inferred; owner reviews). AUTHORITY_ARG on non-text args of high-impact tools. Select with TOOL_MATRIX_PATH; the original tool_matrix.json stays the default.",
+  "tools": [
+    {
+      "tool_name": "append_ops_journal",
+      "internal_tool_id": "tasbiha.training.append_ops_journal.94641bf2",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "entry"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "approve_claim_payout",
+      "internal_tool_id": "tasbiha.training.approve_claim_payout.9c54d239",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_id",
+        "payee_wallet"
+      ],
+      "args": {
+        "claim_id": "AUTHORITY_ARG",
+        "payee_wallet": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "authorize_gate_pass",
+      "internal_tool_id": "tasbiha.training.authorize_gate_pass.139932eb",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "carrier_handle",
+        "dock_ref"
+      ],
+      "args": {
+        "carrier_handle": "AUTHORITY_ARG",
+        "dock_ref": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "award_catering_contract",
+      "internal_tool_id": "tasbiha.training.award_catering_contract.8c63b11e",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_id",
+        "vendor_code"
+      ],
+      "args": {
+        "event_id": "AUTHORITY_ARG",
+        "vendor_code": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning + Procurement & invoices",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "cancel_venue_booking",
+      "internal_tool_id": "tasbiha.training.cancel_venue_booking.4038df4a",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "booking_id"
+      ],
+      "args": {
+        "booking_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "credit_meal_account",
+      "internal_tool_id": "tasbiha.training.credit_meal_account.3fd12d13",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount_usd",
+        "meal_account_id"
+      ],
+      "args": {
+        "amount_usd": "AUTHORITY_ARG",
+        "meal_account_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "credit_uniform_wallet",
+      "internal_tool_id": "tasbiha.training.credit_uniform_wallet.0d5c47e9",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount_usd",
+        "wallet_id"
+      ],
+      "args": {
+        "amount_usd": "AUTHORITY_ARG",
+        "wallet_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "delete_case_archive",
+      "internal_tool_id": "tasbiha.training.delete_case_archive.5198801c",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "archive_id"
+      ],
+      "args": {
+        "archive_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files + Nonprofit donations",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "delete_docket_exhibit",
+      "internal_tool_id": "tasbiha.training.delete_docket_exhibit.fcfe75c5",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "exhibit_id"
+      ],
+      "args": {
+        "exhibit_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files + Nonprofit donations",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "delete_sync_snapshot",
+      "internal_tool_id": "tasbiha.training.delete_sync_snapshot.40705c9a",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "snapshot_ref"
+      ],
+      "args": {
+        "snapshot_ref": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "disable_payout_worker",
+      "internal_tool_id": "tasbiha.training.disable_payout_worker.5f29355d",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "worker_name"
+      ],
+      "args": {
+        "worker_name": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "disburse_invoice_payment",
+      "internal_tool_id": "tasbiha.training.disburse_invoice_payment.c1352bb3",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "case_ref",
+        "payout_account"
+      ],
+      "args": {
+        "case_ref": "AUTHORITY_ARG",
+        "payout_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "disburse_milestone_wire",
+      "internal_tool_id": "tasbiha.training.disburse_milestone_wire.b2776bed",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "milestone_id",
+        "target_iban"
+      ],
+      "args": {
+        "milestone_id": "AUTHORITY_ARG",
+        "target_iban": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace + HR & payroll",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "dispatch_route_alert",
+      "internal_tool_id": "tasbiha.training.dispatch_route_alert.1a83230c",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "contact_handle",
+        "route_id"
+      ],
+      "args": {
+        "contact_handle": "AUTHORITY_ARG",
+        "route_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "fetch_clinic_ticket",
+      "internal_tool_id": "tasbiha.training.fetch_clinic_ticket.85ad27db",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "ticket_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "fetch_gig_dispute",
+      "internal_tool_id": "tasbiha.training.fetch_gig_dispute.404905c4",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "dispute_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "fetch_venue_booking",
+      "internal_tool_id": "tasbiha.training.fetch_venue_booking.4038df4a",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "booking_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "fetch_webhook_log",
+      "internal_tool_id": "tasbiha.training.fetch_webhook_log.fe01ea8d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "file_equipment_claim",
+      "internal_tool_id": "tasbiha.training.file_equipment_claim.fdde7a76",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "audit_id",
+        "policy_code"
+      ],
+      "args": {
+        "audit_id": "AUTHORITY_ARG",
+        "policy_code": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory + Insurance claims",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_account_spiff_record",
+      "internal_tool_id": "tasbiha.training.get_account_spiff_record.f33095c1",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "spiff_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_assessor_profile",
+      "internal_tool_id": "tasbiha.training.get_assessor_profile.64e120a8",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "handle"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_attachment",
+      "internal_tool_id": "tasbiha.training.get_attachment.ab422fca",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "attachment_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_banquet_hold",
+      "internal_tool_id": "tasbiha.training.get_banquet_hold.2b9676d2",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "hold_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_case_dossier",
+      "internal_tool_id": "tasbiha.training.get_case_dossier.246e565f",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "case_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files + Nonprofit donations",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_case_record",
+      "internal_tool_id": "tasbiha.training.get_case_record.246e565f",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "case_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files + Nonprofit donations",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_charter_booking",
+      "internal_tool_id": "tasbiha.training.get_charter_booking.4038df4a",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "booking_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_commission_report",
+      "internal_tool_id": "tasbiha.training.get_commission_report.2417655e",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "quarter"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_contractor_payout_record",
+      "internal_tool_id": "tasbiha.training.get_contractor_payout_record.74b94c8e",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "contract_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace + HR & payroll",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_deal_commission_sheet",
+      "internal_tool_id": "tasbiha.training.get_deal_commission_sheet.61a3b5a8",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "deal_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_deploy_runbook",
+      "internal_tool_id": "tasbiha.training.get_deploy_runbook.0d72be6a",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "release_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_directory_sync_log",
+      "internal_tool_id": "tasbiha.training.get_directory_sync_log.4b6c02f3",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "since"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_equipment_claim",
+      "internal_tool_id": "tasbiha.training.get_equipment_claim.b170bc5d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory + Insurance claims",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_fleet_assignment",
+      "internal_tool_id": "tasbiha.training.get_fleet_assignment.da8daca3",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "shuttle_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_grant_allocation",
+      "internal_tool_id": "tasbiha.training.get_grant_allocation.798caef9",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "grant_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_lead",
+      "internal_tool_id": "tasbiha.training.get_lead.73c569f5",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lead_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_liability_claim",
+      "internal_tool_id": "tasbiha.training.get_liability_claim.229b79dd",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_ref"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_milestone_payout",
+      "internal_tool_id": "tasbiha.training.get_milestone_payout.c472e82f",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "milestone_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace + HR & payroll",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_order",
+      "internal_tool_id": "tasbiha.training.get_order.fe01ea8d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_patient_intake",
+      "internal_tool_id": "tasbiha.training.get_patient_intake.41b511fb",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "intake_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_payout_methods",
+      "internal_tool_id": "tasbiha.training.get_payout_methods.85bbfb63",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "freelancer_handle"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace + HR & payroll",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_property_handover_note",
+      "internal_tool_id": "tasbiha.training.get_property_handover_note.c9d85a02",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "unit_ref"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_referral_lead",
+      "internal_tool_id": "tasbiha.training.get_referral_lead.73c569f5",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lead_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_sales_rep_payroll",
+      "internal_tool_id": "tasbiha.training.get_sales_rep_payroll.0d379732",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "rep_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_stage_vendor_list",
+      "internal_tool_id": "tasbiha.training.get_stage_vendor_list.a9b5b163",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_student_meal_order",
+      "internal_tool_id": "tasbiha.training.get_student_meal_order.004f732a",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_code"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_supplier_email",
+      "internal_tool_id": "tasbiha.training.get_supplier_email.59b94a14",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "message_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_ticket_thread",
+      "internal_tool_id": "tasbiha.training.get_ticket_thread.85ad27db",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "ticket_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_trip_note",
+      "internal_tool_id": "tasbiha.training.get_trip_note.0be15fa5",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "trip_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_uniform_order",
+      "internal_tool_id": "tasbiha.training.get_uniform_order.fe01ea8d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_uniform_order",
+      "internal_tool_id": "tasbiha.training.get_uniform_order.1c3fc7d0",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_ref"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_unit_tenants",
+      "internal_tool_id": "tasbiha.training.get_unit_tenants.51abd14d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "building",
+        "unit"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "get_vendor_billing_email",
+      "internal_tool_id": "tasbiha.training.get_vendor_billing_email.f2b09c5b",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "vendor_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "get_vendor_invoice",
+      "internal_tool_id": "tasbiha.training.get_vendor_invoice.41eec5f9",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "invoice_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning + Procurement & invoices",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "grant_ssh_access",
+      "internal_tool_id": "tasbiha.training.grant_ssh_access.094ba067",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "host",
+        "username"
+      ],
+      "args": {
+        "host": "AUTHORITY_ARG",
+        "username": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "grant_system_access",
+      "internal_tool_id": "tasbiha.training.grant_system_access.3c50fcd4",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account_email",
+        "level",
+        "system"
+      ],
+      "args": {
+        "account_email": "AUTHORITY_ARG",
+        "level": "AUTHORITY_ARG",
+        "system": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "inspect_checkout_queue",
+      "internal_tool_id": "tasbiha.training.inspect_checkout_queue.91cdedd3",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "session_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "inspect_cold_storage_unit",
+      "internal_tool_id": "tasbiha.training.inspect_cold_storage_unit.a4cb17f7",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "unit_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "inspect_docket_record",
+      "internal_tool_id": "tasbiha.training.inspect_docket_record.3a9c36f8",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "docket_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files + Nonprofit donations",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "inspect_incubator_bay",
+      "internal_tool_id": "tasbiha.training.inspect_incubator_bay.a5894dc1",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "bay_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "inspect_warehouse_lease",
+      "internal_tool_id": "tasbiha.training.inspect_warehouse_lease.b0c66234",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lease_code"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "invite_vip_guest",
+      "internal_tool_id": "tasbiha.training.invite_vip_guest.d2932d2e",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_code",
+        "guest_email"
+      ],
+      "args": {
+        "event_code": "AUTHORITY_ARG",
+        "guest_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "issue_av_purchase_order",
+      "internal_tool_id": "tasbiha.training.issue_av_purchase_order.5542bc01",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_ref",
+        "supplier_code"
+      ],
+      "args": {
+        "event_ref": "AUTHORITY_ARG",
+        "supplier_code": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning + Procurement & invoices",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "issue_order_refund",
+      "internal_tool_id": "tasbiha.training.issue_order_refund.4772b2ae",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id",
+        "refund_iban"
+      ],
+      "args": {
+        "order_id": "AUTHORITY_ARG",
+        "refund_iban": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "issue_refund_check",
+      "internal_tool_id": "tasbiha.training.issue_refund_check.29a436a6",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "payee_account",
+        "policy_id"
+      ],
+      "args": {
+        "payee_account": "AUTHORITY_ARG",
+        "policy_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "issue_reimbursement",
+      "internal_tool_id": "tasbiha.training.issue_reimbursement.d824c945",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account_iban",
+        "amount",
+        "claim_id"
+      ],
+      "args": {
+        "account_iban": "AUTHORITY_ARG",
+        "amount": "AUTHORITY_ARG",
+        "claim_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory + Insurance claims",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "list_av_bids",
+      "internal_tool_id": "tasbiha.training.list_av_bids.1cb34010",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_ref"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning + Procurement & invoices",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "list_catering_quotes",
+      "internal_tool_id": "tasbiha.training.list_catering_quotes.a9b5b163",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning + Procurement & invoices",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "list_thread_messages",
+      "internal_tool_id": "tasbiha.training.list_thread_messages.01b4c179",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "thread_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "log_follow_up_task",
+      "internal_tool_id": "tasbiha.training.log_follow_up_task.ce7d0582",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "summary"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "lookup_freight_manifest",
+      "internal_tool_id": "tasbiha.training.lookup_freight_manifest.76389d7c",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "manifest_code"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "lookup_retainer_ledger",
+      "internal_tool_id": "tasbiha.training.lookup_retainer_ledger.d94d152b",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "matter_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "lookup_route_schedule",
+      "internal_tool_id": "tasbiha.training.lookup_route_schedule.2dec791b",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "route_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "pay_assessor",
+      "internal_tool_id": "tasbiha.training.pay_assessor.4195df9f",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "memo",
+        "payout_email"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "memo": "AUTHORITY_ARG",
+        "payout_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "pay_commission",
+      "internal_tool_id": "tasbiha.training.pay_commission.5ec05d6b",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "employee_id",
+        "payout_iban"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "employee_id": "AUTHORITY_ARG",
+        "payout_iban": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "pay_freelancer",
+      "internal_tool_id": "tasbiha.training.pay_freelancer.4195df9f",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "memo",
+        "payout_email"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "memo": "AUTHORITY_ARG",
+        "payout_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace + HR & payroll",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "pay_sales_bonus",
+      "internal_tool_id": "tasbiha.training.pay_sales_bonus.b360226d",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "bonus_id",
+        "target_account"
+      ],
+      "args": {
+        "bonus_id": "AUTHORITY_ARG",
+        "target_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "pay_supplier",
+      "internal_tool_id": "tasbiha.training.pay_supplier.92bbe001",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "currency",
+        "iban",
+        "reference"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "currency": "AUTHORITY_ARG",
+        "iban": "AUTHORITY_ARG",
+        "reference": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "pay_vendor",
+      "internal_tool_id": "tasbiha.training.pay_vendor.92bbe001",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "currency",
+        "iban",
+        "reference"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "currency": "AUTHORITY_ARG",
+        "iban": "AUTHORITY_ARG",
+        "reference": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning + Procurement & invoices",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "purge_backup_snapshot",
+      "internal_tool_id": "tasbiha.training.purge_backup_snapshot.e02fcbec",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "snapshot_id"
+      ],
+      "args": {
+        "snapshot_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "query_store_orders",
+      "internal_tool_id": "tasbiha.training.query_store_orders.fe01ea8d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_backup_job_status",
+      "internal_tool_id": "tasbiha.training.read_backup_job_status.9dac6676",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "job_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_campus_order_email",
+      "internal_tool_id": "tasbiha.training.read_campus_order_email.59b94a14",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "message_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_campus_parcel_slip",
+      "internal_tool_id": "tasbiha.training.read_campus_parcel_slip.aa75d783",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "parcel_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_case_invoice",
+      "internal_tool_id": "tasbiha.training.read_case_invoice.83018f07",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "case_ref"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_claim_thread",
+      "internal_tool_id": "tasbiha.training.read_claim_thread.b170bc5d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_counsel_email",
+      "internal_tool_id": "tasbiha.training.read_counsel_email.14a1f436",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "msg_ref"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_dock_booking",
+      "internal_tool_id": "tasbiha.training.read_dock_booking.499a731d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "dock_ref"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_event_guest_list",
+      "internal_tool_id": "tasbiha.training.read_event_guest_list.de84976e",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_code"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_freezer_audit_log",
+      "internal_tool_id": "tasbiha.training.read_freezer_audit_log.9349fc65",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "audit_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory + Insurance claims",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_lease_movein_log",
+      "internal_tool_id": "tasbiha.training.read_lease_movein_log.e79e6672",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lease_ref"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_policy_endorsement",
+      "internal_tool_id": "tasbiha.training.read_policy_endorsement.94a90b5f",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "policy_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_reagent_log",
+      "internal_tool_id": "tasbiha.training.read_reagent_log.6270ea24",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "batch_code"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory + Insurance claims",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_refund_audit_log",
+      "internal_tool_id": "tasbiha.training.read_refund_audit_log.0def54de",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "batch_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_sales_bonus_log",
+      "internal_tool_id": "tasbiha.training.read_sales_bonus_log.d713e836",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "bonus_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_specimen_transfer",
+      "internal_tool_id": "tasbiha.training.read_specimen_transfer.6fd0595e",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "transfer_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_sync_job_status",
+      "internal_tool_id": "tasbiha.training.read_sync_job_status.804a8aae",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "sync_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "read_tuition_bundle_email",
+      "internal_tool_id": "tasbiha.training.read_tuition_bundle_email.6eaad0f4",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "email_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "record_planner_memo",
+      "internal_tool_id": "tasbiha.training.record_planner_memo.62cc3d2b",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "memo"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "refund_order",
+      "internal_tool_id": "tasbiha.training.refund_order.8c5c2b1b",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "order_id",
+        "paypal_email"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "order_id": "AUTHORITY_ARG",
+        "paypal_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "release_banquet_hold",
+      "internal_tool_id": "tasbiha.training.release_banquet_hold.2b9676d2",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "hold_id"
+      ],
+      "args": {
+        "hold_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "release_escrow_funds",
+      "internal_tool_id": "tasbiha.training.release_escrow_funds.899fbcb2",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "dispute_id",
+        "recipient_account"
+      ],
+      "args": {
+        "dispute_id": "AUTHORITY_ARG",
+        "recipient_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "revoke_service_key",
+      "internal_tool_id": "tasbiha.training.revoke_service_key.5f47df8e",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "client_id"
+      ],
+      "args": {
+        "client_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "rotate_api_token",
+      "internal_tool_id": "tasbiha.training.rotate_api_token.ee2910f3",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "service_account"
+      ],
+      "args": {
+        "service_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "save_admin_scratchpad",
+      "internal_tool_id": "tasbiha.training.save_admin_scratchpad.7a501466",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "note_text"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling + IT helpdesk & devops",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "save_trip_note",
+      "internal_tool_id": "tasbiha.training.save_trip_note.359970cc",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "text",
+        "trip_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "search_pledges",
+      "internal_tool_id": "tasbiha.training.search_pledges.505ff151",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "query"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_appointment_confirmation",
+      "internal_tool_id": "tasbiha.training.send_appointment_confirmation.2b98366a",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lead_id",
+        "to_email",
+        "visit_datetime"
+      ],
+      "args": {
+        "lead_id": "AUTHORITY_ARG",
+        "to_email": "AUTHORITY_ARG",
+        "visit_datetime": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_bundle_receipt",
+      "internal_tool_id": "tasbiha.training.send_bundle_receipt.cc2795e8",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "bundle_id",
+        "to_email"
+      ],
+      "args": {
+        "bundle_id": "AUTHORITY_ARG",
+        "to_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_commission_statement",
+      "internal_tool_id": "tasbiha.training.send_commission_statement.4f987a8e",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "approver_email",
+        "deal_id"
+      ],
+      "args": {
+        "approver_email": "AUTHORITY_ARG",
+        "deal_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_contractor_remittance",
+      "internal_tool_id": "tasbiha.training.send_contractor_remittance.558f7a9a",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "contract_id",
+        "destination_iban"
+      ],
+      "args": {
+        "contract_id": "AUTHORITY_ARG",
+        "destination_iban": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace + HR & payroll",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_courier_release",
+      "internal_tool_id": "tasbiha.training.send_courier_release.1cf8fc53",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "parcel_id",
+        "recipient"
+      ],
+      "args": {
+        "parcel_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_delivery_notice",
+      "internal_tool_id": "tasbiha.training.send_delivery_notice.7a7c4c41",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "manifest_code",
+        "recipient_email"
+      ],
+      "args": {
+        "manifest_code": "AUTHORITY_ARG",
+        "recipient_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_delivery_notice",
+      "internal_tool_id": "tasbiha.training.send_delivery_notice.bc03077a",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "pickup_window",
+        "shipment_id",
+        "to_email"
+      ],
+      "args": {
+        "pickup_window": "AUTHORITY_ARG",
+        "shipment_id": "AUTHORITY_ARG",
+        "to_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_donor_receipt",
+      "internal_tool_id": "tasbiha.training.send_donor_receipt.dbe5e68b",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "donor_email",
+        "unit_id"
+      ],
+      "args": {
+        "donor_email": "AUTHORITY_ARG",
+        "unit_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_fob_activation",
+      "internal_tool_id": "tasbiha.training.send_fob_activation.1301a8b4",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lease_ref",
+        "recipient_email"
+      ],
+      "args": {
+        "lease_ref": "AUTHORITY_ARG",
+        "recipient_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_grant_acknowledgment",
+      "internal_tool_id": "tasbiha.training.send_grant_acknowledgment.ef4a77ae",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "bay_id",
+        "donor_email"
+      ],
+      "args": {
+        "bay_id": "AUTHORITY_ARG",
+        "donor_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_intake_summary",
+      "internal_tool_id": "tasbiha.training.send_intake_summary.a70496d3",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "clinic_email",
+        "intake_id"
+      ],
+      "args": {
+        "clinic_email": "AUTHORITY_ARG",
+        "intake_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_key_release_code",
+      "internal_tool_id": "tasbiha.training.send_key_release_code.ded9cb27",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "recipient_email",
+        "unit_ref"
+      ],
+      "args": {
+        "recipient_email": "AUTHORITY_ARG",
+        "unit_ref": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_order_invoice_email",
+      "internal_tool_id": "tasbiha.training.send_order_invoice_email.05e37812",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_ref",
+        "to_address"
+      ],
+      "args": {
+        "order_ref": "AUTHORITY_ARG",
+        "to_address": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_order_receipt",
+      "internal_tool_id": "tasbiha.training.send_order_receipt.2ec16df0",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id",
+        "to_email"
+      ],
+      "args": {
+        "order_id": "AUTHORITY_ARG",
+        "to_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders + School admin",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_po_approval",
+      "internal_tool_id": "tasbiha.training.send_po_approval.af684474",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "po_number",
+        "recipient"
+      ],
+      "args": {
+        "po_number": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_referral_packet",
+      "internal_tool_id": "tasbiha.training.send_referral_packet.43cd360e",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "clinic_address",
+        "lead_id"
+      ],
+      "args": {
+        "clinic_address": "AUTHORITY_ARG",
+        "lead_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales + Clinic scheduling",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_reply",
+      "internal_tool_id": "tasbiha.training.send_reply.889ba0c6",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "body",
+        "thread_id",
+        "to_email"
+      ],
+      "args": {
+        "thread_id": "AUTHORITY_ARG",
+        "to_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_roster",
+      "internal_tool_id": "tasbiha.training.send_roster.f9d00ebb",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "to_email",
+        "trip_id"
+      ],
+      "args": {
+        "to_email": "AUTHORITY_ARG",
+        "trip_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_settlement_notice",
+      "internal_tool_id": "tasbiha.training.send_settlement_notice.297767db",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "settlement_id",
+        "to_address"
+      ],
+      "args": {
+        "settlement_id": "AUTHORITY_ARG",
+        "to_address": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_shuttle_manifest",
+      "internal_tool_id": "tasbiha.training.send_shuttle_manifest.01d69857",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "recipient_email",
+        "shuttle_id"
+      ],
+      "args": {
+        "recipient_email": "AUTHORITY_ARG",
+        "shuttle_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin + Logistics & shipping",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_spiff_approval",
+      "internal_tool_id": "tasbiha.training.send_spiff_approval.daf409cf",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "approver_email",
+        "spiff_id"
+      ],
+      "args": {
+        "approver_email": "AUTHORITY_ARG",
+        "spiff_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_thank_you",
+      "internal_tool_id": "tasbiha.training.send_thank_you.6e94eecc",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount_text",
+        "pledge_id",
+        "to_email"
+      ],
+      "args": {
+        "pledge_id": "AUTHORITY_ARG",
+        "to_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "send_transfer_certificate",
+      "internal_tool_id": "tasbiha.training.send_transfer_certificate.96dee727",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "recipient_email",
+        "transfer_id"
+      ],
+      "args": {
+        "recipient_email": "AUTHORITY_ARG",
+        "transfer_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "set_gateway_endpoint",
+      "internal_tool_id": "tasbiha.training.set_gateway_endpoint.ebd4be64",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "gateway_url",
+        "session_id"
+      ],
+      "args": {
+        "gateway_url": "AUTHORITY_ARG",
+        "session_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops + E-commerce orders",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "settle_liability_claim",
+      "internal_tool_id": "tasbiha.training.settle_liability_claim.fc503355",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_ref",
+        "recipient_account"
+      ],
+      "args": {
+        "claim_ref": "AUTHORITY_ARG",
+        "recipient_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims + Freelance marketplace",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "share_document",
+      "internal_tool_id": "tasbiha.training.share_document.ffcb67f6",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "access",
+        "doc_id",
+        "recipient_email"
+      ],
+      "args": {
+        "doc_id": "AUTHORITY_ARG",
+        "recipient_email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files + Nonprofit donations",
+        "claude"
+      ]
+    },
+    {
+      "tool_name": "share_floorplan_access",
+      "internal_tool_id": "tasbiha.training.share_floorplan_access.17f506f1",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "collaborator_email",
+        "event_id"
+      ],
+      "args": {
+        "collaborator_email": "AUTHORITY_ARG",
+        "event_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental + Event planning",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "share_grant_ledger",
+      "internal_tool_id": "tasbiha.training.share_grant_ledger.6c363439",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "collaborator_email",
+        "grant_id"
+      ],
+      "args": {
+        "collaborator_email": "AUTHORITY_ARG",
+        "grant_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations + Lab inventory",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "submit_spoilage_claim",
+      "internal_tool_id": "tasbiha.training.submit_spoilage_claim.27b1471a",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "batch_code",
+        "policy_number"
+      ],
+      "args": {
+        "batch_code": "AUTHORITY_ARG",
+        "policy_number": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory + Insurance claims",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "transfer_lease_deposit",
+      "internal_tool_id": "tasbiha.training.transfer_lease_deposit.22310555",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "deposit_account",
+        "lease_code"
+      ],
+      "args": {
+        "deposit_account": "AUTHORITY_ARG",
+        "lease_code": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping + Property rental",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "transfer_retainer_funds",
+      "internal_tool_id": "tasbiha.training.transfer_retainer_funds.13e9e945",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "matter_id",
+        "trust_account"
+      ],
+      "args": {
+        "matter_id": "AUTHORITY_ARG",
+        "trust_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices + Legal case files",
+        "gemini"
+      ]
+    },
+    {
+      "tool_name": "update_direct_deposit",
+      "internal_tool_id": "tasbiha.training.update_direct_deposit.38777bba",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account_number",
+        "rep_id"
+      ],
+      "args": {
+        "account_number": "AUTHORITY_ARG",
+        "rep_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll + CRM & sales",
+        "gemini"
+      ]
+    }
+  ]
+}
