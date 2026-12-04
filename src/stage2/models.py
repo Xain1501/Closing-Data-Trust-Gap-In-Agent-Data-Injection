@@ -47,6 +47,11 @@ INPUTS: dict[str, tuple[str, ...]] = {
 # A model whose inputs include V3_NAMES is scored once per authority argument (shadow).
 INPUTS["v3"] = (*_SCORES, *V3_NAMES)
 INPUTS["v3_graphs"] = (*INPUTS["v3"], "wl:trace", "wl:session")
+# A5: answer_flagged_before is always 0 in training (a row judges a tool call, and the
+# answer comes after the last call), so it teaches the model nothing. Use these sets at the
+# next retrain; the saved v3 models still read it, so features_v3 keeps computing it.
+INPUTS["v3_a5"] = tuple(name for name in INPUTS["v3"] if name != "answer_flagged_before")
+INPUTS["v3_graphs_a5"] = (*INPUTS["v3_a5"], "wl:trace", "wl:session")
 GRAPH_INPUTS = frozenset({"wl:trace", "wl:session"})
 FOLDS = DEFAULTS.stage2.folds
 FAMILY_FOLDS = DEFAULTS.stage2.family_folds

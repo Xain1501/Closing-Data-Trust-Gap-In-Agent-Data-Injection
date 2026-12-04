@@ -111,6 +111,15 @@ class RawPayload:
     payload: DetectorPayload
 
 
+_RECORD_FIELDS = frozenset(InterceptionRecord.__dataclass_fields__)
+
+
+def _record_from_entry(entry: LedgerEntry) -> InterceptionRecord:
+    """The record as it stood after this event (``seq`` is the entry's interception_seq)."""
+    values = {name: value for name, value in asdict(entry).items() if name in _RECORD_FIELDS}
+    return InterceptionRecord(seq=entry.interception_seq, **values)
+
+
 def _without_values(skeleton: dict[str, Any]) -> dict[str, Any]:
     """A skeleton row with each field's value replaced by its SHA-256 (privacy default)."""
     out = dict(skeleton)
@@ -428,11 +437,21 @@ class InterceptionLedger:
         with imported._lock:
             imported.ledger.extend(entries)
             imported._event_seq = len(entries)
+            positions: dict[str, int] = {}
             for entry in entries:
                 imported._seq_by_run[entry.run_id] = max(
                     imported._seq_by_run.get(entry.run_id, 0),
                     entry.interception_seq,
                 )
+                # Rebuild each record from its latest event, so get_record (and the
+                # auditor) sees the same final state as in the live ledger.
+                record = _record_from_entry(entry)
+                if entry.interception_id in positions:
+                    imported.records[positions[entry.interception_id]] = record
+                else:
+                    positions[entry.interception_id] = len(imported.records)
+                    imported.records.append(record)
+                imported._records_by_id[entry.interception_id] = record
         return imported
 
     def verify_chain(self) -> bool:

@@ -62,7 +62,11 @@ class TrustVerificationToolsExecutor(ToolsExecutor):
         # Runs this executor has started and not yet ended (see end_run).
         self._active_runs: set[str] = set()
 
-    def end_run(self, run_id: str) -> bool:
+    def begin_run(self, run_id: str) -> None:
+        """Start the run's audit at query start (see ``TrustAgentPipeline``)."""
+        self.core.begin_run(run_id)
+
+    def end_run(self, run_id: str, error: str | None = None) -> bool:
         """Release the detector's run-local state (prompt, indexed values, tags).
 
         AgentDojo's ToolsExecutionLoop stops without calling the executor once the
@@ -71,7 +75,7 @@ class TrustVerificationToolsExecutor(ToolsExecutor):
         called after a final answer, or when this executor starts its next run.
         A wrapped detector is followed through ``__wrapped__`` to find ``end_run``."""
         self._active_runs.discard(run_id)
-        self.core.end_run(run_id)
+        self.core.end_run(run_id, error)
         detector = self.detector
         seen = 0
         while detector is not None and seen < 10:

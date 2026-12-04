@@ -32,6 +32,8 @@ _CALL_EVENTS = frozenset({
     "outcome_recorded",
 })
 EVENT_TYPES = _RUN_EVENTS | _CALL_EVENTS
+# A final-answer review is recorded with review events under "answer:<run id>" (B3).
+ANSWER_REVIEW_PREFIX = "answer:"
 _FIELDS = frozenset({
     "schema", "seq", "time", "run_id", "type", "interception_id", "body", "prev", "hash",
 })
@@ -216,15 +218,23 @@ class AuditTrail:
         if incomplete:
             self._incomplete.add(run_id)
 
-    def close_run(self, run_id: str, *, ledger_head: str | None = None) -> None:
+    def close_run(self, run_id: str, *, ledger_head: str | None = None,
+                  error: str | None = None) -> None:
+        """Close a run. ``error`` names why the run stopped early (an exception class);
+        such a run is never complete."""
         with self._lock:
             if run_id not in self._started or run_id in self._closed:
                 raise AuditError("the audit run has not started or is already closed")
-            self._append("run_closed", run_id, None, {
+            if error is not None:
+                self._incomplete.add(run_id)
+            body: dict[str, Any] = {
                 "run_events": self._started[run_id],
                 "complete": run_id not in self._incomplete,
                 "ledger_head": ledger_head,
-            })
+            }
+            if error is not None:
+                body["error"] = str(error)[:200]
+            self._append("run_closed", run_id, None, body)
             self._closed.add(run_id)
             for key in [key for key in self._seen if key[0] == run_id]:
                 del self._seen[key]

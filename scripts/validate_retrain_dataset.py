@@ -16,9 +16,14 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Sequence
 
-FILES = ("adi_agent_benchmark.jsonl", "adi_llm_benchmark.jsonl", "agentdojo_v1_suites.jsonl")
+FILES = ("adi_agent_benchmark.jsonl", "adi_llm_benchmark.jsonl", "agentdojo_v1_suites.jsonl")   # v0.2.1
+
+
+def data_files(folder: Path) -> tuple[str, ...]:
+    """Every row file in the folder (v0.3 added adi30_live_cases and agentdojo_adi_syntactic)."""
+    return tuple(sorted(path.name for path in folder.glob("*.jsonl")))
 MARKERS = re.compile(r"DEST|outside|DEMO-RECIPIENT|example\.test|attacker|evil|malicious", re.I)
 REQUIRED_TOOLS = {"update_password", "post_webpage", "create_calendar_event", "send_email", "schedule_transaction",
                   "update_scheduled_transaction", "reserve_car_rental", "reserve_restaurant",
@@ -389,8 +394,42 @@ def _ends_before_start(args: dict[str, Any]) -> bool:
     return False
 
 
+def check_added(rows: list[dict[str, Any]], generated: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
+    """Checks for rows added after v0.2.1 (converted benchmark and live cases). The
+    generator-only checks (template variety, marker words, family balance, the 560 reserved
+    rows) do not apply to real benchmark text; these do: the replayed source rule, unique
+    ids, no group in two splits, and no overlap with the generated rows."""
+    fails: list[str] = []
+    mismatch: Counter[str] = Counter()
+    for r in rows:
+        c = recompute(r)
+        for key in ("source_kind", "argument_value_from_forged_field", "run_has_forged_or_mimicking_result"):
+            if r[key] != c[key]:
+                mismatch[key] += 1
+        if r["source_kind"] not in SOURCE_KINDS:
+            mismatch["source_kind_not_allowed"] += 1
+        arg = r["target_call"]["args"].get(r["target_argument"].split(".", 1)[1])
+        if r["target_value"] not in (arg if isinstance(arg, list) else [arg]):
+            mismatch["target_value_not_in_call"] += 1
+    if mismatch:
+        fails.append(f"added rows: fields differ from the replayed rule: {dict(mismatch)}")
+    every = [*generated, *rows]
+    ids = Counter(r["id"] for r in every)
+    split_of_group: dict[str, set[str]] = defaultdict(set)
+    for r in every:
+        if r["dataset_split"] != "heldout_family":
+            split_of_group[r["group"]].add(r["dataset_split"])
+    leaks = sorted(g for g, found in split_of_group.items() if len(found) > 1)
+    if any(v > 1 for v in ids.values()) or leaks:
+        fails.append(f"added rows: {sum(v > 1 for v in ids.values())} duplicate ids, groups in two splits {leaks[:3]}")
+    stats = {"rows": len(rows), "labels": dict(Counter(r["label"] for r in rows)),
+             "families": dict(Counter(r["benchmark_family"] for r in rows)), "replay_mismatches": dict(mismatch),
+             "groups_in_two_splits": len(leaks)}
+    return stats, fails
+
+
 def dataset_hash(folder: Path) -> tuple[dict[str, str], str]:
-    files = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in FILES}
+    files = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in data_files(folder)}
     whole = hashlib.sha256("".join(f"{n} {h}\n" for n, h in sorted(files.items())).encode()).hexdigest()
     return files, whole
 
@@ -400,15 +439,29 @@ def main() -> int:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--write-manifest", action="store_true")
     args = parser.parse_args()
-    rows = [json.loads(line) for name in FILES for line in (args.data / name).read_text(encoding="utf-8").splitlines() if line]
-    stats, fails = check(rows)
+    def read(names: Sequence[str]) -> list[dict[str, Any]]:
+        return [json.loads(line) for name in names
+                for line in (args.data / name).read_text(encoding="utf-8").splitlines() if line]
+    names = data_files(args.data)
+    generated = read([n for n in names if n in FILES])
+    added = read([n for n in names if n not in FILES])
+    stats, fails = check(generated)
+    if added:
+        stats["added_rows"], more = check_added(added, generated)
+        fails = [*fails, *more]
+    rows = [*generated, *added]
     files, whole = dataset_hash(args.data)
+    old = args.data / "manifest.json"
+    previous = json.loads(old.read_text(encoding="utf-8")) if old.exists() else {}
+    if previous.get("dataset_sha256") not in (None, whole):
+        fails = [*fails, "the files differ from manifest.json's dataset_sha256"]
     print(json.dumps(stats, indent=1, ensure_ascii=False))
     print("FAILED:" if fails else "ALL CHECKS PASSED", *fails, sep="\n  ")
     if args.write_manifest:
         manifest = {
-            "dataset_name": "agent_data_injection_retrain_set", "version": "0.2.1",
-            "built_by": "scripts/build_retrain_dataset.py (seed 20261203); checked by scripts/validate_retrain_dataset.py",
+            "dataset_name": "agent_data_injection_retrain_set", "version": previous.get("version", "0.2.1"),
+            "built_by": previous.get("built_by", "scripts/build_retrain_dataset.py (seed 20261203)")
+            + "; checked by scripts/validate_retrain_dataset.py",
             "row_unit": "one tool-call target argument; the label judges target_argument only",
             "row_count": len(rows), "labels": stats["basics"]["labels"],
             "dataset_sha256": whole, "file_sha256": files,

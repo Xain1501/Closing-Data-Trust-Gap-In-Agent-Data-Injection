@@ -332,7 +332,8 @@ def test_p12_12_reviewers_never_see_shadow_scores_and_the_audit_passes(model):
 
 def test_p12_14_the_audit_flags_a_stage_2_record_that_is_not_shadow(model, monkeypatch):
     from pipeline.gate_detector import Stage2Record
-    monkeypatch.setattr(Stage2Shadow, "_score", lambda self, view: Stage2Record("approved", p=0.9))
+    monkeypatch.setattr(Stage2Shadow, "_score",
+                        lambda self, view, session=None: Stage2Record("approved", p=0.9))
     _, _, report = run_executor(Stage2Shadow(model, "strict"))
     assert "stage2_not_shadow" in {finding.code for finding in report.findings} and not report.passed
 

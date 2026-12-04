@@ -78,7 +78,8 @@ class AuditSink(Protocol):
     def start_run(self, run_id: str, **metadata: Any) -> None: ...
     def record(self, event_type: str, run_id: str, interception_id: str | None,
                body: Mapping[str, Any]) -> None: ...
-    def close_run(self, run_id: str, *, ledger_head: str | None = None) -> None: ...
+    def close_run(self, run_id: str, *, ledger_head: str | None = None,
+                  error: str | None = None) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -253,16 +254,41 @@ class InterceptionCore:
         self._save_outcome(record, "not_run", "arguments_changed")
         return InterceptionVerdict(False, DENIED_TEXT, record)
 
-    def end_run(self, run_id: str) -> None:
-        """Close the run's audit. Safe to call more than once."""
+    def begin_run(self, run_id: str) -> None:
+        """Start the run's audit when the query starts (A2), so a run that never calls a
+        tool still has a record. Safe to call more than once; off mode records nothing."""
+        if self.audit is None or self.mode == "off":
+            return
+        try:
+            self._start_audit(run_id)
+        except Exception:
+            self._audit_problem(run_id)
+
+    def end_run(self, run_id: str, error: str | None = None) -> None:
+        """Close the run's audit. Safe to call more than once. ``error`` marks a run
+        that stopped on an exception (B2): it is closed, but never complete."""
         if self.audit is None:
             return
         try:
             if self.audit.is_started(run_id) and not self.audit.is_closed(run_id):
                 head = self.ledger.ledger[-1].entry_sha256 if self.ledger.ledger else None
-                self.audit.close_run(run_id, ledger_head=head)
+                if error is None:
+                    self.audit.close_run(run_id, ledger_head=head)
+                else:
+                    self.audit.close_run(run_id, ledger_head=head, error=error)
         except Exception:
             self._audit_problem(run_id)
+
+    def _start_audit(self, run_id: str) -> None:
+        if self.audit is not None and not self.audit.is_started(run_id):
+            self.audit.start_run(run_id, **{
+                **self.audit_metadata,
+                "mode": self.mode,
+                "detector": self.detector_name,
+                "detector_version": self.detector_version,
+                "matrix_sha256": self.tool_matrix.source_sha256,
+                "review_timeout_s": self.review_timeout_s,
+            })
 
     # ------------------------------------------------------------ gate and audit
     def _gate(
@@ -332,15 +358,7 @@ class InterceptionCore:
         if self.audit is None:
             return True
         try:
-            if not self.audit.is_started(record.run_id):
-                self.audit.start_run(record.run_id, **{
-                    **self.audit_metadata,
-                    "mode": self.mode,
-                    "detector": self.detector_name,
-                    "detector_version": self.detector_version,
-                    "matrix_sha256": self.tool_matrix.source_sha256,
-                    "review_timeout_s": self.review_timeout_s,
-                })
+            self._start_audit(record.run_id)
             self.audit.record(event, record.run_id, record.interception_id, body)
             return True
         except Exception:

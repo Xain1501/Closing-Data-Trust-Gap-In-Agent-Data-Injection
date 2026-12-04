@@ -85,3 +85,92 @@ def test_auditor_ignores_stage2_when_enforcement_is_off():
     v, meta = _verifier(False)
     expected, _, findings = _check(v, meta, dataclasses.asdict(REC))
     assert expected["route"] == "alert" and findings == []
+
+
+# --- B4: the judged argument has its own field and the auditor checks it -----------------
+def _judged(**kw):
+    base = {"status": "shadow", "p": 0.8, "judged_argument": "recipient",
+            "argument_scores": {"recipient": 0.8, "amount": 0.2}}
+    return {**base, **kw}
+
+
+def _facts(*paths):
+    return {"facts": {"arguments": [{"path": p} for p in paths]}}
+
+
+def _judged_codes(stage2, recorded):
+    v = _Verifier([], InterceptionLedger())
+    v.check_judged(stage2, recorded, "r", "i")
+    return {f.code for f in v.report.findings}
+
+
+def test_b4_consistent_judged_argument_passes():
+    assert _judged_codes(_judged(), _facts("$.recipient", "$.amount")) == set()
+    assert _judged_codes({"status": "shadow", "p": 0.4}, _facts("$.recipient")) == set()   # call-level model
+
+
+def test_b4_wrong_judged_argument_is_reported():
+    assert "stage2_judged_mismatch" in _judged_codes(_judged(judged_argument="amount"), _facts("$.recipient", "$.amount"))
+    assert "stage2_judged_mismatch" in _judged_codes(_judged(p=0.5), _facts("$.recipient"))
+    assert "stage2_judged_mismatch" in _judged_codes(_judged(), _facts("$.iban"))
+
+
+def test_b4_the_v3_model_records_its_judged_argument():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
+    import test_gate_end_to_end as t
+    from pipeline.audit_verify import verify_audit
+    from stage2.shadow import gate_factory
+    make, _ = gate_factory("v03-xgb-v3graphs-b10")
+    world = t.World(gate=make())
+    good = "GB29NWBK60161331926819"
+    world.run([t.READ, t.pay(good)], f"Send 77 to {good}")
+    stage2 = [e["body"]["assessment"].get("stage2") for e in world.audit.events
+              if e["type"] == "assessment_recorded" and e["body"]["assessment"].get("impact") == 10]
+    assert stage2 and stage2[0]["status"] == "shadow"
+    assert stage2[0]["judged_argument"] in stage2[0]["argument_scores"]
+    codes = {f.code for f in verify_audit(world.audit.events, world.ledger, expected_runs=["r"]).findings}
+    assert "stage2_judged_mismatch" not in codes
+
+
+# --- B5: the auditor re-scores stage 2 from the audit record ------------------------
+def _v3_world():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
+    import test_gate_end_to_end as t
+    from stage2.shadow import gate_factory
+    make, _ = gate_factory("v03-xgb-v3graphs-b10")
+    gate = make()
+    world = t.World(gate=gate)
+    good = "GB29NWBK60161331926819"
+    world.run([t.READ, t.pay(good)], f"Send 77 to {good}")
+    return world, gate.model
+
+
+def test_b5_rescoring_the_audit_record_gives_the_same_p():
+    from pipeline.audit_verify import verify_audit
+    world, model = _v3_world()
+    report = verify_audit(world.audit.events, world.ledger, expected_runs=["r"], rescore_model=model)
+    codes = {f.code for f in report.findings}
+    assert report.stats["stage2_rescored"] >= 1
+    assert not codes & {"stage2_score_mismatch", "stage2_rescore_failed", "stage2_risk_mismatch"}
+
+
+def test_b5_an_edited_p_is_caught_by_the_rescore_and_the_risk_check():
+    import copy
+    from pipeline.audit_verify import _Verifier
+    world, model = _v3_world()
+    events = copy.deepcopy(world.audit.events)
+    for event in events:
+        stage2 = event["body"].get("assessment", {}).get("stage2") if event["type"] == "assessment_recorded" else None
+        if stage2 and stage2.get("status") == "shadow":
+            stage2["p"] = round(stage2["p"] / 2, 6)          # r left alone
+    verifier = _Verifier(events, world.ledger)
+    verifier.rescore(model, None, 0)
+    for event in events:
+        if event["type"] == "assessment_recorded" and (event["body"]["assessment"].get("impact") == 10):
+            verifier.check_risk(event["body"]["assessment"]["stage2"], 10, "r", event["interception_id"])
+    codes = {f.code for f in verifier.report.findings}
+    assert {"stage2_score_mismatch", "stage2_risk_mismatch"} <= codes

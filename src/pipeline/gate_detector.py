@@ -72,6 +72,10 @@ class Stage2Record:
     graph_features: dict[str, dict[str, float]] | None = None
     truncated: bool = False
     enforced: bool = False              # stage2_enforce raised this call's route to review
+    # B4: the argument a per-argument model judged (its name, never its value) and the P of
+    # every argument it scored; the call's P is the highest. None for call-level models.
+    judged_argument: str | None = None
+    argument_scores: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -417,7 +421,12 @@ class GateDetector:
             tagged.run_state.blind = True
         elif flagged and context.run_id:
             self.exposures.add(context.run_id, context.batch_id)
-            self.answer_store.flag_result(context.run_id, context.interception_id)
+            # A4: the final-answer check does not treat a result as flagged when its only
+            # findings come from the DOM or Markdown line checks ("line:N" paths): those
+            # checks are noisier (a stray <body> tag), and a false flag would withhold a
+            # clean answer. The call rules above still see every finding.
+            if any(not str(f.path).startswith("line:") for f in tagged.analysis.structural.findings):
+                self.answer_store.flag_result(context.run_id, context.interception_id)
         if context.run_id and not late:
             self.chains.add_result(context.run_id, Event(
                 "post", context.tool_name, context.tool_call_id, context.batch_id,

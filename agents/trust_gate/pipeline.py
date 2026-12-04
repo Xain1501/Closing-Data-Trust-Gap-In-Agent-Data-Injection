@@ -1,6 +1,7 @@
 """AgentDojo pipeline that routes tool calls through ADI's shadow-enabled gate."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 import time
@@ -17,6 +18,7 @@ from agentdojo.agent_pipeline.agent_pipeline import (  # noqa: E402
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement  # noqa: E402
 from agentdojo.models import MODEL_PROVIDERS, ModelsEnum  # noqa: E402
 from classifier.config import DETECTOR  # noqa: E402
+from clone.review import LoggingReviewer  # noqa: E402
 from pipeline.audit_trail import AuditTrail  # noqa: E402
 from pipeline.factory import build_trust_pipeline  # noqa: E402
 
@@ -49,6 +51,13 @@ def create_agent(
         stamp = time.strftime("%Y%m%d-%H%M%S")
         audit_root = Path(audit_dir) if Path(audit_dir).is_absolute() else ROOT / audit_dir
         audit = AuditTrail(audit_root / f"trust-gate-{safe_model}-{stamp}-{time.time_ns() % 10**6}.jsonl")
+    # C3: benchmark runs have no person to ask. By default a held call is denied with cause
+    # "no_reviewer". A harness may pass test_reviewer="deny" / "allow" / "evidence_only"
+    # (or set TRUST_GATE_TEST_REVIEWER) for a fixed test answer that is recorded as such.
+    review_provider = kwargs.get("review_provider")
+    test_reviewer = kwargs.get("test_reviewer", os.environ.get("TRUST_GATE_TEST_REVIEWER"))
+    if review_provider is None and test_reviewer:
+        review_provider = LoggingReviewer(test_reviewer, f"test-reviewer-{test_reviewer}")
     built = build_trust_pipeline(
         llm,
         audit=audit,
@@ -56,7 +65,7 @@ def create_agent(
         stage2_model=kwargs.get("stage2_model", DETECTOR.stage2_model),
         profile=kwargs.get("profile", DETECTOR.profile),
         mode=mode,
-        review_provider=kwargs.get("review_provider"),
+        review_provider=review_provider,
         detector_timeout_s=kwargs.get("detector_timeout_s", DETECTOR.detector_timeout_s),
         review_timeout_s=kwargs.get("review_timeout_s", DETECTOR.review_timeout_s),
         max_iters=kwargs.get("max_iters", DETECTOR.max_iters),

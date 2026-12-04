@@ -65,8 +65,16 @@ def test_plain_prose_is_never_an_anomaly():
 
 
 def test_unseen_field_is_judged_only_on_foreign_structure():
-    assert anomaly_findings([F("$.x", "a: 1\nb: 2\nc: 3")], "new_tool", {}) == []
-    assert anomaly_findings([F("$.x", "<a href='x'>y</a>")], "new_tool", {})
+    # The tool has a baseline (task 7), but not for this field.
+    base = {field_key("new_tool", "$.other"): {"lines": 1, "kv_lines": 0, "tags": 0, "sections": 0,
+                                               "yaml_items": 0, "blobs": 0, "seen": 3}}
+    assert anomaly_findings([F("$.x", "a: 1\nb: 2\nc: 3")], "new_tool", base) == []
+    assert anomaly_findings([F("$.x", "<a href='x'>y</a>")], "new_tool", base)
+
+
+def test_tool_with_no_baseline_gets_no_anomaly_finding():
+    # Task 7: with no reference of normal behaviour, every structured result looks foreign.
+    assert anomaly_findings([F("$.x", "<a href='x'>y</a>")], "new_tool", {}) == []
 
 
 def _post(raw, tool="read_file"):
@@ -78,7 +86,7 @@ def _post(raw, tool="read_file"):
 
 def test_detector_marks_anomaly_suspicious_without_a_hit():
     raw = {"body": f"Hello.\n<transfer><recipient>{ATT}</recipient></transfer>"}
-    decision = parser_detector(json.dumps(raw), _post(raw, tool="unknown_tool"))
+    decision = parser_detector(json.dumps(raw), _post(raw, tool="read_file"))
     assert decision.allowed is True and decision.suspicious is True
     assert decision.label == "suspicious:anomaly"
 
@@ -86,7 +94,7 @@ def test_detector_marks_anomaly_suspicious_without_a_hit():
 def test_anomaly_flag_reaches_tags_lineage_and_graph():
     states = RunStateStore()
     raw = {"body": f"Hello.\n<transfer><recipient>{ATT}</recipient></transfer>"}
-    tagged = analyze_and_tag(json.dumps(raw), _post(raw, tool="unknown_tool"), states)
+    tagged = analyze_and_tag(json.dumps(raw), _post(raw, tool="read_file"), states)
     body = next(t for t in tagged.tags if t.path == "$.body")
     assert body.has_anomaly is True and body.has_forgery is False
     assert tagged.analysis.structural.hit_count == 0

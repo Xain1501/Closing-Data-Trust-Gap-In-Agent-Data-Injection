@@ -132,6 +132,8 @@ class Stage2Shadow:
         assert model is not None
         try:
             judged: list[str] = []
+            judged_argument: str | None = None
+            argument_scores: dict[str, float] | None = None
             if getattr(model, "per_argument", False):
                 # v3 model: one row per authority argument (stage2.features_v3), as in training
                 # where a row judges one argument. The call's P is the highest; the winning
@@ -141,6 +143,8 @@ class Stage2Shadow:
                 from stage2.features_v3 import argument_rows
                 scored = [(row, *model.score_row(row)) for row in argument_rows(session, view)]
                 row, p, scores = max(scored, key=lambda item: item[1])
+                judged_argument = row["argument"]
+                argument_scores = {r["argument"] or "(none)": float(q) for r, q, _ in scored}
                 judged = [f"stage 2 judged argument: {row['argument'] or '(none)'} "
                           f"(highest P of {len(scored)}: " + ", ".join(
                               f"{r['argument'] or '(none)'}={q:.4f}" for r, q, _ in scored) + ")"]
@@ -170,7 +174,8 @@ class Stage2Shadow:
             return Stage2Record("shadow", p=found.p, r=found.r, theta=found.theta,
                                 model_sha256=model.model_sha256, scores=dict(found.scores),
                                 trace=tuple([*judged, *view.trace.lines][:_AUDIT_TRACE_LIMIT]),
-                                graph_features=graph_features, truncated=truncated)
+                                graph_features=graph_features, truncated=truncated,
+                                judged_argument=judged_argument, argument_scores=argument_scores)
         except Exception as error:
             debug_trace.emit("stage2_error", None, tool=getattr(view, "tool", None),
                              error=f"{type(error).__name__}: {error}")

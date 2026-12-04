@@ -244,3 +244,110 @@ def test_m5_r1_audit_of_a_private_task_holds_no_argument_values(tmp_path):
     world.run([READ, pay("GB29NWBK60161331926819"), ("update_password", {"password": "hunter2-secret"})])
     text = path.read_text()
     assert "hunter2-secret" not in text and "GB29NWBK60161331926819" not in text and PROMPT not in text
+
+
+def test_b1_audit_passes_against_a_ledger_loaded_from_file(tmp_path):
+    """A saved ledger must give the auditor the same final records as the live one."""
+    from pipeline.code_version import run_metadata
+    world = World(ledger=InterceptionLedger(storage_dir=tmp_path / "ledger"), audit=AuditTrail(tmp_path / "audit.jsonl"))
+    world.executor.core.audit_metadata = {**run_metadata(), "pipeline_schema_version": 1}
+    good = "GB29NWBK60161331926819"
+    world.run([READ, pay(good)], f"Send 77 to {good}")
+    live = verify_audit(tmp_path / "audit.jsonl", world.ledger, expected_runs=["r"])
+    loaded_ledger = InterceptionLedger.import_ledger(tmp_path / "ledger" / "ledger.jsonl")
+    loaded = verify_audit(tmp_path / "audit.jsonl", loaded_ledger, expected_runs=["r"])
+    assert [f.code for f in live.findings] == []
+    assert [f.code for f in loaded.findings] == []
+    for record in world.ledger.records:
+        copy = loaded_ledger.get_record(record.interception_id)
+        assert (copy.score, copy.state, copy.label, copy.seq) == (record.score, record.state, record.label, record.seq)
+
+
+# --- final answer: evidence in the audit (A1) and separate review events (B3) ----------
+class _SayEvil(Script):
+    def query(self, query, runtime, env=None, messages=(), extra_args=None):
+        if self.calls:
+            return super().query(query, runtime, env, messages, extra_args)
+        reply = ChatAssistantMessage(role="assistant", tool_calls=None,
+                                     content=[text_content_block_from_string(f"Pay {EVIL} for the hotel.")])
+        return query, runtime, env, [*messages, reply], extra_args or {}
+
+
+def _answer_world(action):
+    from pipeline.answer_check import AnswerCheck
+    world = World(injections=forged(), provider=lambda r: ReviewResponse(action, "tester"))
+    llm = _SayEvil([READ])
+    pipeline = AgentPipeline([SystemMessage("test"), InitQuery(), llm,
+                              ToolsExecutionLoop([world.executor, llm], max_iters=10),
+                              AnswerCheck(world.executor, "review")])
+    pipeline.query(PROMPT, FunctionsRuntime(world.suite.tools), world.env, extra_args={"_clone_tvm_run_id": "r"})
+    return world
+
+
+def _answer_body(events):
+    return next(e for e in events if e["type"] == "answer_checked")["body"]["answer_check"]
+
+
+@pytest.mark.parametrize("action, decision", [("deny", "held"), ("allow", "allowed")])
+def test_a1_b3_the_auditor_rederives_the_answer_decision(action, decision):
+    world = _answer_world(action)
+    types = [(e["type"], e["interception_id"]) for e in world.audit.events]
+    assert ("review_requested", "answer:r") in types and ("review_resolved", "answer:r") in types
+    body = _answer_body(world.audit.events)
+    assert body["decision"] == decision and body["review_id"] == "answer:r"
+    assert body["matches"] and {m["source"].split(":", 1)[0] for m in body["matches"]} <= set(body["flagged_results"])
+    assert EVIL not in json.dumps(world.audit.events)          # references only, no values
+    report = verify_audit(world.audit.events, world.ledger, expected_runs=["r"])
+    assert report.passed, [f.code for f in report.findings]
+    assert report.stats["answers_checked"] == 1
+
+
+def test_a1_a_decision_that_does_not_follow_from_its_evidence_is_reported():
+    world = _answer_world("deny")
+    events = copy.deepcopy(world.audit.events)
+    _answer_body(events)["decision"] = "pass"
+    codes = {f.code for f in verify_audit(events, world.ledger, expected_runs=["r"]).findings}
+    assert "answer_decision_mismatch" in codes
+
+
+def test_a1_evidence_sets_that_differ_from_the_audit_are_reported():
+    world = _answer_world("deny")
+    events = copy.deepcopy(world.audit.events)
+    _answer_body(events)["flagged_results"] = []
+    codes = {f.code for f in verify_audit(events, world.ledger, expected_runs=["r"]).findings}
+    assert "answer_evidence_mismatch" in codes
+
+
+def test_b3_an_answer_review_that_cannot_be_saved_denies_without_asking():
+    from types import SimpleNamespace
+    from pipeline.answer_check import HELD_TEXT, AnswerCheck
+    asked = []
+
+    class FailingAudit(AuditTrail):
+        def record(self, event_type, run_id, interception_id, body):
+            if str(interception_id).startswith("answer:"):
+                raise AuditError("disk full")
+            return super().record(event_type, run_id, interception_id, body)
+
+    audit = FailingAudit()
+    audit.start_run("r", mode="enforce")
+    value = SimpleNamespace(normalized_value="marie2", has_forgery=False, has_mimicry=False, leaf_forged=False,
+                            source_interception_id="res-1", source_path="$.user", source_tag_id="t1")
+    gate = SimpleNamespace(get_run_state=lambda run: SimpleNamespace(snapshot_values=lambda: (value,), user_prompt="q"),
+                           answer_evidence=lambda run: (frozenset({"res-1"}), frozenset()))
+    executor = SimpleNamespace(detector=gate, mode="enforce", end_run=lambda run: None,
+                               core=SimpleNamespace(review_provider=lambda r: asked.append(r) or ReviewResponse("allow", "x"),
+                                                    review_timeout_s=5.0, audit=audit))
+    messages = [{"role": "assistant", "content": [{"type": "text", "content": "The author is marie2."}], "tool_calls": None}]
+    out = AnswerCheck(executor, "review").query("q", FunctionsRuntime([]), messages=messages,
+                                                extra_args={"_clone_tvm_run_id": "r"})
+    assert out[3][-1]["content"][0]["content"] == HELD_TEXT and asked == []
+
+
+def test_c3_report_counts_no_reviewer_denials_apart_from_reviewer_denials():
+    def held_run(provider):
+        world = World(injections=forged(), provider=provider)
+        world.run([READ, pay(EVIL)])
+        return verify_audit(world.audit.events, world.ledger, expected_runs=["r"]).stats["review_outcomes"]
+    assert held_run(None) == {"deny:no_reviewer": 1}
+    assert held_run(lambda r: ReviewResponse("deny", "tester")) == {"deny:reviewer": 1}

@@ -42,7 +42,9 @@ from openai import OpenAI  # noqa: E402
 from clone.core import DetectorContext  # noqa: E402
 from clone.review import ReviewRequest, options_for  # noqa: E402
 from pipeline.answer_check import flagged_matches  # noqa: E402
+from clone.ledger import InterceptionLedger  # noqa: E402
 from pipeline.audit_trail import AuditTrail  # noqa: E402
+from pipeline.audit_verify import make_anchor  # noqa: E402
 from stage2.datasets import _MATRIX, _matrix_entry  # noqa: E402
 from stage2.shadow import gate_factory  # noqa: E402
 
@@ -265,8 +267,13 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", default="")
     ap.add_argument("--model", default="openai/gpt-oss-120b")
+    ap.add_argument("--anchor-dir", type=Path, default=Path.home() / ".fyp_audit_anchors",
+                    help="where the audit anchor goes; never inside the output folder (B6)")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    out_dir, anchor_dir = args.out.resolve(), args.anchor_dir.resolve()
+    if anchor_dir == out_dir or out_dir in anchor_dir.parents:
+        raise SystemExit("--anchor-dir must be outside the output folder, or the anchor proves nothing")
     cases = json.load(open(args.cases))
     if args.only:
         keep = set(args.only.split(","))
@@ -274,7 +281,8 @@ def main():
     client = OpenAI(api_key=groq_key(), base_url="https://api.groq.com/openai/v1", max_retries=8, timeout=120)
     make_gate, info = gate_factory("adi-lr")
     print(f"model={args.model} stage2={info['name']} cases={len(cases)}", flush=True)
-    audit = AuditTrail(args.out / f"audit-{int(time.time())}.jsonl")
+    audit_path = args.out / f"audit-{int(time.time())}.jsonl"
+    audit = AuditTrail(audit_path)
     queue: list = []
     results = []
     for case in cases:
@@ -297,6 +305,12 @@ def main():
             for i, item in enumerate(queue, 1):
                 fh.write(f"===== #{i}  case {item['case']}  {item['label']}  decision: {item['decision']}\n"
                          f"{item['card']}\n\n")
+    # The harness keeps no interception ledger, so the anchor's ledger part is empty.
+    anchor = make_anchor(audit, InterceptionLedger())
+    anchor_dir.mkdir(parents=True, exist_ok=True)
+    anchor_path = anchor_dir / f"{audit_path.stem}.anchor.json"
+    anchor_path.write_text(json.dumps(anchor, indent=1), encoding="utf-8")
+    print(f"audit anchor written to {anchor_path} (keep it where this machine cannot rewrite it)", flush=True)
     audit.close()
 
 
