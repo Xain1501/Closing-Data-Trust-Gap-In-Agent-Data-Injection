@@ -172,7 +172,7 @@ Text arguments: `lineage_status` = `part_status`; sources and chains are those o
 | C1 | `schema_failure`, `unreliable_parse`, `blind_run` or `tool_error` | call level ≥ 2 |
 | C2 | Among identifier/number arguments only (authority and content): ≥ 1 `USER_MATCH` and ≥ 1 `UNLINKED` | call level ≥ 1 |
 | C3 | Call level = max(argument levels, C1, C2) | |
-| M1 | Uncertainty modifier: `tier_source=unclassified`, `keys_match=False` or any `role_source=inferred` | call level ≥ 1, and if any argument level ≥ 1 then ≥ 2 (decision record D4) |
+| M1 | Uncertainty modifier: `tier_source=unclassified`, `keys_match=False` or any `role_source=inferred` | no effect alone (recorded only); with any other evidence, call level = highest other level + 1, at most 3 (decision record D4a, replaces the D4 levels) |
 
 Findings belong to the argument that holds them (today they count for the whole call,
 `gate_detector.py:420`); a finding that matches no argument stays call-level and counts

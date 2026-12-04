@@ -38,10 +38,11 @@ _PARTS_OF_A_VALUE = frozenset({"identifier", "number"})
 _USER_WRITTEN_FORMS = frozenset({"exact", "canonical"})
 TIER_SOURCES = ("matrix", "superset", "unclassified")
 
-# Rule id -> level. M1: 1, or 2 when any argument level is >= 1. C3 is the maximum.
+# Rule id -> level. C3 is the maximum. M1 (uncertainty) never decides alone: 0 when nothing
+# else fired, otherwise one level above the highest other evidence, at most 3.
 ARGUMENT_RULES = {"R1": 3, "R2": 3, "R3": 3, "R4": 2, "R5": 2, "R6": 2, "R7": 2, "R8": 2,
                   "R9": 1, "R10": 1, "R11": 1, "R12": 1, "R0": 0}
-CALL_RULES: dict[str, Any] = {"C1": 2, "C2": 1, "C3": "max", "M1": [1, 2], "call_finding": 1}
+CALL_RULES: dict[str, Any] = {"C1": 2, "C2": 1, "C3": "max", "M1": "0 alone, else highest + 1 (max 3)", "call_finding": 1}
 
 # Route by impact tier; the position in each row is the evidence level (0-3).
 _BALANCED: dict[int, tuple[str, str, str, str]] = {
@@ -322,7 +323,8 @@ def call_rules(facts: EvidenceFacts, highest_argument: int) -> tuple[tuple[str, 
         fired.append(("call_finding", CALL_RULES["call_finding"]))
     if (facts.tier_source == "unclassified" or not facts.keys_match
             or any(a.role_source == "inferred" for a in facts.arguments)):
-        fired.append(("M1", CALL_RULES["M1"][1 if highest_argument >= 1 else 0]))
+        evidence = max([highest_argument, *(level for _, level in fired)])
+        fired.append(("M1", min(3, evidence + 1) if evidence > 0 else 0))
     return tuple(fired)
 
 
