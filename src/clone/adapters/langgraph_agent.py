@@ -14,7 +14,7 @@ from clone.adapters.langgraph import TrustGateToolWrapper
 from clone.core import InterceptionCore, Mode
 from clone.ledger import InterceptionLedger
 from clone.tvm import load_tool_matrix
-from pipeline.answer_check import HELD_TEXT, _run_state, flagged_matches
+from pipeline.answer_check import HELD_TEXT, _gate_evidence, _run_state, flagged_matches
 from pipeline.audit_trail import AuditTrail
 from pipeline.code_version import run_metadata
 from pipeline.factory import _verified_factory
@@ -32,8 +32,12 @@ def wrap_langgraph_agent(
     if mode == "off":
         return agent
     answer_mode = settings.get("answer_check", DETECTOR.answer_check)
-    if answer_mode not in ("hold", "warn", "log", "off"):
-        raise ValueError("answer_check must be hold, warn, log or off")
+    if answer_mode not in ("review", "hold", "warn", "log", "off"):
+        raise ValueError("answer_check must be review, hold, warn, log or off")
+    if answer_mode == "review":
+        # No reviewer path in the LangGraph adapter yet (out of scope until the ADI agents
+        # are tested): a hit is withheld, as "hold". Recorded as mode "review->hold".
+        answer_mode = "hold"
     graph_factory = agent.get_graph_factory()
     if graph_factory is None:
         raise ValueError(f"Agent {agent.name!r} does not expose a graph_factory")
@@ -117,7 +121,7 @@ def wrap_langgraph_agent(
                     answer = str(content)
                 state = _run_state(detector, run_id)
                 values = state.snapshot_values() if state is not None else ()
-                matches = flagged_matches(answer, values)
+                matches = flagged_matches(answer, values, *_gate_evidence(detector, run_id))
                 if audit is not None and audit.is_started(run_id) and not audit.is_closed(run_id):
                     try:
                         audit.record_answer_check(run_id, {
