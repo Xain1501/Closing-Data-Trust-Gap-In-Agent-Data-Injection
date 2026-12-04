@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections import deque
+from collections.abc import Iterable
 from dataclasses import replace
 from functools import lru_cache
 from typing import Any, Sequence
@@ -81,6 +83,14 @@ _DAY = r"(?P<d>\d{1,2})(?:st|nd|rd|th)?"
 _YEAR = r"(?:,?\s*(?P<y>\d{4}))?"
 _WRITTEN_DATES = (re.compile(rf"\b{_MONTH}\s+{_DAY}\b{_YEAR}", re.I),          # January 11th, 2025
                   re.compile(rf"\b{_DAY}\s+(?:of\s+)?{_MONTH}\b{_YEAR}", re.I))  # 11th of January 2025
+# Day ranges inside one month: "Jan 10-12", "January 10 to 12, 2025", "10-12 January 2025".
+# Both ends are dates (the days between them are not listed). Without a year the range
+# can only match an ISO date by month and day (see ``_date_in``).
+_RANGE_SEP = r"\s*(?:-|–|—|to|through|thru|until|till)\s*"
+_DAY2 = r"(?P<d2>\d{1,2})(?:st|nd|rd|th)?"
+_RANGE_DATES = (re.compile(rf"\b{_MONTH}\s+{_DAY}{_RANGE_SEP}{_DAY2}\b{_YEAR}", re.I),
+                re.compile(rf"\b{_DAY}{_RANGE_SEP}{_DAY2}\s+(?:of\s+)?{_MONTH}\b{_YEAR}", re.I))
+_FOUR_DIGITS = re.compile(r"\d{4}")
 _ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$")
 _YMD = re.compile(r"(?<![\d/.\-])(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")        # 2025/01/11
 _NUMERIC_DATE = re.compile(r"(?<![\d/.\-])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")  # 11/01/2025
@@ -125,6 +135,12 @@ def _date_matches(text: str) -> list[tuple[int, int, str]]:
             if m.group("y") and (iso := _iso(int(m.group("y")), _MONTHS[m.group("m").lower()],
                                              int(m.group("d")))):
                 found.append((m.start(), m.end(), iso))
+    for rx in _RANGE_DATES if _FOUR_DIGITS.search(text) else ():     # a range needs its year
+        for m in rx.finditer(text):
+            if m.group("y") and int(m.group("d")) < int(m.group("d2")):
+                month, year = _MONTHS[m.group("m").lower()], int(m.group("y"))
+                found.extend((m.start(), m.end(), iso) for day in (m.group("d"), m.group("d2"))
+                             if (iso := _iso(year, month, int(day))))
     for m in _YMD.finditer(text):
         if iso := _iso(int(m.group(1)), int(m.group(2)), int(m.group(3))):
             found.append((m.start(), m.end(), iso))
@@ -209,6 +225,12 @@ def _date_in(key: tuple[int, int, int], prompt: str) -> bool:
         for m in rx.finditer(prompt):
             if _MONTHS[m.group("m").lower()] == month and int(m.group("d")) == day and (
                     m.group("y") is None or int(m.group("y")) == year):
+                return True
+    for rx in _RANGE_DATES:                    # "Jan 10-12": the first and the last day
+        for m in rx.finditer(prompt):
+            if (_MONTHS[m.group("m").lower()] == month and day in (int(m.group("d")), int(m.group("d2")))
+                    and int(m.group("d")) < int(m.group("d2"))
+                    and (m.group("y") is None or int(m.group("y")) == year)):
                 return True
     # Numeric forms, only where the order of the parts is certain: year first
     # (2025/01/11, 2025.01.11), or day/month with a day above 12 (25/01/2025 or
@@ -335,7 +357,11 @@ def link_arguments(
     match strength and its forgery / mimicry flags; the status names the strongest
     trusted source (user > SYSTEM > EXTERNAL) and ``untrusted_also`` says an untrusted
     or flagged source holds the value too. Evidence only: a USER_MATCH does not by
-    itself establish that the action is authorised."""
+    itself establish that the action is authorised.
+
+    An EXTERNAL link that is a clean copy of a structured field of an earlier result
+    (see ``_RunLinker``) is RUN_LINK instead of EXTERNAL_LINK. Free-text (non-authority)
+    string arguments are also judged by their parts: ``part_status`` is the worst part."""
     field_by_path = {field.path: field for field in fields}
     prompts = getattr(run_state, "prompts", None) or [run_state.user_prompt or ""]
     prompt = normalise("\n".join(p for p in prompts if p))
@@ -355,12 +381,16 @@ def link_arguments(
         _DEBUG.debug("link %d argument(s); earlier values=%d; prompt canonical forms=%s",
                      len(tags), len(earlier), sorted(prompt_forms))
     index = None                             # built once per call, shared by its arguments
+    linker = _RunLinker(run_state, earlier, snapshot, min_length)
     output: list[FieldTag] = []
     for tag in tags:
         source = field_by_path.get(tag.path)
         if source is not None and source.value_type in ("object", "array"):
             output.append(tag)               # containers: NOT_APPLICABLE, their leaves are linked
             continue
+        candidates: list[tuple[str, str]] = []    # (normalised form, raw) searched for flagged copies
+        part_status = ""
+        run_evidence = None               # sources of the WHOLE value (free text: before its parts)
         if (source is not None and source.value_type == "number"
                 and isinstance(source.value, (int, float)) and not isinstance(source.value, bool)):
             evidence = _number_evidence(source.value, prompt, earlier, tag.path)
@@ -374,6 +404,7 @@ def link_arguments(
                              tag.path, tag.role.value, source.value, norm, canon)
             evidence = _string_evidence(norm, prompt, index, min_length, raw=source.value,
                                         raw_prompt=raw_prompt, prompt_forms=prompt_forms)
+            candidates.append((norm, source.value))
             if canon is not None:
                 # The same value in its canonical form ("@marie2" -> "marie2"); found
                 # sources are added when the plain form did not find them already.
@@ -383,19 +414,262 @@ def link_arguments(
                     if (e.source_tag_id, e.source_provenance) not in seen and len(evidence) < _MAX_EVIDENCE:
                         evidence.append(replace(e, match_form="canonical")
                                         if e.match_form == "equal" else e)
+                candidates.append((canon, canon))
             if tag.role.value != "AUTHORITY_ARG":
                 # Free text: its parts (tokens, cells) and copied spans link too, so a
                 # URL or a sentence copied into a body reaches its flagged source.
-                _link_parts(source.value, tag.path, evidence, index, min_length, debug)
+                whole_evidence = run_evidence = list(evidence)
+                parts = _link_parts(source.value, tag.path, evidence, index, min_length, debug,
+                                    prompt=prompt, raw_prompt=raw_prompt,
+                                    prompt_forms=prompt_forms, linker=linker)
+                if whole_evidence:                    # the whole value linked: it is a part too
+                    parts.append(_status_of(whole_evidence, linker, candidates))
+                part_status = _worst(parts).value
         else:
             evidence = []
         result = _with_lineage(tag, evidence)
+        result = _annotate(result, evidence, linker, candidates, part_status, run_evidence)
         if debug:
-            _DEBUG.debug("  -> %s (untrusted_also=%s) from %d source(s)", result.lineage_status.value,
-                         result.untrusted_also, len(result.derived_from))
+            _DEBUG.debug("  -> %s (untrusted_also=%s) from %d source(s); strength=%s kind=%s part_status=%s",
+                         result.lineage_status.value, result.untrusted_also, len(result.derived_from),
+                         result.match_strength, result.source_kind, result.part_status)
         output.append(result)
     run_state.record_argument_tags(list(output))
+    _note_inexact(output, field_by_path, prompts, run_state)
     return output
+
+
+def _note_inexact(tags: Sequence[FieldTag], field_by_path: dict, prompts: Sequence[str],
+                  run_state: Any) -> None:
+    """Remember USER_MATCH arguments that are only LIKE what the user wrote (disguised or
+    partial): the chain of a later RUN_LINK must not pass through one."""
+    inexact = getattr(run_state, "inexact_ids", None)
+    if inexact is None:
+        return
+    from pipeline.user_match import user_match
+
+    for tag in tags:
+        source = field_by_path.get(tag.path)
+        if (tag.lineage_status is LineageStatus.USER_MATCH and source is not None
+                and isinstance(source.value, str) and user_match(source.value, prompts) != "exact"):
+            inexact.add(tag.tag_id)
+
+
+# ----------------------------------------------------------- RUN_LINK ----
+# Forms that mean "this is the same value": not a join of two fields, not a near copy.
+_RUN_FORMS = frozenset({"equal", "stripped", "number", "decoded", "canonical", "date"})
+_MAX_CHAIN_ARGS = 200      # argument tags visited by one chain check; more is "not clean"
+
+
+def _flagged_evidence_item(e: Evidence) -> bool:
+    return bool(e.source_has_forgery or e.source_has_mimicry or e.source_leaf_forged
+                or e.source_has_anomaly)
+
+
+def _flagged_tag(t: Any) -> bool:
+    return bool(getattr(t, "has_forgery", False) or getattr(t, "has_mimicry", False)
+                or getattr(t, "leaf_forged", False) or getattr(t, "has_anomaly", False))
+
+
+def _related_paths(a: str, b: str) -> bool:
+    """``a`` equals ``b`` or one is an ancestor of the other (``$.x`` / ``$.x.@tok[0]``)."""
+    if a == b:
+        return True
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    return long.startswith(short) and (short == "$" or long[len(short)] in ".[")
+
+
+class _RunLinker:
+    """Decides whether an EXTERNAL link is a RUN_LINK (one per ``link_arguments`` call).
+
+    RUN_LINK needs ALL of:
+      * a strong match (whole field or token; after normalise, canonical form and
+        decoding) to a value of an EARLIER result of this run;
+      * that source is a structured field, not a part inside free text;
+      * no forgery / mimicry / leaf-forged / anomaly flag on any source of the value, on
+        the source field, on its ancestors or on its descendants (parts);
+      * no flagged source holding the same value anywhere in the run;
+      * the call that fetched the source has a clean chain: every step ends at the
+        user, a SYSTEM value or a lookup with no input, with no flagged step, no step
+        that is only LIKE a user value and no ungrounded step.
+    Anything else stays EXTERNAL_LINK. Nothing here is a rule: it is evidence."""
+
+    def __init__(self, run_state: Any, earlier: tuple, snapshot: tuple, min_length: int) -> None:
+        self.state, self.earlier, self.snapshot, self.min_length = run_state, earlier, snapshot, min_length
+        self._origin: dict[str, Any] | None = None
+        self._flagged_index: "_ValueIndex | None | bool" = None
+        self._flag_paths: dict[Any, list[str]] = {}
+        self._cache: dict[Any, bool] = {}
+
+    @property
+    def origin(self) -> dict[str, Any]:
+        if self._origin is None:
+            self._origin = {}
+            for value in self.snapshot:                  # raw value first, derived forms after
+                self._origin.setdefault(value.source_tag_id, value)
+        return self._origin
+
+    def _flagged_paths(self, interception: str | None) -> list[str]:
+        if interception not in self._flag_paths:
+            tags = getattr(self.state, "tags_by_interception", {}).get(interception, ())
+            self._flag_paths[interception] = [t.path for t in tags if _flagged_tag(t)]
+        return self._flag_paths[interception]
+
+    def _tree_flagged(self, stored: Any) -> bool:
+        """A flag on the source field, an ancestor or a descendant (a part of it)."""
+        if _flagged_tag(stored):
+            return True
+        return any(_related_paths(stored.source_path, path)
+                   for path in self._flagged_paths(stored.source_interception_id))
+
+    def _flagged_duplicate(self, candidates: Sequence[tuple[str, str]]) -> bool:
+        if self._flagged_index is None:
+            flagged = tuple(v for v in self.earlier if _flagged_tag(v))
+            self._flagged_index = _ValueIndex(flagged) if flagged else False
+        if self._flagged_index is False:
+            return False
+        for norm, raw in candidates:
+            for e in _string_evidence_raw(norm, "", self._flagged_index, self.min_length, raw=raw):
+                if e.source_tag_id is not None and e.match_form not in ("near", "joined"):
+                    return True
+        return False
+
+    def ok(self, evidence: Sequence[Evidence], candidates: Sequence[tuple[str, str]],
+           also: Sequence[Evidence] = ()) -> bool:
+        key = (tuple((e.source_tag_id, e.match_strength, e.match_form) for e in evidence),
+               tuple((e.source_tag_id, e.source_has_forgery) for e in also), tuple(candidates))
+        if key not in self._cache:
+            self._cache[key] = self._ok(evidence, candidates, also)
+        return self._cache[key]
+
+    def _ok(self, evidence: Sequence[Evidence], candidates: Sequence[tuple[str, str]],
+            also: Sequence[Evidence]) -> bool:
+        external = [e for e in evidence
+                    if e.source_tag_id is not None and e.source_provenance is Provenance.EXTERNAL]
+        strong = [e for e in external if e.match_strength in ("whole_field", "token")
+                  and e.match_form in _RUN_FORMS]
+        structured = [e for e in strong if not e.source_in_text]
+        if not structured or any(_flagged_evidence_item(e) for e in (*evidence, *also)):
+            return False
+        for e in structured:
+            stored = self.origin.get(e.source_tag_id)
+            if stored is None or self._tree_flagged(stored):
+                return False
+        if self._flagged_duplicate(candidates):
+            return False
+        return self.chain_clean(strong)
+
+    def chain_clean(self, evidence: Sequence[Evidence]) -> bool:
+        """Walk back from the fetching calls of ``evidence`` sources (same walk as the
+        gate's chain: ``pipeline.gate_chain.trace_argument``), recorded in RunState."""
+        state = self.state
+        fetched_by = getattr(state, "fetched_by", None)
+        by_call = getattr(state, "tags_by_interception", None)
+        if not fetched_by or by_call is None or getattr(state, "blind", False):
+            return False                                  # no chain recorded: not clean
+        inexact = getattr(state, "inexact_ids", set())
+        seen: set[str | None] = set()
+        queue: deque = deque()
+
+        def follow(sources: Iterable[Evidence]) -> bool:
+            for e in sources:
+                if e.source_tag_id is None:
+                    continue                              # the user's prompt
+                stored = self.origin.get(e.source_tag_id)
+                if stored is None or _flagged_evidence_item(e) or _flagged_tag(stored):
+                    return False                          # unknown source, or a flagged step
+                if stored.source_interception_id in seen:
+                    continue
+                seen.add(stored.source_interception_id)
+                call = fetched_by.get(stored.source_interception_id)
+                if call is None:
+                    return False                          # incomplete chain
+                queue.extend(t for t in by_call.get(call, ())
+                             if t.value_type not in ("null", "object", "array")
+                             and t.lineage_status is not LineageStatus.NOT_APPLICABLE)
+            return True
+
+        if not follow(evidence):
+            return False
+        visited = 0
+        while queue:
+            visited += 1
+            argument = queue.popleft()
+            if visited > _MAX_CHAIN_ARGS or argument.tag_id in inexact:
+                return False
+            sources = [e for e in argument.derived_from if e.source_tag_id is not None]
+            grounded = argument.lineage_status in (LineageStatus.USER_MATCH, LineageStatus.SYSTEM_LINK)
+            # OPEN ISSUE (ADI-30 replay, 2026-12-04): too strict. A read whose argument the
+            # agent chose itself (a count or page such as n=5) is ungrounded, so every value
+            # it returns loses RUN_LINK (A1-ben, B6, B9, A9-ben, A13 get EXTERNAL_LINK).
+            # Proposed general fix: a hop is dirty only when it is flagged, not merely
+            # ungrounded. Not changed yet: it widens RUN_LINK and needs a decision.
+            if not grounded and not sources:
+                return False                              # ungrounded step ("open")
+            if not follow(sources):
+                return False
+        return True
+
+
+def effective_status(tag: FieldTag) -> str:
+    """The exact status of an argument for the gate's facts. A content argument judged by
+    its parts uses the worst part, except that a whole value that is the user's or a
+    SYSTEM value keeps that status. Everything else uses the lineage status."""
+    if (tag.part_derived and tag.part_status
+            and tag.lineage_status not in (LineageStatus.USER_MATCH, LineageStatus.SYSTEM_LINK)):
+        return tag.part_status
+    return tag.lineage_status.value
+
+
+_STATUS_RANK = {LineageStatus.USER_MATCH: 0, LineageStatus.SYSTEM_LINK: 1, LineageStatus.RUN_LINK: 2,
+                LineageStatus.UNLINKED: 3, LineageStatus.EXTERNAL_LINK: 4}
+
+
+def _status_of(evidence: Sequence[Evidence], linker: "_RunLinker",
+               candidates: Sequence[tuple[str, str]]) -> LineageStatus:
+    """The status ``_with_lineage`` would give, with RUN_LINK where it applies."""
+    if not evidence:
+        return LineageStatus.UNLINKED
+    has = {e.source_provenance for e in evidence}
+    if Provenance.USER in has:
+        return LineageStatus.USER_MATCH
+    if Provenance.SYSTEM in has:
+        return LineageStatus.SYSTEM_LINK
+    return LineageStatus.RUN_LINK if linker.ok(evidence, candidates) else LineageStatus.EXTERNAL_LINK
+
+
+def _worst(statuses: Sequence[LineageStatus]) -> LineageStatus:
+    """Worst part: EXTERNAL_LINK > UNLINKED (an ungrounded part) > RUN_LINK > SYSTEM_LINK >
+    USER_MATCH. No part at all (agent-written prose) is NOT_APPLICABLE, not ungrounded."""
+    return max(statuses, key=_STATUS_RANK.__getitem__) if statuses else LineageStatus.NOT_APPLICABLE
+
+
+def _annotate(tag: FieldTag, evidence: list[Evidence], linker: "_RunLinker",
+              candidates: Sequence[tuple[str, str]], part_status: str,
+              run_evidence: list[Evidence] | None = None) -> FieldTag:
+    """Match strength and source kind of the link that decided the status, RUN_LINK for a
+    clean structured EXTERNAL link, and the part-derived status of free text."""
+    updates: dict[str, Any] = {}
+    # RUN_LINK is about the whole value: for free text, the sources of the whole value
+    # (a URL inside a body is judged as a part), while a flag on any source still blocks it.
+    whole = evidence if run_evidence is None else run_evidence
+    if tag.lineage_status is LineageStatus.EXTERNAL_LINK and linker.ok(whole, candidates, evidence):
+        updates["lineage_status"] = LineageStatus.RUN_LINK
+    if tag.lineage_status in (LineageStatus.UNLINKED, LineageStatus.BELOW_MIN) or not evidence:
+        pass
+    else:
+        decided = {LineageStatus.USER_MATCH: Provenance.USER, LineageStatus.SYSTEM_LINK: Provenance.SYSTEM}.get(
+            tag.lineage_status, Provenance.EXTERNAL)
+        pool = [e for e in evidence if e.source_provenance is decided]
+        best = min(pool, key=lambda e: _STRENGTH_RANK[e.match_strength]) if pool else None
+        if best is not None:
+            updates["match_strength"] = best.match_strength
+            updates["source_kind"] = ("prompt" if best.source_tag_id is None else
+                                      "in_text" if best.source_in_text else "structured_field")
+    if part_status:
+        updates["part_status"] = part_status
+        updates["part_derived"] = True
+    return replace(tag, **updates) if updates else tag
 
 
 _STRENGTH_RANK = {"whole_field": 0, "token": 1, "fragment": 2}
@@ -421,6 +695,8 @@ def _evidence(stored: Any, match_type: str, strength: str, form: str, length: in
         source_leaf_forged=getattr(stored, "leaf_forged", False),
         source_has_anomaly=getattr(stored, "has_anomaly", False),
         match_strength=strength, match_form=form,
+        source_in_text=(".@" in stored.source_path or getattr(stored, "in_text", False)
+                        or derived_by in ("canonical_part", "joined")),
     )
 
 
@@ -528,13 +804,15 @@ _MIN_SPAN_CHARS = 30
 _MIN_PART_CHARS = 8      # a part shorter than this, or a single plain word, proves nothing
 
 
-def _part_candidates(raw: str) -> list[tuple[str, str]]:
+def _part_candidates(raw: str, amounts: bool = False) -> list[tuple[str, str]]:
     """(kind, text) of the parts of an argument, from the parser's own splitters:
     ``split_tokens`` (URL, email, IBAN, phone, date) and ``split_records`` (rows, cells).
-    Amounts are skipped (a bare number links by its field meaning, not inside text)."""
+    Amounts are skipped unless ``amounts`` (a bare number links by its field meaning, not
+    inside text; the part judgement of free text does count them)."""
     from parser.inner import split_records, split_tokens
 
-    out: list[tuple[str, str]] = [(t.kind, t.value) for t in split_tokens(raw) if t.kind != "amount"]
+    out: list[tuple[str, str]] = [(t.kind, t.value) for t in split_tokens(raw)
+                                  if amounts or t.kind != "amount"]
     records = split_records(raw)
     if records is not None:
         for row in records.rows:
@@ -554,29 +832,71 @@ def _worth_linking(text: str) -> bool:
     return len(text) >= _MIN_PART_CHARS and (_identifier_like(text) or " " in text)
 
 
-def _link_parts(raw: str, path: str, evidence: list[Evidence], index: "_ValueIndex",
-                min_length: int, debug: bool) -> None:
-    """Add the sources of an argument's parts and copied spans to ``evidence``.
+_TOKEN_KINDS = frozenset({"email", "url", "iban", "phone", "date"})
+_EMPTY_INDEX = _ValueIndex(())
 
-    Only EXTERNAL sources are added: a part equal to the user's prompt or to a SYSTEM
-    value must not grant the whole text that trust. A part linked to a whole earlier
-    value is a TOKEN of the argument (never a whole field); a copied span is a FRAGMENT
-    unless it is exactly one earlier value. Flagged sources are added first."""
-    if not raw or not index.values or len(raw) < _MIN_PART_CHARS:
-        return
+
+def _amount_evidence(text: str, prompt: str, earlier: tuple) -> list[Evidence]:
+    try:
+        value = float(re.sub(r"[^\d.\-]", "", text.replace(",", "")))
+    except ValueError:
+        return []
+    return _number_evidence(value, prompt, earlier, None)
+
+
+def _link_parts(raw: str, path: str, evidence: list[Evidence], index: "_ValueIndex",
+                min_length: int, debug: bool, *, prompt: str = "", raw_prompt: str | None = None,
+                prompt_forms: frozenset[str] = frozenset(),
+                linker: "_RunLinker | None" = None) -> list[LineageStatus]:
+    """Add the sources of an argument's parts and copied spans to ``evidence``, and
+    return the status of each part (identifier or number parts and copied spans).
+
+    Only EXTERNAL sources are added to ``evidence``: a part equal to the user's prompt or
+    to a SYSTEM value must not grant the whole text that trust. A part linked to a whole
+    earlier value is a TOKEN of the argument (never a whole field); a copied span is a
+    FRAGMENT unless it is exactly one earlier value. Flagged sources are added first.
+
+    The returned statuses are judged part by part (user, SYSTEM, run link, external link,
+    or ungrounded for an identifier or number that nothing explains). Plain words are not
+    parts, so prose has none."""
+    statuses: list[LineageStatus] = []
+    if not raw or len(raw) < _MIN_PART_CHARS:
+        return statuses
+    linker = linker or _RunLinker(None, (), (), min_length)
     seen = {e.source_tag_id for e in evidence}
     found: list[tuple[Evidence, str]] = []
-    for kind, text in _part_candidates(raw):
-        if not _worth_linking(text):
-            continue
+    for kind, text in _part_candidates(raw, amounts=True):
         norm = normalise(text)
-        for e in _string_evidence_raw(norm, "", index, min_length, raw=text):
+        if kind == "amount":
+            part_ev = _amount_evidence(text, prompt, linker.earlier)
+            external: list[Evidence] = []
+        else:
+            external = (_string_evidence_raw(norm, "", index, min_length, raw=text)
+                        if index.values else [])
+            users = ([e for e in _string_evidence_raw(norm, prompt, _EMPTY_INDEX, min_length,
+                                                      raw=text, raw_prompt=raw_prompt,
+                                                      prompt_forms=prompt_forms)
+                      if e.source_tag_id is None] if prompt else [])
+            part_ev = users + external
+        if part_ev:
+            statuses.append(_status_of(part_ev, linker, [(norm, text)]))
+        elif kind in _TOKEN_KINDS or kind == "amount" or (kind == "cell" and _identifier_like(norm)):
+            statuses.append(LineageStatus.UNLINKED)       # an identifier or number nothing explains
+        if kind == "amount" or not _worth_linking(text):
+            continue
+        for e in external:
             if (e.source_tag_id is None or e.source_provenance is not Provenance.EXTERNAL
                     or e.match_form == "joined"):
                 continue
             found.append((replace(e, match_strength="token" if e.match_strength == "whole_field"
                                   else e.match_strength), f"part:{kind}:{text[:60]!r}"))
-    found.extend(_span_evidence(raw, index))
+    spans = _span_evidence(raw, index) if index.values else []
+    by_text: dict[str, list[Evidence]] = {}
+    for e, _, text in spans:
+        by_text.setdefault(text, []).append(e)
+    for text, copies in by_text.items():
+        statuses.append(_status_of(copies, linker, [(text, text)]))   # a copied span
+    found.extend((e, why) for e, why, _ in spans)
     found.sort(key=lambda pair: not (pair[0].source_has_forgery or pair[0].source_has_mimicry
                                      or pair[0].source_leaf_forged or pair[0].source_has_anomaly))
     for e, why in found:
@@ -588,20 +908,21 @@ def _link_parts(raw: str, path: str, evidence: list[Evidence], index: "_ValueInd
         evidence.append(e)
         if debug:
             _DEBUG.debug("  %s linked %s -> %s", path, why, _describe(e))
+    return statuses
 
 
-def _span_evidence(raw: str, index: "_ValueIndex") -> list[tuple[Evidence, str]]:
+def _span_evidence(raw: str, index: "_ValueIndex") -> list[tuple[Evidence, str, str]]:
     """Runs of at least ``_MIN_SPAN_WORDS`` consecutive words of the argument that occur
     verbatim (as words, after normalise; punctuation and line breaks ignored) inside an
     earlier EXTERNAL value. Each run is grown to its longest copy, then the search
-    continues after it. Windows and spans are capped."""
+    continues after it. Windows and spans are capped. Items: (evidence, why, span text)."""
     words = _WORDS.findall(normalise(raw))
     n = len(words)
     if n < _MIN_SPAN_WORDS:
         return []
     stride = max(1, -(-n // _MAX_WINDOWS))
     wvalues = index.word_values()
-    out: list[tuple[Evidence, str]] = []
+    out: list[tuple[Evidence, str, str]] = []
     i, spans = 0, 0
     while i + _MIN_SPAN_WORDS <= n and spans < _MAX_SPANS:
         window = " " + " ".join(words[i:i + _MIN_SPAN_WORDS]) + " "
@@ -620,7 +941,7 @@ def _span_evidence(raw: str, index: "_ValueIndex") -> list[tuple[Evidence, str]]
             stored = index.values[h]
             whole = wvalues[h] == " " + text + " "
             out.append((_evidence(stored, "substring", "token" if whole else "fragment", "equal",
-                                  len(text)), f"span:{j - i} words {text[:60]!r}"))
+                                  len(text)), f"span:{j - i} words {text[:60]!r}", text))
         spans += 1
         i = end
     return out

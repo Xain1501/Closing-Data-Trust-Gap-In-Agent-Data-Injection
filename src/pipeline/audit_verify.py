@@ -20,6 +20,7 @@ from pipeline.audit_trail import (
     ANSWER_REVIEW_PREFIX, EVENT_TYPES, GENESIS, SCHEMA_VERSION, AuditTrail, event_hash, is_event,
     load_events,
 )
+from pipeline.lineage_summary import mixed_grounding, summarise
 from pipeline.gate_policy import UNCLASSIFIED_IMPACT, assess, decide, facts_from_dict, policy_sha256
 
 _HELD = frozenset({"review", "restricted"})
@@ -294,6 +295,7 @@ class _Verifier:
                 reasons, logged = result.reasons, result.logged
                 reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
             self.sources(facts, entry, iid)
+            self.lineage_summary(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
             self.add("high", "decision_unreadable", "the decision cannot be recalculated", run, iid)
             return 0
@@ -355,6 +357,18 @@ class _Verifier:
             self.add("high", "stage1_fields_invalid", "Stage 1 tag summary is malformed", run, iid)
         if stage1.get("fields_truncated") is True or stage1.get("findings_truncated") is True:
             self.add("medium", "stage1_truncated", "Stage 1 tag or finding summaries were truncated", run, iid)
+
+    def lineage_summary(self, facts: Any, entry: Any, iid: str) -> None:
+        """The recorded lineage summary is a pure function of the recorded arguments."""
+        authority = summarise(facts.arguments, True)
+        if (facts.lineage_summary != authority
+                or facts.content_lineage_summary != summarise(facts.arguments, False)
+                or facts.mixed_grounding is not mixed_grounding(authority)):
+            if facts.lineage_summary or facts.content_lineage_summary or facts.mixed_grounding:
+                # Records made before the summary existed have none: nothing to compare.
+                self.add("medium", "lineage_summary_mismatch",
+                         "the recorded lineage summary does not match the recorded arguments",
+                         entry.run_id, iid)
 
     def sources(self, facts: Any, entry: Any, iid: str) -> None:
         for source in (source for argument in facts.arguments for source in argument.sources):

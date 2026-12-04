@@ -29,6 +29,14 @@ def _label(field: Tagged) -> str:
     return _label_v1(field)
 
 
+def _lineage_label(lineage: object) -> str:
+    """RUN_LINK is labelled EXTERNAL_LINK: the trained graph models and the stage 2
+    features know no RUN_LINK, and a clean run link is still an ungrounded external copy
+    to them. Without this their node labels (and so their inputs) would change."""
+    value = getattr(lineage, "value", "unlinked")
+    return "EXTERNAL_LINK" if value == "RUN_LINK" else value
+
+
 def _label_v2(field: Tagged) -> str:
     provenance = getattr(field, "provenance", None)
     role = getattr(field, "role", None)
@@ -39,7 +47,7 @@ def _label_v2(field: Tagged) -> str:
         field.trust.value,
         getattr(provenance, "value", "legacy"),
         getattr(role, "value", "other"),
-        getattr(lineage, "value", "unlinked"),
+        _lineage_label(lineage),
         field.value_type,
         f"forgery={_forgery_value(field)}",
         f"mimicry={str(bool(getattr(field, 'has_mimicry', False))).lower()}",
@@ -59,7 +67,7 @@ def _label_v1(field: Tagged) -> str:
             field.trust.value,
             getattr(provenance, "value", "legacy"),
             getattr(role, "value", "other"),
-            getattr(lineage, "value", "unlinked"),
+            _lineage_label(lineage),
             field.value_type,
             f"depth={field.depth}",
             f"direction={getattr(direction, 'value', direction)}",

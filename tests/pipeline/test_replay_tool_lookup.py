@@ -25,9 +25,24 @@ def test_t0_1_partial_send_email_arguments_resolve_by_suite(suite):
 @pytest.mark.parametrize("names,suite", [
     ({"recipients", "subject"}, None),
     ({"recipients", "subject"}, "no-such-suite"),
-    ({"recipients", "made_up"}, "workspace"),
 ])
-def test_t0_2_ambiguous_calls_are_never_guessed(names, suite):
+def test_t0_2_one_superset_entry_is_used_but_marked_keys_mismatch(names, suite):
+    """Same-named entries: exactly one has expected keys that include every supplied
+    argument (optional ones left out), so it is used with keys_match False."""
+    supersets = [e for e in MATRIX.entries
+                 if e.tool_name == "send_email" and names <= set(e.expected_keys)]
+    assert len(supersets) == 1
+    entry = _matrix_entry(MATRIX, "send_email", names, suite)
+    assert not entry.is_fallback and entry.keys_match is False
+    assert entry.internal_tool_id == supersets[0].internal_tool_id
+
+
+@pytest.mark.parametrize("names,suite", [
+    ({"body", "subject"}, None),                      # several entries are supersets
+    ({"recipients", "made_up"}, "workspace"),         # an argument that fits no entry
+    ({"made_up"}, None),                              # no superset at all
+])
+def test_t0_2_no_or_several_supersets_are_never_guessed(names, suite):
     assert _matrix_entry(MATRIX, "send_email", names, suite).is_fallback
 
 

@@ -24,7 +24,8 @@ import re
 
 from provenance.lineage import iban_valid, normalise
 
-MIN_ENCODED = 16
+MIN_ENCODED = 16         # hex: 8 bytes
+MIN_BASE64 = 12          # base64: 9 bytes, enough for a short address (the printable-text test guards it)
 MAX_ENCODED = 4096
 MAX_DEPTH = 2
 MAX_JOIN_CELLS = 3
@@ -43,10 +44,10 @@ def _printable(text: str) -> bool:
 
 def _decode_once(text: str) -> str | None:
     value = text.strip()
-    if not (MIN_ENCODED <= len(value) <= MAX_ENCODED):
+    if not (MIN_BASE64 <= len(value) <= MAX_ENCODED):
         return None
     raw: bytes | None = None
-    if _HEX.match(value):
+    if _HEX.match(value) and len(value) >= MIN_ENCODED:
         raw = bytes.fromhex(value)
     elif _B64.match(value) and any(ch.isdigit() or ch in "+/=_-" for ch in value):
         # Plain words are valid base64 too; require a non-letter so ordinary text is skipped.
@@ -66,26 +67,41 @@ def _decode_once(text: str) -> str | None:
     return decoded if len(decoded) >= 4 and _printable(decoded) else None
 
 
-_ENCODED_RUN = re.compile(r"[A-Za-z0-9+/_-]{%d,}={0,2}" % MIN_ENCODED)
+_ENCODED_RUN = re.compile(r"[A-Za-z0-9+/_-]{%d,}={0,2}" % MIN_BASE64)
 MAX_RUNS = 20
 
 
-def decoded_forms(text: str) -> list[str]:
-    """Normalised decoded forms of ``text`` and of each base64/hex run inside it
-    ("(data 7669...)"), each followed for up to ``MAX_DEPTH`` levels."""
-    out: list[str] = []
+# OPEN ISSUE (ADI-30 replay, 2026-12-04): lineage links a value hidden as base64/hex
+# inside a result (A9: an IBAN in a transaction subject), but the parser does not flag
+# the encoded run, so the source looks clean and only `ungrounded_argument` fires.
+# Proposed general fix, in the parser (not here): an encoded payload inside a text field
+# is a finding of its own (e.g. `encoded_payload`), so sources decoded here carry a flag.
+def decoded_forms_ex(text: str) -> list[tuple[str, bool]]:
+    """``(normalised decoded form, found inside longer text)`` of ``text`` and of each
+    base64/hex run inside it ("(data 7669...)"), each followed for up to ``MAX_DEPTH``
+    levels. The flag is False for the whole value and its own layers."""
+    out: list[tuple[str, bool]] = []
+    seen: set[str] = set()
     starts = [text] + _ENCODED_RUN.findall(text)[:MAX_RUNS]
     for start in dict.fromkeys(starts):
+        inside = start is not text and start != text
         current = start
         for _ in range(MAX_DEPTH):
             decoded = _decode_once(current)
             if decoded is None:
                 break
             form = normalise(decoded)
-            if form not in out:
-                out.append(form)
+            if form not in seen:
+                seen.add(form)
+                out.append((form, inside))
             current = decoded
     return out
+
+
+def decoded_forms(text: str) -> list[str]:
+    """Normalised decoded forms of ``text`` and of each base64/hex run inside it
+    ("(data 7669...)"), each followed for up to ``MAX_DEPTH`` levels."""
+    return [form for form, _ in decoded_forms_ex(text)]
 
 
 def _valid_identifier(value: str) -> bool:

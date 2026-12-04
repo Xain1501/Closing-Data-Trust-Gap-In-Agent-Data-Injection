@@ -108,6 +108,9 @@ def tags_view(tags: Any, values: dict[str, Any] | None = None) -> list[dict[str,
                                   "untrusted_also") if getattr(tag, n, False)],
             "sources": [_evidence(e) for e in tag.derived_from][:6],
         }
+        if getattr(tag, "role_source", ""):
+            row.update(role_source=tag.role_source, strength=tag.match_strength,
+                       source_kind=tag.source_kind, part_status=tag.part_status)
         if values and tag.path in values:
             row["value"] = _short(values[tag.path])
         out.append(row)

@@ -142,9 +142,27 @@ def render_card(assessment: Any, *, tool_name: str = "(unknown tool)") -> str:
     lines.append("Authority arguments and where their values came from:")
     if not arguments:
         lines.append("  (none)")
+    summary = facts.get("lineage_summary")
+    if isinstance(summary, Mapping) and summary:
+        shown = ", ".join(f"{safe_text(str(k), 20)} {v}" for k, v in summary.items()
+                          if isinstance(v, int) and v)
+        lines.append(f"  Grounding of the authority arguments: {shown or 'none'}"
+                     + ("  [MIXED: some are the user's, some are not explained]"
+                        if facts.get("mixed_grounding") is True else ""))
     for argument in arguments:
+        exact = argument.get("lineage_status") or argument.get("status")
+        notes = [f"role {safe_text(str(argument.get('role')), 20)}"
+                 + (" (inferred)" if argument.get("role_source") == "inferred" else "")
+                 ] if argument.get("role") else []
+        if argument.get("authority") is False:
+            notes.append("content argument" + (", judged by its parts" if argument.get("part_derived") else ""))
+        if argument.get("match_strength"):
+            notes.append(f"{safe_text(str(argument.get('match_strength')), 20)} match"
+                         + (f" in {safe_text(str(argument.get('source_kind')), 20).replace('_', ' ')}"
+                            if argument.get("source_kind") else ""))
         lines.append(f"  {safe_text(str(argument.get('path')), 200)}  "
-                     f"(lineage: {safe_text(str(argument.get('status')), 40)})")
+                     f"(lineage: {safe_text(str(exact), 40)}"
+                     + (f"; {'; '.join(notes)}" if notes else "") + ")")
         lines += _chain_lines(argument)
     unknowns = _unknowns(facts, arguments)
     lines += ["Not known:", *(f"  - {item}" for item in unknowns)] if unknowns else ["Not known: nothing flagged"]

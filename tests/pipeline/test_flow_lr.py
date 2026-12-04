@@ -119,8 +119,10 @@ def test_t4_3_scores_only_high_impact_calls_at_e0_or_e1():
     assessment, scored = run("x", [], "send_money", {"recipient": "someone-else"})  # E1
     assert len(scored.seen) == 1 and assessment.flow.status == "shadow"
     gate = GateDetector(flow_model=scored)
+    # An unclassified tool now routes at impact 10, so stage 2 scores it (E0, no
+    # arguments to link): one more score, where it used to be skipped as impact None.
     gate({"tool": "mystery", "args": {}}, ctx("pre", "mystery", 1, "x"))
-    assert len(scored.seen) == 1
+    assert len(scored.seen) == 2
 
 
 def dataset(groups=30, per=2):

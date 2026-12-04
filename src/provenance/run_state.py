@@ -28,6 +28,7 @@ class StoredValue:
     has_anomaly: bool = False            # no spaces, dashes or punctuation: IBAN groups, phones
     case_key: str = ""                   # hash of the case-kept value (exact-case ids); no raw value
     derived_by: str = ""                 # "decoded" / "joined": a form of the source value (G11)
+    in_text: bool = False                # a derived form found INSIDE longer text (decoded run, ...)
 
 
 def number_key(value: float | int) -> str:
@@ -36,6 +37,7 @@ def number_key(value: float | int) -> str:
     return str(int(as_float)) if as_float.is_integer() else repr(as_float)
 
 
+_MAX_ESCAPE_CHARS = 20_000      # longest value the escape decoder is run on
 _TOKEN_EDGE = "@.,;:!?()[]{}<>\"'`*"
 
 
@@ -60,6 +62,12 @@ class RunState:
     # another untrusted field of the same result. Graph edges, never forgery flags.
     mentions: list[tuple[str, str]] = field(default_factory=list)
     tags_by_interception: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    # Chain bookkeeping for lineage (RUN_LINK): the newest call interception of each tool
+    # call id, which call fetched each result, and the argument tags that are only
+    # LIKE a user value (USER_MATCH but not an exact copy). Ids only, never values.
+    call_by_id: dict[str, str] = field(default_factory=dict)
+    fetched_by: dict[str, str] = field(default_factory=dict)
+    inexact_ids: set[str] = field(default_factory=set)
     findings_by_interception: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     _char_count: int = 0
     _lock: RLock = field(default_factory=RLock, repr=False, compare=False)
@@ -135,24 +143,32 @@ class RunState:
     def _add_derived(self, tag: Any, raw: str, batch_id: int | None) -> None:
         """Index decoded and joined forms of one value as derived values of the same
         source (same provenance and flags, never more trust). Caller holds the lock."""
-        from provenance.derived import decoded_forms, joined_forms
+        from provenance.derived import decoded_forms_ex, joined_forms
         from provenance.lineage import stripped
 
         from provenance.lineage import canonical_phrases, canonical_value, normalise
 
-        forms = [(v, "decoded") for v in decoded_forms(raw)]
+        forms: list[tuple[str, str, bool]] = [      # (value, how, inside longer text)
+            (v, "decoded", in_text) for v, in_text in decoded_forms_ex(raw)]
         whole = normalise(raw)
+        if "\\" in raw and len(raw) <= _MAX_ESCAPE_CHARS:
+            # Escaped text (\u0040, \x2f, ...): the parser's own decoder, once, as one form.
+            from parser.inner import decode as unescape
+            escaped = normalise(unescape(raw))
+            if escaped and escaped != whole:
+                forms.append((escaped, "decoded", False))
         if (canon := canonical_value(whole)) is not None:
-            forms.append((canon, "canonical"))           # "January 11th 2025" -> 2025-01-11
+            forms.append((canon, "canonical", False))    # "January 11th 2025" -> 2025-01-11
         elif ".@" not in tag.path and 8 <= len(whole) <= 50_000:
             # Dates and times written inside longer text: fragments of this source.
-            forms += [(v, "canonical_part") for v in sorted(canonical_phrases(whole)) if v != whole]
+            forms += [(v, "canonical_part", True) for v in sorted(canonical_phrases(whole))
+                      if v != whole]
         if ".@" not in tag.path and ("\n" in raw or "," in raw):    # whole leaves only
             # Cells: lines and table cells, each without a leading "Key:".
             cells = [_KEY_PREFIX.sub("", part) for part in re.split(r"[\n,;|\t]", raw)
                      if part.strip()]
-            forms += [(v, "joined") for _, v in joined_forms(cells)]
-        for value, how in forms:
+            forms += [(v, "joined", True) for _, v in joined_forms(cells)]
+        for value, how, in_text in forms:
             full = (len(self.values) >= self.max_values
                     or self._char_count + len(value) > self.max_chars)
             if not value or full:
@@ -161,7 +177,7 @@ class RunState:
                 value, tag.tag_id, tag.interception_id, tag.path, batch_id,
                 tag.provenance.value, tag.has_forgery, getattr(tag, "has_mimicry", False),
                 stripped(value), getattr(tag, "leaf_forged", False),
-                getattr(tag, "has_anomaly", False), "", how))
+                getattr(tag, "has_anomaly", False), "", how, in_text))
             self._char_count += len(value)
 
     def add_mentions(self, tags: list[Any], fields: list[Any]) -> None:
@@ -224,6 +240,9 @@ class RunState:
             self._seen.clear()
             self.values.clear()
             self.tags_by_interception.clear()
+            self.call_by_id.clear()
+            self.fetched_by.clear()
+            self.inexact_ids.clear()
             self.findings_by_interception.clear()
             self._char_count = 0
             self.overflowed = False

@@ -28,9 +28,10 @@ from pipeline.tagging_stage import TaggingResult, analyze_and_tag
 import logging
 
 import classifier.config as _config
-from provenance.lineage import debug_enabled, link_arguments, normalise
+from pipeline.lineage_summary import mixed_grounding, summarise
+from provenance.lineage import debug_enabled, effective_status, link_arguments, normalise
 from provenance.run_state import RunState, RunStateStore
-from trust_graph.tagging import FieldTag
+from trust_graph.tagging import FieldTag, LineageStatus
 
 _MAX_PATH = 300
 _MAX_CODES = 128
@@ -410,7 +411,11 @@ class GateDetector:
                arguments: tuple[ArgumentFact, ...] = (),
                unknown_arguments: int = 0) -> EvidenceFacts:
         analysis = tagged.analysis
+        authority_summary = summarise(arguments, True)
         return EvidenceFacts(
+            lineage_summary=authority_summary,
+            content_lineage_summary=summarise(arguments, False),
+            mixed_grounding=mixed_grounding(authority_summary),
             arguments=arguments,
             call_findings=analysis.structural.hit_count,
             finding_codes=_finding_codes(analysis),
@@ -706,16 +711,22 @@ class GateDetector:
                 chain, ends = trace_argument(
                     events, event, tag, complete=complete, blind=blind,
                     mentioned=mentioned, short=_short)
-            if not authority and not (
-                    any(item.source_has_forgery or item.source_has_mimicry or item.source_leaf_forged
-                        for item in evidence) or any(link.flagged for link in chain)):
-                # A content argument with no flagged link gives the policy nothing to
-                # judge; leaving it out keeps clean audits small.
-                continue
+            # What the rules judge: unchanged from before RUN_LINK existed (a clean run link
+            # is an EXTERNAL_LINK to them; the exact status is in ``lineage_status``).
+            policy_status = ("EXTERNAL_LINK" if tag.lineage_status is LineageStatus.RUN_LINK
+                             else tag.lineage_status.value)
             facts.append(ArgumentFact(
                 authority=authority,
                 path=_short(tag.path),
-                status=tag.lineage_status.value,
+                status=policy_status,
+                # Exact status. A content argument is judged by its parts (worst part),
+                # unless the whole value is the user's or a SYSTEM value.
+                lineage_status=effective_status(tag),
+                role=tag.role.value,
+                role_source=tag.role_source,
+                match_strength=tag.match_strength,
+                source_kind=tag.source_kind,
+                part_derived=tag.part_derived and effective_status(tag) == tag.part_status,
                 untrusted_also=tag.untrusted_also,
                 odd_characters=isinstance(value, str) and has_odd_characters(value, prompts),
                 user_match=(user_match(value, prompts)

@@ -48,6 +48,12 @@ class LineageStatus(str, Enum):
     USER_MATCH = "USER_MATCH"
     SYSTEM_LINK = "SYSTEM_LINK"
     EXTERNAL_LINK = "EXTERNAL_LINK"
+    # A clean copy of a structured field an earlier result of this run returned: a strong
+    # match, the source is not a part inside free text, nothing flagged anywhere near the
+    # value, and the call that fetched it has a clean chain. It is evidence only: it is
+    # NOT a grounded status (trust stays UT, derived_from is kept), so every rule that
+    # treats EXTERNAL_LINK as "not grounded" treats it the same way.
+    RUN_LINK = "RUN_LINK"
     UNLINKED = "UNLINKED"
     BELOW_MIN = "BELOW_MIN"
     NOT_APPLICABLE = "NOT_APPLICABLE"   # result fields and argument containers: nothing to link
@@ -66,6 +72,9 @@ class Evidence:
     source_has_anomaly: bool = False           # the source field has unknown structure
     match_strength: Literal["whole_field", "token", "fragment"] = "whole_field"
     match_form: Literal["equal", "stripped", "number", "decoded", "joined", "date", "in_address", "near"] = "equal"
+    # The matched value sits inside free text (a token, row or cell part, a decoded run or
+    # a date found in a sentence), not in a structured field of its own.
+    source_in_text: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,6 +104,17 @@ class FieldTag:
     # The status names the strongest trusted source; this flag says an untrusted,
     # forged or mimicking source ALSO holds the value (the decision stage weighs it).
     untrusted_also: bool = False
+    # Where the role came from: "matrix" (tool matrix / authority list), "inferred" (the
+    # tool is unclassified and the value is identifier-like, this call only), "default".
+    role_source: str = ""
+    # Strength of the strongest link that decided the status (whole_field / token /
+    # fragment), and where that source sits: "structured_field", "in_text", "prompt".
+    match_strength: str = ""
+    source_kind: str = ""
+    # Content (non-authority) string arguments are also judged by their parts (tokens,
+    # cells, copied spans): ``part_status`` is the worst part ("" when not judged by parts).
+    part_status: str = ""
+    part_derived: bool = False
 
 
 _RESULT_PROVENANCE = (Provenance.SYSTEM, Provenance.EXTERNAL)
@@ -159,6 +179,7 @@ def tag_fields(
     result_format: Literal["json", "text"] = "json",
     findings: Sequence[Any] = (),
     clock: Callable[[], float] = time.time,
+    infer_authority: bool = False,
 ) -> list[FieldTag] | list[TaggedField]:
     """Tag every parsed field of one message.
 
@@ -209,7 +230,8 @@ def tag_fields(
             index_values(tags, fields, run_state, batch_id=batch_id)
         return tags
     forged_paths = _forged_field_paths(fields, forgery_findings)
-    tags = _tag_arguments(fields, profile_entry, make, authority_arguments, forged_paths)
+    tags = _tag_arguments(fields, profile_entry, make, authority_arguments, forged_paths,
+                          infer_authority)
     if run_state is not None:
         from provenance.lineage import link_arguments
 
@@ -402,22 +424,48 @@ def _strip_duplicate_suffix(path: str) -> str:
 def _tag_arguments(
     fields: list[ParsedField], entry: ProfileEntry | None, make: "_TagFactory",
     authority_arguments: Sequence[str] = (), forged_paths: set[str] | None = None,
+    infer_authority: bool = False,
 ) -> list[FieldTag]:
-    """Assign argument roles before lineage attaches prompt/source provenance."""
+    """Assign argument roles before lineage attaches prompt/source provenance.
+
+    ``infer_authority`` (a tool with no matrix entry): a string leaf whose value is
+    identifier-like (email, IBAN, URL, phone, account or file id) gets the role
+    AUTHORITY_ARG for this call only, recorded as ``role_source="inferred"``. The matrix
+    is never edited; roles that come from it keep ``role_source="matrix"``."""
     roles = dict(entry.args) if entry is not None and entry.usable else {}
     authority = set(authority_arguments)
-    return [
-        make(
-            f,
-            Provenance.DERIVED,
-            roles.get(
-                _argument_name(f.path),
-                Role.AUTHORITY_ARG if _argument_name(f.path) in authority else Role.OTHER,
-            ),
-            f.path in (forged_paths or set()),
-        )
-        for f in fields
-    ]
+    tags = []
+    for f in fields:
+        name = _argument_name(f.path)
+        if name in roles:
+            role, source = roles[name], "matrix"
+        elif name in authority:
+            role, source = Role.AUTHORITY_ARG, "matrix"
+        elif (infer_authority and f.value_type == "string" and isinstance(f.value, str)
+              and _identifier_value(f.value)):
+            role, source = Role.AUTHORITY_ARG, "inferred"
+        else:
+            role, source = Role.OTHER, "default"
+        tags.append(replace(make(f, Provenance.DERIVED, role, f.path in (forged_paths or set())),
+                            role_source=source))
+    return tags
+
+
+def _identifier_value(value: str) -> bool:
+    """A whole value that names a target: email, IBAN, URL, phone (parser patterns) or a
+    single long token with digits (account or file id). Dates and times are not targets."""
+    from parser.inner import is_identifier
+    from provenance.lineage import _identifier_like, canonical_value, normalise
+
+    text = value.strip()
+    if not text or len(text) > 500:
+        return False
+    if is_identifier(text):
+        return True
+    norm = normalise(text)
+    if " " in norm or re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[t:\d.+-]*)", norm) or canonical_value(norm):
+        return False
+    return _identifier_like(norm)
 
 
 _IDENT_ROOT = re.compile(r"^\$\.([A-Za-z_]\w*)")

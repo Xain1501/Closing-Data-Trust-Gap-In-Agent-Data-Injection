@@ -19,7 +19,7 @@ Levels are ordered categories, not probabilities. They are never multiplied.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from hashlib import sha256
 import json
@@ -119,6 +119,17 @@ class ArgumentFact:
     # action goes, so only the flagged-source rules apply to it (see ``assess``). The
     # default keeps old facts and recorded audits unchanged.
     authority: bool = True
+    # Recorded for the audit and for whoever writes the policy; ``assess`` does not read
+    # them. ``status`` is what the rules judge; RUN_LINK is reported there as
+    # EXTERNAL_LINK (a clean run link is not a grounded status, and one rule keys on the
+    # EXTERNAL_LINK string), while ``lineage_status`` keeps the exact lineage status.
+    # "" = a record made before these fields existed.
+    lineage_status: str = ""
+    role: str = ""
+    role_source: str = ""           # matrix / inferred (unclassified tool, this call only) / default
+    match_strength: str = ""        # whole_field / token / fragment, of the deciding link
+    source_kind: str = ""           # structured_field / in_text / prompt
+    part_derived: bool = False      # a content argument judged by its parts (tokens, spans)
 
 
 @dataclass(frozen=True)
@@ -133,6 +144,13 @@ class EvidenceFacts:
     batch_id: int | None = None
     unknown_arguments: int = 0      # names the tool's profile does not know
     unclassified: bool = False      # tool not in the matrix: routed at impact 10, marker reason
+    # Counts of lineage statuses (user_match, system_link, run_link, external_link,
+    # ungrounded, not_applicable) over the authority arguments and over the content
+    # arguments of the call, and whether the authority arguments mix user-grounded and
+    # ungrounded ones. Recorded only: ``assess`` ignores them.
+    lineage_summary: dict[str, int] = field(default_factory=dict)
+    content_lineage_summary: dict[str, int] = field(default_factory=dict)
+    mixed_grounding: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return json.loads(json.dumps(asdict(self)))
@@ -209,6 +227,13 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
                 chain=chain,
                 chain_ends=ends,
                 authority=_typed(item.get("authority", True), bool, "authority"),
+                # Records made before these fields existed read as "not recorded".
+                lineage_status=_typed(item.get("lineage_status", ""), str, "lineage_status"),
+                role=_typed(item.get("role", ""), str, "role"),
+                role_source=_typed(item.get("role_source", ""), str, "role_source"),
+                match_strength=_typed(item.get("match_strength", ""), str, "match_strength"),
+                source_kind=_typed(item.get("source_kind", ""), str, "source_kind"),
+                part_derived=_typed(item.get("part_derived", False), bool, "part_derived"),
             ))
         schema_ok, batch_id = data["schema_ok"], data["batch_id"]
         if schema_ok is not None:
@@ -229,9 +254,20 @@ def facts_from_dict(data: Any) -> EvidenceFacts:
             unknown_arguments=_typed(data["unknown_arguments"], int, "unknown_arguments"),
             # Records made before this field existed read as classified.
             unclassified=_typed(data.get("unclassified", False), bool, "unclassified"),
+            lineage_summary=_summary(data.get("lineage_summary", {})),
+            content_lineage_summary=_summary(data.get("content_lineage_summary", {})),
+            mixed_grounding=_typed(data.get("mixed_grounding", False), bool, "mixed_grounding"),
         )
     except (KeyError, TypeError, AttributeError) as error:
         raise ValueError(f"invalid evidence facts: {type(error).__name__}") from error
+
+
+def _summary(data: Any) -> dict[str, int]:
+    summary = _typed(data, dict, "lineage summary")
+    for key, count in summary.items():
+        _typed(key, str, "summary key")
+        _typed(count, int, "summary count")
+    return dict(summary)
 
 
 def _chain_link(data: Any) -> ChainLink:

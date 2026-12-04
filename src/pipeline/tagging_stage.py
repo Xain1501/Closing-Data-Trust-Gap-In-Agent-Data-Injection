@@ -76,6 +76,13 @@ def analyze_and_tag(
     late = deadline is not None and monotonic() > deadline
     if late:
         state.blind = True
+    if not late and context.interception_id and context.tool_call_id:
+        # Which call fetched which result: lets lineage check the chain behind a value.
+        with state._lock:
+            if context.direction == "pre":
+                state.call_by_id[context.tool_call_id] = context.interception_id
+            elif context.tool_call_id in state.call_by_id:
+                state.fetched_by[context.interception_id] = state.call_by_id[context.tool_call_id]
     tags = tag_fields(
         direction=context.direction,
         tool_name=context.tool_name,
@@ -88,6 +95,9 @@ def analyze_and_tag(
         batch_id=context.batch_id,
         result_format=context.result_format,
         findings=[*analysis.structural.findings, *analysis.anomalies],
+        # A tool with no matrix entry (or the unclassified fallback) has no argument roles:
+        # identifier-like values get an inferred AUTHORITY_ARG role for this call only.
+        infer_authority=context.direction == "pre" and (entry is None or entry.is_fallback),
     )
     if not late and context.interception_id:
         with state._lock:
