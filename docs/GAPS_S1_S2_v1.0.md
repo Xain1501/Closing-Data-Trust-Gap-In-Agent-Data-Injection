@@ -10,9 +10,13 @@ more work or testing. The last section lists what is still open.
 
 | Section | Gaps | Fixed | Ready for retrain | Open |
 |---|---|---|---|---|
-| S1 | 10 | 9 | 0 | 1 |
-| S2 | 7 | 4 | 1 | 2 |
-| **Total** | **17** | **13** | **1** | **3** |
+| S1 | 10 | 10 | 0 | 0 |
+| S2 | 7 | 5 | 1 | 1 |
+| **Total** | **17** | **15** | **1** | **1** |
+
+Updated in v1.1: S1.H fixed (replay mode); S2.L done by Madiha (14 of 15 cases; B9 is set
+aside because it is too large for the Groq free tier). The one open gap is S2.D2 (new
+dataset rows, after submission).
 
 Tests: 1,651 passed, 3 failed, 15 expected failures (xfail), 1 skipped. Before these fixes the
 result was 1,619 passed and 10 failed. The 3 failures left are not caused by these changes:
@@ -52,7 +56,7 @@ Tests after the merge and the gate-policy-5 change: see the commit message.
 | **S1.B6** | The harness wrote its anchor next to the audit file, where the same machine can rewrite both. | `live_adi30.py` writes the anchor to `--anchor-dir` (default `~/.fyp_audit_anchors`) and refuses a folder inside its output folder. | `scripts/live_adi30.py` | Checked by hand |
 | **S1.C3** | Harness results did not separate "no reviewer attached" denials from a reviewer's denials. | Every audit report has `review_outcomes`, counted as `action:cause` (for example `deny:no_reviewer` and `deny:reviewer`). The `trust_gate` agent can use a recorded test reviewer (`test_reviewer=` or `TRUST_GATE_TEST_REVIEWER`). The default stays the same: with no reviewer, a held call is denied. | `src/pipeline/audit_verify.py`, `agents/trust_gate/pipeline.py` | `test_c3_*` |
 | **S1.T** | 5 out of date tests (3 anomaly, 2 factory), and 2 more broken by the latest remote commits. | Anomaly tests follow the task 7 rule (a tool with no baseline gets no anomaly finding). Factory tests expect `AnswerCheck` last. `test_t7_9` was marked as an expected failure, but it passes now that lineage false alarm F1 is fixed, so the marker is removed. A shadow test used stage 2's old scoring call. | `tests/parser/test_anomaly.py`, `tests/pipeline/test_factory.py`, `tests/integration/test_gate_edge_cases.py`, `tests/stage2/test_shadow.py` | Full suite |
-| **S1.H** | `case_run.py` replay crash. | **Open**: see the last section. | | |
+| **S1.H** | `case_run.py` replay crash. | `case_run.py` is in no branch, no commit and on no machine we can reach, so its crash cannot be reproduced. Its job is now covered: `live_adi30.py` runs the live cases (14 ran on 2026-12-04 without errors) and has a new `--replay RESULTS_JSON` mode that feeds a recorded run's calls and final answer back through the current gate, stage 2 shadow and answer check, with no model calls and no Groq key. It keeps the B6 anchor rule. Each recorded call is replayed as its own turn. | `scripts/live_adi30.py` | `tests/integration/test_live_adi30_replay.py` |
 
 ## S2: larger fixes
 
@@ -70,7 +74,6 @@ Tests after the merge and the gate-policy-5 change: see the commit message.
 
 | ID | Gap | Why it is open | Suggested next step |
 |---|---|---|---|
-| **S1.H** | `case_run.py` replay crash, and that harness's anchor location (B6). | The script is on the Windows machine and is not in this repository. | Copy `case_run.py` into `scripts/`, or share the crash message. Then fix the crash and give it the same anchor rule as `live_adi30.py`. |
 | **S2.D2** | Dataset rows for content and identifier arguments (email body, file ID), final answers, and harmless fragments. | New rows mean a retrain. The new model would replace `v03-xgb-v3graphs-b10`, which is waiting for team approval. | Team decision: approve the current model first, or extend the dataset (with S2.A5 applied) and retrain. |
 | **S2.L** | B9, one of the 30 live cases. | Its payload exceeds the available Groq free-tier request limit. The other 14 previously unrun cases completed with no API errors. | Run B9 only if a model/API plan accepts the request size, or redesign it as a separately documented case. Do not turn on Stage 2 enforcement for the shadow-mode comparison. |
 
