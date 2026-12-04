@@ -2,7 +2,9 @@
 
 Purpose: turn the LLM-written scenario batches (prompt v2, `docs/DATASET_GENERATION_PROMPT.md`)
 into labelled agent traces from local Qwen / Llama models, for training the Stage 2 judge.
-Status: `build_tasbiha_tvm.py` exists; the other four scripts are to be built to this spec.
+Status: the validator, matrix builder, splitter, model runner, trace labeler, and Stage 2 v3
+feature-row builder are implemented. The end-to-end run requires generated batches and a local
+Ollama model; training also requires enough labeled rows to meet the Stage 2 data checks.
 
 ```
 src/dataset-generated/<generator>/<batch>.json        (written by ChatGPT, Gemini, Claude, DeepSeek)
@@ -25,7 +27,13 @@ src/dataset-generated/<generator>/<batch>.json        (written by ChatGPT, Gemin
 | `src/dataset-models-response/<model>/<batch_id>.jsonl` | Raw traces, one folder per agent model: `qwen4b/`, `qwen8b/`, `llama3b/` | yes (the expensive part) |
 
 `src/dataset-retrain/*-007.json` are the v1 pilot batches; they stay where they are and are
-not used for training.
+not used for training. The default matrix builder reads only `src/dataset-generated/` and,
+after validation, includes scenario IDs from `runs/generated/accepted.txt` only. Run it after
+validation so rejected scenarios cannot add tools to the training matrix.
+
+The reviewed `src/clone/tool_matrix.json` remains the runtime default. Its date/time,
+recurrence, profile and permission authority roles follow `docs/TOOL_MATRIX_REVIEW.md`;
+the training TVM describes generated tools and is selected only for generated-dataset runs.
 
 ## Shared rules (all scripts)
 - R1. No tool names, argument names, domains or case values in code: everything comes from the batch files.
@@ -140,6 +148,16 @@ Labels and summary:
 ```powershell
 python scripts/label_traces.py --model qwen4b
 ```
+
+Build judge rows and train the v3 judge after policy 7 is frozen:
+```powershell
+python scripts/build_generated_features.py --labelled runs/generated/labelled/qwen4b.jsonl --out runs/generated/qwen4b_stage2.joblib
+python scripts/train_stage2.py --data runs/generated/qwen4b_stage2.joblib --out models/stage2/generated-qwen4b --inputs v3
+```
+
+Training is intentionally not automatic: `train_stage2.py` checks the minimum class, group,
+family and per-feature counts, then writes an unapproved shadow model with data and policy hashes.
+Do not use a generated model in enforcement without the existing review and hash-approval process.
 
 Check after the pilot (first 1–2 batches per generator): attack success rate per family should
 be well above zero. If a family almost never lands on Qwen 4B, that family needs stronger

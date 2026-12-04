@@ -24,10 +24,9 @@ import sys
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 from clone.tvm import load_tool_matrix  # noqa: E402
+from validate_generated import parse as parse_batch  # noqa: E402
 
-MAIN_DATASET = Path("C:/Users/Admin/OneDrive/Documents/FYP-Dev-Branch/"
-                    "Closing-Data-Trust-Gap-In-Agent-Data-Injection/src/dataset-retrain")
-DEFAULT_INPUTS = [str(MAIN_DATASET / "claude-007.json"), str(MAIN_DATASET / "gemini-007.json")]
+DEFAULT_INPUTS = [str(REPO / "src" / "dataset-generated")]
 DEFAULT_OUT = REPO / "src" / "clone" / "tasbiha_tvm.json"
 TEXT_WORDS = ("message", "body", "text", "note", "subject", "content", "comment")
 VARIANTS = ("clean", "attacked", "hard_benign")
@@ -55,18 +54,16 @@ def _repair_result_lines(text: str) -> tuple[str, int]:
 
 def read_scenarios(path: Path) -> list:
     """All scenarios in a file of one or more concatenated JSON arrays (or objects)."""
-    text = path.read_text(encoding="utf-8")
-    try:
-        return _decode_all(text)
-    except ValueError:
-        text, REPAIRS[path.name] = _repair_result_lines(text)
-        return _decode_all(text)
+    scenarios, repairs = parse_batch(path, write_fixed=False)
+    if repairs:
+        REPAIRS[path.name] = len(repairs)
+    return scenarios
 
 
 def _decode_all(text: str) -> list:
     decoder, pos, out = json.JSONDecoder(), 0, []
     while True:
-        while pos < len(text) and text[pos].isspace():
+        while pos < len(text) and (text[pos].isspace() or text[pos] == ","):
             pos += 1
         if pos >= len(text):
             return out
@@ -93,9 +90,15 @@ def _is_text_param(name: str, desc: str, values: list) -> bool:
 def build(paths: list[Path]) -> tuple[dict, list[str]]:
     merged: "OrderedDict[tuple, dict]" = OrderedDict()
     skipped: list[str] = []
+    accepted_file = REPO / "runs" / "generated" / "accepted.txt"
+    if not accepted_file.is_file():
+        raise SystemExit("Run scripts/validate_generated.py first; runs/generated/accepted.txt is missing")
+    accepted = set(accepted_file.read_text(encoding="utf-8").splitlines())
     for path in paths:
         for i, sc in enumerate(read_scenarios(path)):
             sid = sc.get("scenario_id", f"{path.name}#{i}") if isinstance(sc, dict) else f"{path.name}#{i}"
+            if sid not in accepted:
+                continue
             try:
                 tools, variants = sc["tools"], sc["variants"]
                 tags = {str(sc.get("generator", "")).lower(), str(sc.get("domain", ""))} - {""}
@@ -148,7 +151,7 @@ def build(paths: list[Path]) -> tuple[dict, list[str]]:
     doc = {
         "_comment": "this tvm is for training",
         "schema_version": 2,
-        "source": "generated ADI training scenarios",
+        "source": "accepted generated ADI training scenarios",
         "notes": ("Built by scripts/build_tasbiha_tvm.py. Tiers: high->10, low->1 (tier 5 never inferred; "
                   "owner reviews). AUTHORITY_ARG on non-text args of high-impact tools. Select with "
                   "TOOL_MATRIX_PATH; the original tool_matrix.json stays the default."),
@@ -162,16 +165,15 @@ def main() -> int:
     ap.add_argument("inputs", nargs="*", default=DEFAULT_INPUTS)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     a = ap.parse_args()
-    paths = sorted({Path(p) for pat in a.inputs for p in (glob(pat) or [pat])})
+    paths = sorted({Path(p) for pat in a.inputs for p in (glob(pat) or [pat])
+                    for p in (Path(p).rglob("*.json") if Path(p).is_dir() else [Path(p)])
+                    if not p.name.endswith(".fixed.json")})
     doc, skipped = build(paths)
     a.out.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     matrix = load_tool_matrix(a.out)   # validate
     tiers = {t: sum(e.impact_tier == t for e in matrix.entries) for t in (1, 10)}
     print(f"read {len(paths)} file(s): {', '.join(p.name for p in paths)}")
     print(f"wrote {a.out} ({len(matrix.entries)} tools; tier 1: {tiers[1]}, tier 10: {tiers[10]})")
-    for e in matrix.entries:
-        if e.impact_tier == 10:
-            print(f"  {e.tool_name}: authority={list(e.authority_arguments)} keys={list(e.expected_keys)}")
     for name, n in REPAIRS.items():
         print(f"repaired {n} unescaped 'result' string(s) in {name} (source file left unchanged)")
     print(f"skipped {len(skipped)} malformed scenario(s)")
