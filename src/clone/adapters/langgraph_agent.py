@@ -117,6 +117,7 @@ def wrap_langgraph_agent(
             stage2_model, str(model_root.resolve()), profile
         )
         detector = make_detector()
+        stage2_info = stage2_info or None
     else:
         detector = GateDetector(profile)
 

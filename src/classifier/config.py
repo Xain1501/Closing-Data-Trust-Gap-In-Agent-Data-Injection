@@ -92,7 +92,7 @@ class DetectorSettings:
 
     profile: str = "balanced"
     mode: str = "enforce"
-    stage2_model: str | None = "agentdojo-lr"
+    stage2_model: str | None = "xgboost-stage2"
     detector_timeout_s: float = 30.0
     review_timeout_s: float = 120.0
     max_iters: int = 100

@@ -27,6 +27,7 @@ from pipeline.gate_detector import GateDetector
 from stage2.shadow import MODELS, Stage2Shadow, gate_factory
 
 DEFAULT_STAGE2_MODEL = DETECTOR.stage2_model
+XGB_STAGE2_MODEL = "xgboost-stage2"
 _RUN_ID_KEY = "_clone_tvm_run_id"
 
 
@@ -74,7 +75,16 @@ class TrustPipeline:
 
 @lru_cache(maxsize=4)
 def _verified_factory(name: str, root: str, profile: str) -> tuple[Callable[[], Stage2Shadow], dict[str, str]]:
-    return gate_factory(name, Path(root), profile=profile)
+    if name != XGB_STAGE2_MODEL:
+        return gate_factory(name, Path(root), profile=profile)
+    from XGBoostStage2.judge import build_judge
+
+    def make() -> Any:
+        return build_judge(GateDetector(profile), name, root=Path(root).parent / "xgboost_stage2")
+
+    artifact = make().artifact          # None until a model is trained and registered
+    identity = {} if artifact is None else {"name": name, "model_sha256": artifact.model_sha256}
+    return make, identity
 
 
 @lru_cache(maxsize=1)
@@ -106,7 +116,7 @@ def build_trust_pipeline(
     ledger: InterceptionLedger | None = None,
     audit: AuditTrail | None = None,
 ) -> TrustPipeline:
-    """Create the shared AgentDojo live path; Stage 2 is shadow-scored by default."""
+    """Create the shared AgentDojo live path; XGBoostStage2 judges by default."""
     if not isinstance(system_message, str) or not system_message:
         raise ValueError("system_message must be a non-empty string")
     if max_iters < 1:
@@ -116,6 +126,7 @@ def build_trust_pipeline(
     if mode != "off" and stage2_model is not None:
         make_detector, stage2_info = _verified_factory(stage2_model, str(model_root.resolve()), profile)
         detector = make_detector()
+        stage2_info = stage2_info or None
     else:
         detector = GateDetector(profile)
 
@@ -123,7 +134,8 @@ def build_trust_pipeline(
     metadata.update(audit_metadata or {})
     metadata["pipeline_schema_version"] = 1
     from classifier import config as _config
-    metadata["stage2_enforce"] = bool(_config.DETECTOR.stage2_enforce) and stage2_model is not None
+    metadata["stage2_enforce"] = (bool(_config.DETECTOR.stage2_enforce)
+                                  and stage2_model not in (None, XGB_STAGE2_MODEL))
     if stage2_info is None:
         metadata.pop("stage2_model", None)
     else:

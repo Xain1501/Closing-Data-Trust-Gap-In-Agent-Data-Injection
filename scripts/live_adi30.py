@@ -312,8 +312,8 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", default="")
     ap.add_argument("--model", default="openai/gpt-oss-120b")
-    ap.add_argument("--stage2-model", default=DETECTOR.stage2_model,
-                    help="verified shadow model (defaults to DETECTOR.stage2_model)")
+    ap.add_argument("--stage2-model", default="agentdojo-lr",
+                    help="verified old Stage 2 shadow model")
     ap.add_argument("--stage2-enforce", action="store_true",
                     help="test harness-only threshold holds; product Stage 2 policy is unchanged")
     ap.add_argument("--anchor-dir", type=Path, default=Path.home() / ".fyp_audit_anchors",
