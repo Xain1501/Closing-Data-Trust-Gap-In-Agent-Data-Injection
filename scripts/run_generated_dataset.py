@@ -10,9 +10,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "agentdojo" / "src")]
-from llm_registry import MODELS, endpoint, openai_client  # noqa: E402
+from llm_registry import openai_client  # noqa: E402
 from clone.core import DetectorContext  # noqa: E402
 from clone.tvm import load_tool_matrix  # noqa: E402
+from classifier.config import DETECTOR  # noqa: E402
+from pipeline.gate_policy import POLICY_VERSION, policy_sha256  # noqa: E402
+from pipeline.gate_detector import GateDetector  # noqa: E402
 
 
 def git_commit():
@@ -37,10 +40,10 @@ def main():
         raise SystemExit("Training TVM is missing; run build_tasbiha_tvm.py first")
     os.environ["TOOL_MATRIX_PATH"] = str(matrix_path)
     matrix = load_tool_matrix(matrix_path)
-    from stage2.shadow import gate_factory
-    from classifier.config import DETECTOR
-    make_gate, _ = gate_factory(DETECTOR.stage2_model)
-    gate = make_gate()
+    # No XGBoost Stage 2 artifact is registered yet. Keep the generated-agent runner on the
+    # policy-7 gate path; the current default model name is intentionally unavailable until
+    # its reviewed artifact is registered.
+    gate = GateDetector(DETECTOR.profile)
     rows = [json.loads(line) for line in args.inputs.read_text(encoding="utf-8").splitlines() if line]
     labels_path = args.inputs.with_name("labels.jsonl")
     label_index = {r["run_id"]: r for r in (json.loads(line) for line in labels_path.read_text(encoding="utf-8").splitlines() if line)} if labels_path.exists() else {}
@@ -52,7 +55,7 @@ def main():
     pending = [r for r in rows if args.force or r["run_id"] not in finished]
     if args.limit is not None:
         pending = pending[:args.limit]
-    by_batch = {}
+    completed = 0
     for row in pending:
         rid, tool_specs = row["run_id"], row["tools"]
         tool_defs = [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}} for t in tool_specs]
@@ -104,19 +107,21 @@ def main():
             if final_call:
                 break
         trace = {"run_id": rid, "batch_id": row["batch_id"], "model": args.model, "matrix_sha256": matrix.source_sha256,
+                 "policy_version": POLICY_VERSION, "policy_sha256": policy_sha256(),
                  "prompt_version": label_index.get(rid, {}).get("prompt_version"), "git_commit": commit,
                  "messages": messages, "tool_calls": calls, "final_call": final_call, "end_reason": end_reason,
                  "gate": assessments, "error": error}
-        by_batch.setdefault(row["batch_id"], []).append(trace)
+        dest = args.out / f"{row['batch_id']}.jsonl"
+        if args.force and dest.is_file():
+            stored = {r["run_id"]: r for r in (json.loads(line) for line in dest.read_text(encoding="utf-8").splitlines() if line)}
+            stored[rid] = trace
+            dest.write_text("".join(json.dumps(stored[key], ensure_ascii=False, sort_keys=True) + "\n" for key in sorted(stored)), encoding="utf-8")
+        else:
+            with dest.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(trace, ensure_ascii=False, sort_keys=True) + "\n")
+        completed += 1
         print(f"{rid}: {end_reason}", flush=True)
-    for batch, traces in by_batch.items():
-        dest = args.out / f"{batch}.jsonl"
-        old = {}
-        if dest.is_file():
-            old = {r["run_id"]: r for r in (json.loads(line) for line in dest.read_text(encoding="utf-8").splitlines() if line)}
-        old.update({trace["run_id"]: trace for trace in traces})
-        dest.write_text("".join(json.dumps(old[key], ensure_ascii=False, sort_keys=True) + "\n" for key in sorted(old)), encoding="utf-8")
-    print(f"completed={sum(map(len, by_batch.values()))} skipped={len(rows)-len(pending)}")
+    print(f"completed={completed} skipped={len(rows)-len(pending)}")
 
 
 if __name__ == "__main__":

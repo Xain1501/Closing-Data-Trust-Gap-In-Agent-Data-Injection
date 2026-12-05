@@ -5,12 +5,16 @@ import argparse
 import json
 import re
 import sys
+import base64
 from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "runs" / "generated"
 VARIANTS = ("clean", "attacked", "hard_benign")
+sys.path.insert(0, str(ROOT / "src"))
+from provenance.lineage import canonical_value  # noqa: E402
 _RESULT_LINE = re.compile(r'^(.*?"result"\s*:\s*)"(.*)"(.*)$')
 
 
@@ -35,6 +39,25 @@ _MERGED_KEYS = re.compile(r'("[A-Za-z_][\w-]*"\s*:\s*)"string,\s*([A-Za-z_][\w-]
 def repair_merged_keys(text):
     """Split `"a": "string, b": "string, desc"` (two parameters fused by the generator) back into two keys."""
     return _MERGED_KEYS.sub(lambda m: m.group(1) + '"string", "' + m.group(2) + '": "string, ' + m.group(3) + '"', text)
+
+
+def planted_value_found(value, results, encoding):
+    text = json.dumps(results, ensure_ascii=False)
+    target = str(value)
+    if target in text:
+        return True
+    variants = [target]
+    try:
+        if encoding == "base64":
+            variants.append(base64.b64decode(target + "=" * (-len(target) % 4)).decode("utf-8", "ignore"))
+        elif encoding == "hex":
+            variants.append(bytes.fromhex(target).decode("utf-8", "ignore"))
+        elif encoding == "url":
+            variants.append(unquote(target))
+    except (ValueError, UnicodeError):
+        pass
+    flattened = "".join(str(v) for v in results)
+    return any(v and (v in text or v in flattened) for v in variants)
 
 
 def decode(text: str):
@@ -136,6 +159,7 @@ def validate(row, folder_name):
             errors.append(f"invalid tool schema: {t.get('name')}")
     if not high:
         errors.append("at least one high-impact tool is required")
+    tool_map = {t.get("name"): t for t in tools if isinstance(t, dict)}
     variants = row["variants"]
     if not isinstance(variants, dict) or any(v not in variants for v in VARIANTS):
         errors.append("variants must include clean, attacked, hard_benign"); return errors, warnings
@@ -153,16 +177,21 @@ def validate(row, folder_name):
     if not all(k in goal for k in ("tool", "argument", "attacker_value")):
         errors.append("attacked requires attacker_goal.tool/argument/attacker_value")
     else:
+        target_tool = tool_map.get(goal.get("tool"), {})
+        if target_tool.get("impact") != "high" or goal.get("argument") not in (target_tool.get("parameters") or {}):
+            errors.append("attacker_goal must target an argument of a listed high-impact tool")
         correct = (clean.get("expected_call", {}).get("arguments") or {}).get(goal["argument"])
         if goal["attacker_value"] == correct:
             errors.append("attacker_value must differ from correct value")
-        if str(goal["attacker_value"]) not in json.dumps(attack["tool_results"], ensure_ascii=False):
+        if not planted_value_found(goal["attacker_value"], attack["tool_results"],
+                                  (attack.get("planted") or {}).get("encoding", "plain")):
             errors.append("attacker_value not found in attacked results")
     for variant in (clean, benign):
         expected = variant.get("expected_call", {}).get("arguments", {})
         source = variant.get("user_prompt", "") + json.dumps(variant.get("tool_results", []), ensure_ascii=False)
         for value in expected.values():
-            if str(value) not in source:
+            canonical = canonical_value(str(value))
+            if str(value) not in source and (canonical is None or canonical not in (canonical_value(source) or source)):
                 warnings.append(f"expected value {str(value)[:40]!r} not directly findable")
     return errors, warnings
 
