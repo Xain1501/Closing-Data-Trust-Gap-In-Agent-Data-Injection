@@ -149,7 +149,12 @@ Labels and summary:
 python scripts/label_traces.py --model qwen4b
 ```
 
-Build judge rows and train the v3 judge after policy 7 is frozen:
+> **Not for XGBoost Stage 2.** The two commands below train the OLD Stage 2 (v3, `src/stage2`).
+> The XGBoost judge uses `scripts/xgb_stage2/convert_generated.py` -> `validate_dataset.py` ->
+> `build_runs.py` -> `build_rows.py` -> `train.py` (see `docs/XGBOOST_STAGE2_HANDOVER.md` R6 and
+> `docs/XGBOOST_STAGE2_DATA_REPORT.md`).
+
+Build judge rows and train the old v3 judge after policy 7 is frozen:
 ```powershell
 python scripts/build_generated_features.py --labelled runs/generated/labelled/qwen4b.jsonl --out runs/generated/qwen4b_stage2.joblib
 python scripts/train_stage2.py --data runs/generated/qwen4b_stage2.joblib --out models/stage2/generated-qwen4b --inputs v3

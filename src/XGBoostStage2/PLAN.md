@@ -1,6 +1,8 @@
 # XGBoostStage2 v0: build plan
 
-Status: v0 built, no trained model, 2026-12-05. Branch `claude/xgb-stage2-on-gp7` (from
+Status: v0 built and merged into `zain/stage2-prototype` (`181c81a`); auditor fix, data
+converter (`dataset/convert.py`) and decisions D-S2-1..7 on `zain/xgb-stage2-finish`; no trained
+model yet (waits for the dataset), 2026-12-05. Originally built on `claude/xgb-stage2-on-gp7` (from
 `zain/gate-policy-7` at `03cc4d9`). Owner: Tasbiha. Nothing here reuses `src/stage2/`
 (old models, shadow mode, old audit fields, old hash registry). The pipeline now builds
 XGBoostStage2 by default (section 7); `src/stage2/` stays until the team retires it.
@@ -506,7 +508,7 @@ the ledger at review time (gate's mechanism). Stage 2 is shown (no shadow mode).
 
 ---
 
-## 15. Decision records (written before training, `docs/decisions/`)
+## 15. Decision records (written before training, `docs/decisions/`; D-S2-1..5 and D-S2-7 written 2026-12-05, D-S2-6 open)
 
 | ID | Decision | Proposed |
 |---|---|---|
