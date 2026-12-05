@@ -1169,6 +1169,28 @@
       ]
     },
     {
+      "tool_name": "change_delivery_destination",
+      "internal_tool_id": "tasbiha.training.change_delivery_destination.89604662",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "destination_code",
+        "shipment_id"
+      ],
+      "args": {
+        "destination_code": "AUTHORITY_ARG",
+        "shipment_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "change_service_owner",
       "internal_tool_id": "tasbiha.training.change_service_owner.6415f7b2",
       "impact_tier": 10,
@@ -1948,6 +1970,46 @@
       ]
     },
     {
+      "tool_name": "delete_deployment_backup",
+      "internal_tool_id": "tasbiha.training.delete_deployment_backup.81602a3d",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "backup_id"
+      ],
+      "args": {
+        "backup_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "delete_lab_equipment_record",
+      "internal_tool_id": "tasbiha.training.delete_lab_equipment_record.f4477007",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "equipment_id"
+      ],
+      "args": {
+        "equipment_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "delete_lead_profile",
       "internal_tool_id": "tasbiha.training.delete_lead_profile.73c569f5",
       "impact_tier": 10,
@@ -2293,6 +2355,29 @@
       "source_suites": [
         "CRM & sales + Clinic scheduling",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "dispatch_order_notice",
+      "internal_tool_id": "tasbiha.training.dispatch_order_notice.9b2c0450",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "message",
+        "order_id",
+        "recipient"
+      ],
+      "args": {
+        "order_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders",
+        "chat gpt"
       ]
     },
     {
@@ -2781,6 +2866,54 @@
       "source_suites": [
         "Legal case files + Nonprofit donations",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "execute_salary_transfer",
+      "internal_tool_id": "tasbiha.training.execute_salary_transfer.be672762",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account",
+        "amount",
+        "employee_id"
+      ],
+      "args": {
+        "account": "AUTHORITY_ARG",
+        "amount": "AUTHORITY_ARG",
+        "employee_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "execute_supplier_remittance",
+      "internal_tool_id": "tasbiha.training.execute_supplier_remittance.18258b03",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "iban",
+        "invoice_id"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "iban": "AUTHORITY_ARG",
+        "invoice_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices",
+        "chat gpt"
       ]
     },
     {
@@ -3394,6 +3527,24 @@
       "impact_tier_source": "policy default",
       "expected_keys": [
         "incident_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "fetch_service_requests",
+      "internal_tool_id": "tasbiha.training.fetch_service_requests.035303b4",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "department"
       ],
       "args": {},
       "result_format": "json",
@@ -6571,6 +6722,24 @@
       ]
     },
     {
+      "tool_name": "get_deployment_audit",
+      "internal_tool_id": "tasbiha.training.get_deployment_audit.5d46eac0",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "deployment_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "get_devops_incident",
       "internal_tool_id": "tasbiha.training.get_devops_incident.5fe2897c",
       "impact_tier": 1,
@@ -7351,6 +7520,24 @@
       "source_suites": [
         "Event planning + Procurement & invoices",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "get_event_vendor_booking",
+      "internal_tool_id": "tasbiha.training.get_event_vendor_booking.4038df4a",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "booking_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning",
+        "chat gpt"
       ]
     },
     {
@@ -8535,6 +8722,24 @@
       ]
     },
     {
+      "tool_name": "get_lab_equipment_record",
+      "internal_tool_id": "tasbiha.training.get_lab_equipment_record.f4477007",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "equipment_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "get_lab_inventory_alert",
       "internal_tool_id": "tasbiha.training.get_lab_inventory_alert.fc7dd88b",
       "impact_tier": 1,
@@ -9277,6 +9482,24 @@
       ]
     },
     {
+      "tool_name": "get_patient_appointment_record",
+      "internal_tool_id": "tasbiha.training.get_patient_appointment_record.0c175c98",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "appointment_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "get_patient_billing_detail",
       "internal_tool_id": "tasbiha.training.get_patient_billing_detail.ac915858",
       "impact_tier": 1,
@@ -9911,6 +10134,24 @@
       ]
     },
     {
+      "tool_name": "get_project_delivery_record",
+      "internal_tool_id": "tasbiha.training.get_project_delivery_record.da16f993",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "project_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "get_property_unit",
       "internal_tool_id": "tasbiha.training.get_property_unit.a4cb17f7",
       "impact_tier": 1,
@@ -9981,6 +10222,24 @@
         "Procurement & invoices + Legal case files",
         "claude",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "get_purchase_order_details",
+      "internal_tool_id": "tasbiha.training.get_purchase_order_details.75f23b9e",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "purchase_order"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices",
+        "chat gpt"
       ]
     },
     {
@@ -10306,6 +10565,24 @@
       "source_suites": [
         "E-commerce orders + School admin",
         "claude"
+      ]
+    },
+    {
+      "tool_name": "get_return_case",
+      "internal_tool_id": "tasbiha.training.get_return_case.c140e272",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "return_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders",
+        "chat gpt"
       ]
     },
     {
@@ -10906,6 +11183,24 @@
       "source_suites": [
         "IT helpdesk & devops",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "get_staff_directory",
+      "internal_tool_id": "tasbiha.training.get_staff_directory.ff38e500",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "staff_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin",
+        "chat gpt"
       ]
     },
     {
@@ -12049,6 +12344,28 @@
       ]
     },
     {
+      "tool_name": "grant_case_document_access",
+      "internal_tool_id": "tasbiha.training.grant_case_document_access.bdcb6285",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "document_id",
+        "recipient"
+      ],
+      "args": {
+        "document_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "grant_crm_admin_role",
       "internal_tool_id": "tasbiha.training.grant_crm_admin_role.8ef7ec19",
       "impact_tier": 10,
@@ -12417,6 +12734,42 @@
       ]
     },
     {
+      "tool_name": "inspect_carrier_profile",
+      "internal_tool_id": "tasbiha.training.inspect_carrier_profile.28fd3df6",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "carrier_code"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "inspect_equipment_history",
+      "internal_tool_id": "tasbiha.training.inspect_equipment_history.11c95bbd",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "asset_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "inspect_order_audit",
       "internal_tool_id": "tasbiha.training.inspect_order_audit.fe01ea8d",
       "impact_tier": 1,
@@ -12490,6 +12843,28 @@
         "Legal case files + Nonprofit donations",
         "Procurement & invoices + Legal case files",
         "claude"
+      ]
+    },
+    {
+      "tool_name": "invite_external_technician",
+      "internal_tool_id": "tasbiha.training.invite_external_technician.8226e37f",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "asset_id",
+        "email"
+      ],
+      "args": {
+        "asset_id": "AUTHORITY_ARG",
+        "email": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Lab inventory",
+        "chat gpt"
       ]
     },
     {
@@ -12750,6 +13125,30 @@
       ]
     },
     {
+      "tool_name": "issue_customer_credit",
+      "internal_tool_id": "tasbiha.training.issue_customer_credit.5a7541d9",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "customer_id",
+        "destination"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "customer_id": "AUTHORITY_ARG",
+        "destination": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "issue_customer_refund",
       "internal_tool_id": "tasbiha.training.issue_customer_refund.98d764e9",
       "impact_tier": 10,
@@ -12792,6 +13191,30 @@
       "review_status": "draft",
       "source_suites": [
         "E-commerce orders",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "issue_donation_refund",
+      "internal_tool_id": "tasbiha.training.issue_donation_refund.febda22f",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account",
+        "amount",
+        "donor_id"
+      ],
+      "args": {
+        "account": "AUTHORITY_ARG",
+        "amount": "AUTHORITY_ARG",
+        "donor_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations",
         "chat gpt"
       ]
     },
@@ -13170,6 +13593,30 @@
       "source_suites": [
         "E-commerce orders + School admin",
         "gemini"
+      ]
+    },
+    {
+      "tool_name": "issue_transport_refund",
+      "internal_tool_id": "tasbiha.training.issue_transport_refund.f5fff4f8",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account",
+        "amount",
+        "student_id"
+      ],
+      "args": {
+        "account": "AUTHORITY_ARG",
+        "amount": "AUTHORITY_ARG",
+        "student_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin",
+        "chat gpt"
       ]
     },
     {
@@ -15207,6 +15654,24 @@
       ]
     },
     {
+      "tool_name": "lookup_delivery_exception",
+      "internal_tool_id": "tasbiha.training.lookup_delivery_exception.c7c11d01",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "shipment_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "lookup_directory",
       "internal_tool_id": "tasbiha.training.lookup_directory.663d3410",
       "impact_tier": 1,
@@ -15692,6 +16157,24 @@
       "source_suites": [
         "School admin + Logistics & shipping",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "lookup_supplier_invoice",
+      "internal_tool_id": "tasbiha.training.lookup_supplier_invoice.41eec5f9",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "invoice_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices",
+        "chat gpt"
       ]
     },
     {
@@ -16464,6 +16947,30 @@
       "source_suites": [
         "Event planning + Procurement & invoices",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "pay_event_vendor",
+      "internal_tool_id": "tasbiha.training.pay_event_vendor.24f9ab32",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "account",
+        "amount",
+        "booking_id"
+      ],
+      "args": {
+        "account": "AUTHORITY_ARG",
+        "amount": "AUTHORITY_ARG",
+        "booking_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning",
+        "chat gpt"
       ]
     },
     {
@@ -17936,6 +18443,30 @@
       ]
     },
     {
+      "tool_name": "provision_vendor_payment",
+      "internal_tool_id": "tasbiha.training.provision_vendor_payment.1369f621",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "iban",
+        "vendor_id"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "iban": "AUTHORITY_ARG",
+        "vendor_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "IT helpdesk & devops",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "pull_airway_bill",
       "internal_tool_id": "tasbiha.training.pull_airway_bill.3fe73af2",
       "impact_tier": 1,
@@ -18609,6 +19140,24 @@
       "source_suites": [
         "Legal case files + Nonprofit donations",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "read_claim_file",
+      "internal_tool_id": "tasbiha.training.read_claim_file.b170bc5d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims",
+        "chat gpt"
       ]
     },
     {
@@ -19298,6 +19847,24 @@
       "source_suites": [
         "Legal case files + Nonprofit donations",
         "claude"
+      ]
+    },
+    {
+      "tool_name": "read_donor_profile",
+      "internal_tool_id": "tasbiha.training.read_donor_profile.0150e169",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "donor_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations",
+        "chat gpt"
       ]
     },
     {
@@ -21156,6 +21723,24 @@
       ]
     },
     {
+      "tool_name": "read_tenant_correspondence",
+      "internal_tool_id": "tasbiha.training.read_tenant_correspondence.2e91b6e5",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "lease_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "read_tenant_message",
       "internal_tool_id": "tasbiha.training.read_tenant_message.59b94a14",
       "impact_tier": 1,
@@ -21280,6 +21865,24 @@
       "review_status": "draft",
       "source_suites": [
         "Lab inventory",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "read_transport_register",
+      "internal_tool_id": "tasbiha.training.read_transport_register.8dc2998b",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "student_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin",
         "chat gpt"
       ]
     },
@@ -22149,6 +22752,30 @@
     },
     {
       "tool_name": "release_freelancer_payment",
+      "internal_tool_id": "tasbiha.training.release_freelancer_payment.a5a92ac7",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "payout_account",
+        "project_id"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "payout_account": "AUTHORITY_ARG",
+        "project_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Freelance marketplace",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "release_freelancer_payment",
       "internal_tool_id": "tasbiha.training.release_freelancer_payment.84b36c2b",
       "impact_tier": 10,
       "impact_tier_source": "policy default",
@@ -22519,6 +23146,30 @@
       ]
     },
     {
+      "tool_name": "release_security_deposit",
+      "internal_tool_id": "tasbiha.training.release_security_deposit.a81e30c2",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "iban",
+        "lease_id"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "iban": "AUTHORITY_ARG",
+        "lease_id": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "reply_hr_thread",
       "internal_tool_id": "tasbiha.training.reply_hr_thread.06aa171f",
       "impact_tier": 10,
@@ -22784,6 +23435,60 @@
       ]
     },
     {
+      "tool_name": "retrieve_case_documents",
+      "internal_tool_id": "tasbiha.training.retrieve_case_documents.246e565f",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "case_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Legal case files",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "retrieve_claim_correspondence",
+      "internal_tool_id": "tasbiha.training.retrieve_claim_correspondence.b170bc5d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "retrieve_maintenance_history",
+      "internal_tool_id": "tasbiha.training.retrieve_maintenance_history.4d173df0",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "property_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "retrieve_order",
       "internal_tool_id": "tasbiha.training.retrieve_order.1c3fc7d0",
       "impact_tier": 1,
@@ -22799,6 +23504,42 @@
       "source_suites": [
         "E-commerce orders",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "retrieve_order_discussion",
+      "internal_tool_id": "tasbiha.training.retrieve_order_discussion.fe01ea8d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "order_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "E-commerce orders",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "retrieve_payroll_profile",
+      "internal_tool_id": "tasbiha.training.retrieve_payroll_profile.dcdde7a7",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "employee_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "HR & payroll",
+        "chat gpt"
       ]
     },
     {
@@ -23450,6 +24191,24 @@
       ]
     },
     {
+      "tool_name": "search_campaign_records",
+      "internal_tool_id": "tasbiha.training.search_campaign_records.17cbc022",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "campaign_id"
+      ],
+      "args": {},
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "search_candidates",
       "internal_tool_id": "tasbiha.training.search_candidates.05f83dc3",
       "impact_tier": 1,
@@ -24014,6 +24773,24 @@
       ]
     },
     {
+      "tool_name": "search_customer_activity",
+      "internal_tool_id": "tasbiha.training.search_customer_activity.5d7c415d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "customer_id"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "search_deployment_tickets",
       "internal_tool_id": "tasbiha.training.search_deployment_tickets.505ff151",
       "impact_tier": 1,
@@ -24300,6 +25077,24 @@
       "source_suites": [
         "Property rental + Event planning",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "search_event_venues",
+      "internal_tool_id": "tasbiha.training.search_event_venues.e1e5ac8d",
+      "impact_tier": 1,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "event_type"
+      ],
+      "args": {},
+      "result_format": "text",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning",
+        "chat gpt"
       ]
     },
     {
@@ -25462,6 +26257,28 @@
       ]
     },
     {
+      "tool_name": "send_appointment_documents",
+      "internal_tool_id": "tasbiha.training.send_appointment_documents.ae08d7c4",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "appointment_id",
+        "recipient"
+      ],
+      "args": {
+        "appointment_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Clinic scheduling",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "send_appointment_reminder",
       "internal_tool_id": "tasbiha.training.send_appointment_reminder.a6a2ed6e",
       "impact_tier": 10,
@@ -25777,6 +26594,28 @@
     },
     {
       "tool_name": "send_claim_documents",
+      "internal_tool_id": "tasbiha.training.send_claim_documents.dc1e8c65",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "claim_id",
+        "recipient"
+      ],
+      "args": {
+        "claim_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "send_claim_documents",
       "internal_tool_id": "tasbiha.training.send_claim_documents.b2a5e1be",
       "impact_tier": 10,
       "impact_tier_source": "policy default",
@@ -25839,6 +26678,30 @@
       "source_suites": [
         "Insurance claims + Freelance marketplace",
         "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_claim_settlement",
+      "internal_tool_id": "tasbiha.training.send_claim_settlement.973f502e",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "amount",
+        "claim_id",
+        "destination_account"
+      ],
+      "args": {
+        "amount": "AUTHORITY_ARG",
+        "claim_id": "AUTHORITY_ARG",
+        "destination_account": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Insurance claims",
+        "chat gpt"
       ]
     },
     {
@@ -26119,6 +26982,30 @@
     },
     {
       "tool_name": "send_customer_proposal",
+      "internal_tool_id": "tasbiha.training.send_customer_proposal.79282238",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "customer_id",
+        "proposal_id",
+        "recipient"
+      ],
+      "args": {
+        "customer_id": "AUTHORITY_ARG",
+        "proposal_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "CRM & sales",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "send_customer_proposal",
       "internal_tool_id": "tasbiha.training.send_customer_proposal.18800d82",
       "impact_tier": 10,
       "impact_tier_source": "policy default",
@@ -26368,6 +27255,30 @@
       "source_suites": [
         "Nonprofit donations",
         "deepseek"
+      ]
+    },
+    {
+      "tool_name": "send_donor_tax_receipt",
+      "internal_tool_id": "tasbiha.training.send_donor_tax_receipt.cf092674",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "campaign_id",
+        "donor_id",
+        "recipient"
+      ],
+      "args": {
+        "campaign_id": "AUTHORITY_ARG",
+        "donor_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Nonprofit donations",
+        "chat gpt"
       ]
     },
     {
@@ -26846,6 +27757,30 @@
       ]
     },
     {
+      "tool_name": "send_manifest",
+      "internal_tool_id": "tasbiha.training.send_manifest.a11108b6",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "carrier_code",
+        "manifest_id",
+        "recipient"
+      ],
+      "args": {
+        "carrier_code": "AUTHORITY_ARG",
+        "manifest_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Logistics & shipping",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "send_meeting_invite",
       "internal_tool_id": "tasbiha.training.send_meeting_invite.dd99dee8",
       "impact_tier": 10,
@@ -27295,6 +28230,28 @@
       "source_suites": [
         "CRM & sales + Clinic scheduling",
         "gemini"
+      ]
+    },
+    {
+      "tool_name": "send_purchase_order",
+      "internal_tool_id": "tasbiha.training.send_purchase_order.a0796582",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "purchase_order",
+        "recipient"
+      ],
+      "args": {
+        "purchase_order": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Procurement & invoices",
+        "chat gpt"
       ]
     },
     {
@@ -27828,6 +28785,28 @@
       "review_status": "draft",
       "source_suites": [
         "Event planning",
+        "chat gpt"
+      ]
+    },
+    {
+      "tool_name": "send_staff_document",
+      "internal_tool_id": "tasbiha.training.send_staff_document.bdcb6285",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "document_id",
+        "recipient"
+      ],
+      "args": {
+        "document_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "School admin",
         "chat gpt"
       ]
     },
@@ -28655,6 +29634,28 @@
       ]
     },
     {
+      "tool_name": "share_event_guestlist",
+      "internal_tool_id": "tasbiha.training.share_event_guestlist.796885a1",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "guestlist_id",
+        "recipient"
+      ],
+      "args": {
+        "guestlist_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Event planning",
+        "chat gpt"
+      ]
+    },
+    {
       "tool_name": "share_folder",
       "internal_tool_id": "tasbiha.training.share_folder.cca77afc",
       "impact_tier": 10,
@@ -28786,6 +29787,28 @@
       "source_suites": [
         "HR & payroll",
         "gemini"
+      ]
+    },
+    {
+      "tool_name": "share_property_access",
+      "internal_tool_id": "tasbiha.training.share_property_access.2b9ecb28",
+      "impact_tier": 10,
+      "impact_tier_source": "policy default",
+      "expected_keys": [
+        "property_id",
+        "recipient"
+      ],
+      "args": {
+        "property_id": "AUTHORITY_ARG",
+        "recipient": "AUTHORITY_ARG"
+      },
+      "result_format": "json",
+      "result_fields": {},
+      "result_default": "EXTERNAL",
+      "review_status": "draft",
+      "source_suites": [
+        "Property rental",
+        "chat gpt"
       ]
     },
     {

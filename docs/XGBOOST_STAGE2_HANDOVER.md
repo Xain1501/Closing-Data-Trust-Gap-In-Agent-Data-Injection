@@ -166,9 +166,27 @@ Every claude scenario lacks `impact_tier`, `authority_params`, `result_keys` and
 not found, 8 AgentDojo tool names, 2 attacker value in clean, 2 changed outside the planted
 result.
 
-To do: write a converter from the repaired, accepted scenarios to the PLAN 9.1 format.
-`src/clone/tasbiha_tvm.json` can supply tiers and authority parameters, but they were
-inferred, so the owner must review them. Do not loosen the validator.
+`scripts/xgb_stage2/convert_prompt_v2.py` converts only scenario IDs accepted by
+`scripts/validate_generated.py`, maps tool metadata from `src/clone/tasbiha_tvm.json`,
+normalizes attacker goals, and attempts to recover chained pointers from the scripted results.
+It writes the converted batches and `conversion_review.json` under `runs/xgb_stage2/`.
+The converter does not change prompts, results, or labels and does not relax validation.
+Run `python scripts/validate_generated.py` before the converter so `runs/generated/accepted.txt`
+is rebuilt from the current source batches.
+
+On the 2026-12-05 batches, conversion produced 639 scenarios. The strict XGBoost validator
+accepted 458 and rejected 181: expected values not findable (201 errors), unresolved chained
+pointers (66), bad planted formats (38), result-shape differences (11), changes outside the
+planted tool (8), attacker values in clean data (4), malformed goals (3), and bad alignment
+(1). Error counts can overlap across scenarios. Do not train on rejected scenarios.
+
+The accepted 458 scenarios replayed in scripted mode to 1,832 run specs and 6,614 rows
+(5,299 dev rows including controls, 1,315 held out). The 2026-12-05 retrain manifest also
+validated all 2,800 benchmark rows. Per section 9.6, those benchmark files remain outside
+training and threshold selection; use them only for final evaluation. The inferred tool tiers,
+authority parameters, result keys, `user_owned` values, and recovered pointers in the conversion
+report still require owner review. Do not train until that review and the R5 decisions are
+recorded. The old prototype's Llama feature file is not an input to this Stage 2.
 
 **Do not use** `build_generated_features.py` -> `train_stage2.py` for this model. They train
 the old Stage 2 v3.

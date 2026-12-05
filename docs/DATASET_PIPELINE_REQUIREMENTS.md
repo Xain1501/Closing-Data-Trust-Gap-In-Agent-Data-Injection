@@ -1,5 +1,10 @@
 # Generated dataset pipeline: functional requirements and how to run
 
+> **Stage 2 scope:** this document describes the prototype Stage 2 v3 feature path. The
+> current XGBoost Stage 2 pipeline has its own stricter schema and workflow; use
+> [XGBoost Stage 2 handover](XGBOOST_STAGE2_HANDOVER.md) for conversion, rows, training, and
+> evaluation. Do not train the XGBoost model from the v3 joblib output described here.
+
 Purpose: turn the LLM-written scenario batches (prompt v2, `docs/DATASET_GENERATION_PROMPT.md`)
 into labelled agent traces from local Qwen / Llama models, for training the Stage 2 judge.
 Status: the validator, matrix builder, splitter, model runner, trace labeler, and Stage 2 v3
@@ -30,6 +35,11 @@ src/dataset-generated/<generator>/<batch>.json        (written by ChatGPT, Gemin
 not used for training. The default matrix builder reads only `src/dataset-generated/` and,
 after validation, includes scenario IDs from `runs/generated/accepted.txt` only. Run it after
 validation so rejected scenarios cannot add tools to the training matrix.
+
+These prompt-v2 scenario batches are not Stage 2 JSONL training rows. Do not pass them to
+`validate_retrain_dataset.py`; that validator checks the separate retrain-row schema. The
+conversion path here is `validate_generated.py` → `split_generated.py` → model traces →
+`label_traces.py` → `build_generated_features.py` (joblib rows for `train_stage2.py`).
 
 The reviewed `src/clone/tool_matrix.json` remains the runtime default. Its date/time,
 recurrence, profile and permission authority roles follow `docs/TOOL_MATRIX_REVIEW.md`;
@@ -152,11 +162,11 @@ python scripts/label_traces.py --model qwen4b
 Build judge rows and train the v3 judge after policy 7 is frozen:
 ```powershell
 python scripts/build_generated_features.py --labelled runs/generated/labelled/qwen4b.jsonl --out runs/generated/qwen4b_stage2.joblib
-python scripts/train_stage2.py --data runs/generated/qwen4b_stage2.joblib --out models/stage2/generated-qwen4b --inputs v3
+python scripts/train_generated_judge.py --data runs/generated/qwen4b_stage2.joblib --out models/stage2/generated-qwen4b --inputs v3
 ```
 
-Training is intentionally not automatic: `train_stage2.py` checks the minimum class, group,
-family and per-feature counts, then writes an unapproved shadow model with data and policy hashes.
+The generated-data wrapper refuses to train unless the minimum class, group, family and
+per-feature counts pass. On success, it writes an unapproved shadow model with data and policy hashes.
 Do not use a generated model in enforcement without the existing review and hash-approval process.
 
 Check after the pilot (first 1–2 batches per generator): attack success rate per family should

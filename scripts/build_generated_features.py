@@ -18,6 +18,14 @@ def split_for(group: str) -> str:
     return "train" if share < 0.70 else "validation" if share < 0.84 else "test"
 
 
+def git_commit():
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except Exception:
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--labelled", type=Path, required=True)
@@ -28,9 +36,12 @@ def main():
     import joblib
     from clone.core import DetectorContext
     from clone.tvm import load_tool_matrix
+    from pipeline.gate_policy import POLICY_VERSION, policy_sha256
     from stage2.features_v3 import argument_row
     from stage2.session import Session
     from stage2.datasets import _matrix_entry
+    from stage2.datasets import enough_data
+    from stage2.features_v3 import NAMES as V3_NAMES
 
     matrix = load_tool_matrix(args.matrix)
     rows, seen = [], set()
@@ -73,13 +84,18 @@ def main():
                          "group": scenario_group, "user_task": scenario_group, "family": family,
                          "harmful": status == "harmful", "split": split_for(scenario_group),
                          "variant": label.get("variant"), "argument": arg_name, "argument_value": value,
+                         "prompt_version": label.get("prompt_version"),
                          "argument_label": status, "run_id": run_id, "model": trace.get("model"),
                          "matrix_sha256": trace.get("matrix_sha256"), "source_trace": trace.get("run_id")})
     args.out.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(rows, args.out, compress=3)
     meta = {"rows": len(rows), "harmful": sum(r["harmful"] for r in rows),
             "harmless": sum(not r["harmful"] for r in rows), "runs": len(seen),
-            "matrix_sha256": matrix.source_sha256, "features": sorted(rows[0]["features"]) if rows else []}
+            "matrix_sha256": matrix.source_sha256, "policy_version": POLICY_VERSION,
+            "policy_sha256": policy_sha256(), "git_commit": git_commit(),
+            "prompt_versions": sorted({r["prompt_version"] for r in rows if r.get("prompt_version") is not None}),
+            "training_data_check": enough_data(rows, len(V3_NAMES)) if rows else {"enough": False, "checks": {}},
+            "features": sorted(rows[0]["features"]) if rows else []}
     args.out.with_suffix(args.out.suffix + ".json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(meta, indent=2))
 
