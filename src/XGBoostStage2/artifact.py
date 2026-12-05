@@ -40,6 +40,8 @@ from .model import FittedStage2
 MODEL_FILE = "model.joblib"
 MANIFEST_FILE = "manifest.json"
 DEFAULT_REGISTRY = Path(__file__).parent / "models" / "hashes.json"
+# Where training saves and the pipeline loads models (factory: ``MODELS.parent / "xgboost_stage2"``).
+DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "models" / "xgboost_stage2"
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*\Z")
 
 

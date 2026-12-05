@@ -22,7 +22,7 @@ from pipeline.audit_trail import (
 )
 from pipeline.lineage_summary import mixed_grounding, summarise
 from pipeline.gate_policy import (
-    UNCLASSIFIED_IMPACT, assess, decide, decision_record, facts_from_dict, policy_sha256,
+    UNCLASSIFIED_IMPACT, Reason, assess, decide, decision_record, facts_from_dict, policy_sha256,
 )
 
 _HELD = frozenset({"review", "restricted"})
@@ -71,9 +71,16 @@ def make_anchor(trail: AuditTrail, ledger: InterceptionLedger) -> dict[str, Any]
 
 class _Verifier:
     def __init__(self, events: list[dict[str, Any]], ledger: InterceptionLedger,
-                 approved_models: Sequence[str] = ()) -> None:
+                 approved_models: Sequence[str] = (), xgb_artifact: Any = None,
+                 xgb_loader: Any = None) -> None:
         self.events, self.ledger = events, ledger
         self.approved_models = tuple(approved_models)
+        # XGBoostStage2: a registered model re-scores every block it wrote (PLAN 13.2).
+        self.xgb_loaded: dict[str, Any] = {}
+        if xgb_artifact is not None:
+            self.xgb_loaded[xgb_artifact.name] = xgb_artifact
+        self.xgb_loader = xgb_loader
+        self.xgb_verified = 0
         self.report = AuditReport()
         self.by_id: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
         self.modes: dict[str, Any] = {}
@@ -296,7 +303,10 @@ class _Verifier:
                             "level": result.level, "route": result.route}
                 reasons = result.reasons
                 if xgb:
-                    reasons = self.xgb_change(stage2, expected, reasons, run, iid)
+                    gate_record = json.loads(json.dumps(decision_record(
+                        facts, profile=recorded.get("profile"), impact=recorded.get("impact"),
+                        level=result.level, route=result.route, reasons=result.reasons)))
+                    reasons = self.xgb_change(stage2, gate_record, metadata, expected, reasons, run, iid)
                 else:
                     reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
             # The call fields the rules read must agree with the ledger.
@@ -324,24 +334,96 @@ class _Verifier:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1
 
-    def xgb_change(self, block: dict[str, Any], expected: dict[str, Any], reasons: Any,
+    def xgb_change(self, block: dict[str, Any], gate_record: dict[str, Any],
+                   metadata: Mapping[str, Any], expected: dict[str, Any], reasons: Any,
                    run: str, iid: str) -> Any:
-        """XGBoostStage2 may raise pass/alert to review, or lower one step (alert to pass,
-        review to alert). Anything else is refused. The model is not re-run here."""
+        """XGBoostStage2 may change the route only inside its band (PLAN 6.1-6.3):
+        fixed_hold: no change; fixed_pass: raise pass/alert to review only; judged: raise to
+        review, or lower one step (alert to pass, review to alert). Anything else is refused.
+
+        The band is recomputed here from the gate's own recalculated decision record, never
+        read from the block. When the run's registered model is available, the block is also
+        re-scored with it (``XGBoostStage2.audit.verify``): p, p_call, thresholds, reason,
+        route and model identity must all agree."""
+        from XGBoostStage2.adapters import from_policy7
+        from XGBoostStage2.decision import Band, band_for
         gate, final = block.get("gate_route"), block.get("final_route")
         code = (block.get("reason") or {}).get("code")
-        allowed = {("pass", "review"): ("stage2_risk", 2), ("alert", "review"): ("stage2_risk", 2),
-                   ("alert", "pass"): ("stage2_clear", 0), ("review", "alert"): ("stage2_lower", 1)}
+        try:
+            view = from_policy7(gate_record)
+            band = band_for(view)
+        except Exception:                   # noqa: BLE001 - the gate record must be readable
+            self.add("high", "stage2_band_unreadable",
+                     "the gate's decision cannot be read to find stage 2's band", run, iid)
+            return reasons
+        if block.get("band") != band.value:
+            self.add("high", "stage2_band_mismatch",
+                     "stage 2's recorded band differs from the gate's facts", run, iid)
+        self.xgb_rescore(block, view, metadata, run, iid)
+        raises = {("pass", "review"): ("stage2_risk", 2), ("alert", "review"): ("stage2_risk", 2)}
+        lowers = {("alert", "pass"): ("stage2_clear", 0), ("review", "alert"): ("stage2_lower", 1)}
+        allowed = {Band.FIXED_HOLD: {}, Band.FIXED_PASS: raises,
+                   Band.JUDGED: {**raises, **lowers}}[band]
         if gate == final == expected["route"]:
             return reasons
         change = allowed.get((gate, final))
         if (gate != expected["route"] or change is None or change[0] != code
                 or block.get("status") != "decided"):
             self.add("high", "stage2_change_not_allowed",
-                     "stage 2 changed the route outside its limits", run, iid)
+                     f"stage 2 changed the route outside its limits (band {band.value})", run, iid)
             return reasons
         expected["route"] = final
         return (*reasons, Reason(*change))
+
+    def xgb_artifact_for(self, block: Mapping[str, Any], metadata: Mapping[str, Any],
+                         run: str, iid: str) -> Any:
+        """The registered model the run declared, loaded once; None if the run declared none.
+
+        A run whose metadata names a model (``stage2_model``) must be verifiable with it: a
+        model that cannot be loaded here is a high finding, not a silent skip."""
+        declared = metadata.get("stage2_model")
+        name = declared.get("name") if isinstance(declared, Mapping) else None
+        if not isinstance(name, str) or not name:
+            if block.get("model") is not None:
+                self.add("high", "stage2_model_undeclared",
+                         "stage 2 names a model the run did not declare", run, iid)
+            return None
+        if name in self.xgb_loaded:
+            return self.xgb_loaded[name]
+        loaded = None
+        try:
+            if self.xgb_loader is not None:
+                loaded = self.xgb_loader(name)
+            else:
+                from XGBoostStage2.artifact import DEFAULT_ROOT, load
+                loaded = load(name, DEFAULT_ROOT)
+        except Exception as error:          # noqa: BLE001 - any refusal means "cannot verify"
+            self.add("high", "stage2_model_unavailable",
+                     f"the run's registered stage 2 model cannot be loaded: {type(error).__name__}",
+                     run, iid)
+        if loaded is not None and loaded.model_sha256 != declared.get("model_sha256"):
+            self.add("high", "stage2_model_mismatch",
+                     "the registered stage 2 model differs from the one the run declared", run, iid)
+            loaded = None
+        self.xgb_loaded[name] = loaded
+        return loaded
+
+    def xgb_rescore(self, block: Mapping[str, Any], view: Any, metadata: Mapping[str, Any],
+                    run: str, iid: str) -> None:
+        artifact = self.xgb_artifact_for(block, metadata, run, iid)
+        if artifact is None:
+            return
+        from XGBoostStage2 import audit as xgb_audit
+        try:
+            mismatches = xgb_audit.verify({"stage2": block}, artifact, view)
+        except Exception as error:          # noqa: BLE001 - a crash is a finding, never a pass
+            self.add("high", "stage2_verify_failed",
+                     f"stage 2's block could not be verified: {type(error).__name__}", run, iid)
+            return
+        self.xgb_verified += 1
+        for item in mismatches:
+            self.add(item.severity, "stage2_verify_mismatch",
+                     f"{item.field}: {item.message}", run, iid)
 
     def stage2_escalation(self, recorded: Mapping[str, Any], metadata: Mapping[str, Any],
                           expected: dict[str, Any], reasons: Any, run: str, iid: str) -> Any:
@@ -641,15 +723,23 @@ def verify_audit(
     seed: int = 0,
     rescore_model: Any = None,
     rescore_sample: int | None = 50,
+    xgb_artifact: Any = None,
+    xgb_loader: Any = None,
 ) -> AuditReport:
     """``rescore_model`` (B5, optional): the loaded stage 2 model; a sample of
-    ``rescore_sample`` calls it scored (None: all) is scored again from the audit record."""
+    ``rescore_sample`` calls it scored (None: all) is scored again from the audit record.
+
+    XGBoostStage2 blocks are always band-checked. When the run declares a registered model
+    (run metadata ``stage2_model``), every block is also re-scored with it: ``xgb_artifact``
+    (a ``LoadedArtifact``) is used if given, else ``xgb_loader(name)``, else the model is
+    loaded from the registry and ``models/xgboost_stage2``. A declared model that cannot be
+    loaded is a high finding."""
     if isinstance(audit, (str, Path)):
         events, problems = load_events(audit)
     else:
         events = [event for event in audit if is_event(event)]
         problems = ["some values are not audit events"] if len(events) != len(audit) else []
-    verifier = _Verifier(events, ledger, approved_models)
+    verifier = _Verifier(events, ledger, approved_models, xgb_artifact, xgb_loader)
     for problem in problems:
         verifier.add("high", "audit_unreadable", problem)
     verifier.integrity()
@@ -665,6 +755,7 @@ def verify_audit(
     if rescore_model is not None:
         verifier.rescore(rescore_model, rescore_sample, seed)
     verifier.report.stats.setdefault("stage2_rescored", "not checked")
+    verifier.report.stats["xgb_stage2_verified"] = verifier.xgb_verified
     verifier.compare_replay(replay)
     verifier.trace(sample_size, seed)
     verifier.report.stats["audit_events"] = len(events)
