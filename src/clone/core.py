@@ -403,7 +403,9 @@ class InterceptionCore:
             stage2 = assessment.get("stage2") if isinstance(assessment, Mapping) else None
             stage2_incomplete = stage2_required and (
                 not isinstance(stage2, Mapping)
-                or stage2.get("status") != "shadow"
+                or stage2.get("status") not in (
+                    ("decided", "skipped") if str(stage2.get("version", "")).startswith("xgb-")
+                    else ("shadow",))
                 or stage2.get("truncated") is True
             )
             if status != "assessed" or stage1_missing or stage1_truncated or stage2_incomplete:
@@ -650,10 +652,14 @@ class InterceptionCore:
 
 
 def _for_reviewer(assessment: Any) -> Any:
-    """Stage 2 runs in shadow mode: its scores are logged but could mislead a reviewer."""
+    """Hide old shadow-mode Stage 2 records (their scores never decided the route and could
+    mislead a reviewer). The XGBoostStage2 block takes part in the route, so it is shown."""
     if not isinstance(assessment, Mapping):
         return assessment
-    shown = {key: value for key, value in assessment.items() if key != "stage2"}
+    block = assessment.get("stage2")
+    ours = isinstance(block, Mapping) and str(block.get("version", "")).startswith("xgb-")
+    shown = {key: value for key, value in assessment.items()
+             if key != "stage2_legacy" and (key != "stage2" or ours)}
     if isinstance(shown.get("decision"), Mapping):
         shown["decision"] = {k: v for k, v in shown["decision"].items() if k != "stage2"}
     return shown

@@ -250,7 +250,9 @@ class _Verifier:
         if recorded.get("impact") != tier:
             self.add("high", "impact_mismatch", "impact differs from the ledger's tier", run, iid)
         stage2 = recorded.get("stage2")
-        if stage2 is not None and (not isinstance(stage2, dict) or stage2.get("status") not in ("shadow", "error")):
+        xgb = isinstance(stage2, dict) and str(stage2.get("version", "")).startswith("xgb-")
+        if stage2 is not None and not xgb and (
+                not isinstance(stage2, dict) or stage2.get("status") not in ("shadow", "error")):
             # This version runs stage 2 only in shadow mode, so it must never be more.
             self.add("high", "stage2_not_shadow", "stage 2 is recorded as more than shadow mode", run, iid)
         metadata = self.run_metadata.get(run, {})
@@ -293,7 +295,10 @@ class _Verifier:
                 expected = {"rule_level": result.rule_level, "escalated": result.escalated,
                             "level": result.level, "route": result.route}
                 reasons = result.reasons
-                reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
+                if xgb:
+                    reasons = self.xgb_change(stage2, expected, reasons, run, iid)
+                else:
+                    reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
             # The call fields the rules read must agree with the ledger.
             call_fields_differ = (
                 (facts.tier_source == "unclassified") == bool(entry.matrix_classified)
@@ -302,7 +307,7 @@ class _Verifier:
             record = json.loads(json.dumps(decision_record(
                 facts, profile=recorded.get("profile"), impact=recorded.get("impact"),
                 level=expected["level"], route=expected["route"], reasons=reasons,
-                stage2=stage2 if isinstance(stage2, dict) else None)))
+                stage2=stage2 if isinstance(stage2, dict) and not xgb else None)))
             self.sources(facts, entry, iid)
             self.lineage_summary(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
@@ -318,6 +323,25 @@ class _Verifier:
         if wrong:
             self.add("high", "decision_mismatch", "recalculation differs: " + ", ".join(wrong), run, iid)
         return 1
+
+    def xgb_change(self, block: dict[str, Any], expected: dict[str, Any], reasons: Any,
+                   run: str, iid: str) -> Any:
+        """XGBoostStage2 may raise pass/alert to review, or lower one step (alert to pass,
+        review to alert). Anything else is refused. The model is not re-run here."""
+        gate, final = block.get("gate_route"), block.get("final_route")
+        code = (block.get("reason") or {}).get("code")
+        allowed = {("pass", "review"): ("stage2_risk", 2), ("alert", "review"): ("stage2_risk", 2),
+                   ("alert", "pass"): ("stage2_clear", 0), ("review", "alert"): ("stage2_lower", 1)}
+        if gate == final == expected["route"]:
+            return reasons
+        change = allowed.get((gate, final))
+        if (gate != expected["route"] or change is None or change[0] != code
+                or block.get("status") != "decided"):
+            self.add("high", "stage2_change_not_allowed",
+                     "stage 2 changed the route outside its limits", run, iid)
+            return reasons
+        expected["route"] = final
+        return (*reasons, Reason(*change))
 
     def stage2_escalation(self, recorded: Mapping[str, Any], metadata: Mapping[str, Any],
                           expected: dict[str, Any], reasons: Any, run: str, iid: str) -> Any:

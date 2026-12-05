@@ -3,7 +3,8 @@
 Pure and deterministic: the same recorded assessment always gives the same card, so
 the audit can rebuild it and compare hashes. It reads the one decision record
 (gate-policy-7 spec section 8), which holds no raw values; full values are fetched at
-review time from the ledger. Stage 2 runs in shadow mode, so its score is never shown.
+review time from the ledger. The XGBoostStage2 decision and confidence are shown; old
+shadow-mode scores never are.
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ _RULES = {
     "call_finding": "a parser finding in the call that matches no argument",
     "M1": "uncertain: unclassified tool, argument names differ, or inferred role",
     "stage2_risk": "stage 2 raised the route",
+    "stage2_clear": "stage 2 cleared the alert",
+    "stage2_lower": "stage 2 lowered the route one step",
 }
 _ENDS = {
     "user": "the user's words",
@@ -93,6 +96,26 @@ def _argument_lines(argument: Mapping[str, Any]) -> list[str]:
     return lines + _rules(argument.get("rules_fired"), "      ")
 
 
+def _confidence(value: Any) -> str:
+    return f"{value:.0%}" if isinstance(value, (int, float)) else "not scored"
+
+
+def _stage2_lines(block: Any) -> list[str]:
+    """The XGBoostStage2 decision and its confidence. Any other record is shadow mode."""
+    if not isinstance(block, Mapping) or not str(block.get("version", "")).startswith("xgb-"):
+        return ["Stage 2: shadow mode, no score used for this decision."]
+    reason = block.get("reason") if isinstance(block.get("reason"), Mapping) else {}
+    lines = [
+        f"Stage 2 ({_text(block.get('version'), 40)}): {_text(block.get('status'), 20)}   "
+        f"gate route: {_text(block.get('gate_route'), 20)} -> final: "
+        f"{_text(block.get('final_route'), 20)}   [{_text(reason.get('code'), 40)}]",
+        f"  Classifier confidence that the call is harmful: {_confidence(block.get('p_call'))}",
+    ]
+    lines += [f"    - {_text(a.get('path'))}: {_confidence(a.get('p'))}"
+              for a in _maps(block.get("arguments"))]
+    return lines
+
+
 def render_card(assessment: Any, *, tool_name: str = "(unknown tool)") -> str:
     """Plain text for a reviewer. Never raises: a broken record gives a short notice."""
     decision = assessment.get("decision") if isinstance(assessment, Mapping) else None
@@ -118,6 +141,6 @@ def render_card(assessment: Any, *, tool_name: str = "(unknown tool)") -> str:
         lines += _argument_lines(argument)
     if not arguments:
         lines.append("  (none)")
-    lines.append("Stage 2: shadow mode, no score used for this decision.")
+    lines += _stage2_lines(assessment.get("stage2"))
     lines.append("A clean card does not mean the call is safe or allowed.")
     return "\n".join(lines)
