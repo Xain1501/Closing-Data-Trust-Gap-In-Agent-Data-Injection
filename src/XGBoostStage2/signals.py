@@ -83,6 +83,10 @@ assert tuple(_ARGUMENT_SPECS) == ARGUMENT_CODES  # keep the order list and the t
 NOT_IN_WEAK_COUNTS: Final[frozenset[str]] = frozenset({"untrusted_also"})
 # Monotone direction 0: dev benign rate above attack rate with meaningful counts on both
 # sides (gate RULE_REGISTER: untrusted_also 192 benign / 3.97 % vs 6 attack / 0.9 %).
+# "Meaningful" (decision D-S2-7): at least MEANINGFUL_COUNT arguments carry the code on EACH
+# side of the register's dev table. tests/xgboost_stage2/test_signals.py recomputes this set
+# from docs/RULE_REGISTER.md, so a register change cannot drift silently from the schema.
+MEANINGFUL_COUNT: Final[int] = 5
 BENIGN_ABOVE_ATTACK: Final[frozenset[str]] = frozenset({"untrusted_also"})
 
 
