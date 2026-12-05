@@ -18,10 +18,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def assessment(kind, impact, source=None):
     if kind == "restricted":
-        sources = (SourceFact(source, "EXTERNAL", "whole_field", forgery=True),)
-        facts = EvidenceFacts((ArgumentFact("$.recipient", "EXTERNAL_LINK", sources),))
+        # gate-policy-7: a strong signal on an external source is R1 (level 3, restricted at 10)
+        sources = (SourceFact(source, "EXTERNAL", "whole_field", flags=("forgery",)),)
+        facts = EvidenceFacts((ArgumentFact("$.recipient", "EXTERNAL_LINK", sources=sources),))
     elif kind == "review":
-        facts = EvidenceFacts((ArgumentFact("$.recipient", "UNLINKED"),), call_findings=1)
+        # gate-policy-7: an uninspected result (parse limit) is C1 (level 2, review at 5 and 10)
+        facts = EvidenceFacts((ArgumentFact("$.recipient", "USER_MATCH"),), parse_health="limit")
     else:
         facts = EvidenceFacts((ArgumentFact("$.recipient", "USER_MATCH"),))
     d = decide(facts, impact)
@@ -217,8 +219,8 @@ def test_t2_10c_denial_records_are_counted_separately():
     ("impact", 1, "impact_mismatch"), ("policy_sha256", "f" * 64, "policy_mismatch"),
     ("facts", {}, "decision_unreadable"), ("profile", "loose", "decision_unreadable"),
     ("reasons", [], "decision_mismatch"),
-    # A trial reason that the facts do not support (rule A, logged only).
-    ("logged_reasons", [{"code": "flagged_on_path", "level": 2, "path": "$.recipient"}], "decision_mismatch"),
+    # (The "logged_reasons" trial-rule case was removed: gate-policy-7 dropped path_reasons
+    # and the trial reasons, so the assessment no longer has that field.)
 ])
 def test_t2_11_changed_decisions_are_found_even_after_a_rebuild(field, value, code):
     w = good(); events = copy.deepcopy(w.trail.events)
