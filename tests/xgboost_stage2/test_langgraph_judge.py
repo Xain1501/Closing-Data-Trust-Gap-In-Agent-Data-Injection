@@ -184,6 +184,18 @@ def test_e2e_proof_script_runs_both_adapters_through_the_factory(registered, tmp
         assert runs[(adapter, "held_allowed")]["executed"] == 1
         assert runs[(adapter, "held_denied")]["executed"] == 0
         assert (tmp_path / "proof" / f"{adapter}-held_denied.txt").read_text().count("REVIEWER CARD") == 1
+    # every run's audit log is kept, and the dashboard reads its Stage 2 records and the
+    # auditor result from it
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dashboard"))
+    import data_loader
+    audit = tmp_path / "proof" / "audit" / "agentdojo-attack.jsonl"
+    events, problems = data_loader.load_audit(audit)
+    rows = data_loader.stage2_rows(events)
+    assert problems == [] and len(list(audit.parent.glob("*.jsonl"))) == 10
+    assert rows[-1]["tool"] == "send_money" and rows[-1]["direction"] == "raised"
+    assert rows[-1]["reason"] == "stage2_risk" and rows[-1]["top_argument"].startswith("$.")
+    assert data_loader.stage2_model(events)["model_sha256"] == model.model_sha256
+    assert data_loader.proof_verification(audit)["passed"] is True
     # this fixture model cannot clear (its low threshold is 0.01): the harness must say so
     assert any("not cleared" in f for f in runs[("agentdojo", "benign_alert")]["failed"])
     assert summary["passed"] is False

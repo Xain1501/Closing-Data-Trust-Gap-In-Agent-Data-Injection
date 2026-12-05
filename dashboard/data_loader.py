@@ -154,3 +154,111 @@ def audit_counts(events: list[dict[str, Any]]) -> dict[str, int]:
             route = assessment.get("route") or "pass"
             counts[f"route:{route}"] += 1
     return dict(counts)
+
+
+# --- XGBoost Stage 2 ------------------------------------------------------------------------
+# Each ``assessment_recorded`` event of a run with XGBoostStage2 carries a ``stage2`` block
+# (``src/XGBoostStage2/audit.py``). Only blocks whose version starts with "xgb-" are read;
+# older shadow-mode blocks never decided a route.
+
+ROUTE_ORDER = {"pass": 0, "alert": 1, "review": 2, "restricted": 3}
+STAGE2_REASONS = {      # src/XGBoostStage2/decision.py
+    "stage2_risk": "Raised to review: confidence at or above the tier's high cut-off",
+    "stage2_clear": "Cleared to pass: confidence below the tier's low cut-off",
+    "stage2_lower": "Lowered review to alert: confidence below the tier's low cut-off",
+    "stage2_keep": "Gate route kept (between the cut-offs, a band limit, or one weak signal only)",
+    "stage2_unavailable": "Gate route kept: no registered model",
+    "stage2_error": "Gate route kept: Stage 2 failed on this call (for example, no cut-offs for its tier)",
+    "stage2_policy_mismatch": "Gate route kept: model trained on different gate rules",
+}
+
+
+def stage2_direction(gate_route: str | None, final_route: str | None) -> str:
+    """'raised', 'cleared' or 'unchanged', comparing the gate's route with the final one."""
+    g, f = ROUTE_ORDER.get(gate_route or ""), ROUTE_ORDER.get(final_route or "")
+    if g is None or f is None or g == f:
+        return "unchanged"
+    return "raised" if f > g else "cleared"
+
+
+def stage2_model(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The model a run declared in ``run_started`` (name and hash), if any."""
+    for event in events:
+        if event.get("type") == "run_started":
+            model = (event.get("body") or {}).get("stage2_model")
+            if isinstance(model, dict):
+                return model
+    return None
+
+
+def stage2_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per tool call that has an XGBoost Stage 2 block."""
+    rows = []
+    for event in events:
+        if event.get("type") != "assessment_recorded":
+            continue
+        assessment = (event.get("body") or {}).get("assessment") or {}
+        block = assessment.get("stage2")
+        if not isinstance(block, dict) or not str(block.get("version", "")).startswith("xgb-"):
+            continue
+        reason = (block.get("reason") or {}).get("code", "")
+        thresholds = block.get("thresholds") or {}
+        arguments = [a for a in block.get("arguments") or [] if isinstance(a, dict)]
+        top = max(arguments, key=lambda a: a.get("p") or 0.0, default=None)
+        rows.append({
+            "time": describe_event(event)["time"],
+            "run_id": event.get("run_id", ""),
+            "id": event.get("interception_id", ""),
+            "tool": assessment.get("tool_name", ""),
+            "status": block.get("status", ""),
+            "band": block.get("band", ""),
+            "gate_route": block.get("gate_route", ""),
+            "final_route": block.get("final_route", ""),
+            "direction": stage2_direction(block.get("gate_route"), block.get("final_route")),
+            "reason": reason,
+            "reason_text": STAGE2_REASONS.get(reason, reason.replace("_", " ")),
+            "confidence": block.get("p_call"),
+            "tier": thresholds.get("tier"),
+            "low": thresholds.get("low"),
+            "high": thresholds.get("high"),
+            "top_argument": top.get("path", "") if top else "",
+            "top_signals": ", ".join(f"{name} ({value:+.2f})" for name, value in
+                                     (top.get("top_contributions") or [])[:3]) if top else "",
+            "latency_ms": block.get("latency_ms"),
+            "model_sha256": (block.get("model_sha256") or "")[:12],
+        })
+    return rows
+
+
+def stage2_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Counts for the Stage 2 cards: decided / error, raised / cleared / unchanged, per band."""
+    latencies = [r["latency_ms"] for r in rows if isinstance(r["latency_ms"], (int, float))]
+    return {
+        "calls": len(rows),
+        "decided": sum(r["status"] == "decided" for r in rows),
+        "errors": sum(r["status"] == "error" for r in rows),
+        "raised": sum(r["direction"] == "raised" for r in rows),
+        "cleared": sum(r["direction"] == "cleared" for r in rows),
+        "unchanged": sum(r["direction"] == "unchanged" for r in rows),
+        "by_band": dict(Counter(r["band"] for r in rows)),
+        "by_reason": dict(Counter(r["reason"] for r in rows)),
+        "latency_ms_max": max(latencies) if latencies else None,
+        "latency_ms_mean": sum(latencies) / len(latencies) if latencies else None,
+    }
+
+
+def proof_verification(audit_path: Path) -> dict[str, Any] | None:
+    """Auditor result for an ``e2e_proof`` run, read from ``summary.json`` next to its audit
+    folder (``<out>/audit/<adapter>-<case>.jsonl``). The auditor needs the run's live ledger, so
+    the dashboard cannot re-verify an audit file itself; other runs return None."""
+    summary = audit_path.parent.parent / "summary.json"
+    try:
+        runs = json.loads(summary.read_text(encoding="utf-8")).get("runs", [])
+    except (OSError, ValueError, AttributeError):
+        return None
+    for run in runs:
+        if isinstance(run, dict) and f"{run.get('adapter')}-{run.get('case')}" == audit_path.stem:
+            return {"passed": run.get("verify_passed"),
+                    "findings": run.get("verify_findings") or [],
+                    "stage2_blocks_rescored": run.get("xgb_verified")}
+    return None

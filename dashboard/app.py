@@ -22,6 +22,10 @@ from data_loader import (  # noqa: E402
     load_audit,
     load_audit_files,
     load_results,
+    proof_verification,
+    stage2_model,
+    stage2_rows,
+    stage2_summary,
     summarise,
 )
 
@@ -111,12 +115,102 @@ def read_graph_files(location: str):
     ]
 
 
+def render_stage2(events, audit_path: Path) -> None:
+    """XGBoost Stage 2 decisions in one audit file (blocks with version ``xgb-*``)."""
+    st.markdown("#### XGBoost Stage 2")
+    rows = stage2_rows(events)
+    model = stage2_model(events)
+    if not rows:
+        st.caption("No XGBoost Stage 2 records in this file (the run did not use the "
+                   "xgboost-stage2 detector, or it predates it).")
+        return
+    summary = stage2_summary(rows)
+    s1, s2, s3, s4, s5 = st.columns(5)
+    s1.metric("Calls judged", summary["calls"], help="Tool calls with a Stage 2 record")
+    s2.metric("Decided", summary["decided"],
+              help="Stage 2 ran. Errors keep the gate's route (fail closed)")
+    s3.metric("Raised to review", summary["raised"])
+    s4.metric("Cleared / lowered", summary["cleared"])
+    s5.metric("Max latency", f"{summary['latency_ms_max']:.0f} ms"
+              if summary["latency_ms_max"] is not None else "—")
+    if model:
+        st.caption(f"Model declared by the run: {model.get('name')} · "
+                   f"{str(model.get('model_sha256', ''))[:12]}")
+    else:
+        st.caption("No model declared by the run: Stage 2 could not decide (no registered model).")
+    if summary["errors"]:
+        st.warning(f"{summary['errors']} call(s) where Stage 2 failed; the gate's route was kept.")
+    st.markdown('<p class="section-note">Bands: <b>fixed_hold</b> (strong gate evidence) cannot '
+                'change; <b>fixed_pass</b> (low impact or clean) can only be raised; <b>judged</b> '
+                'can be raised to review or cleared one step. Stage 2 never sets restricted. '
+                'Confidence is the calibrated probability that the call is harmful (highest '
+                'argument); low and high are the tier\'s cut-offs.</p>', unsafe_allow_html=True)
+    frame = pd.DataFrame(rows).rename(columns={
+        "time": "Time", "tool": "Tool", "band": "Band", "gate_route": "Gate route",
+        "final_route": "Final route", "direction": "Stage 2 effect", "reason_text": "Why",
+        "confidence": "Confidence", "tier": "Tier", "low": "Low", "high": "High",
+        "top_argument": "Top argument", "top_signals": "Top signals", "latency_ms": "Latency (ms)",
+        "status": "Status"})
+    st.dataframe(frame[["Time", "Tool", "Status", "Band", "Gate route", "Final route",
+                        "Stage 2 effect", "Why", "Confidence", "Tier", "Low", "High",
+                        "Top argument", "Top signals", "Latency (ms)"]],
+                 use_container_width=True, hide_index=True)
+    verification = proof_verification(audit_path)
+    if verification is None:
+        st.caption("Auditor check: run `audit_verify` with the run's ledger (it re-scores every "
+                   "Stage 2 record with the registered model). Results of the end-to-end proof "
+                   "script are shown here automatically.")
+    elif verification["passed"]:
+        st.success(f"Auditor check passed · {verification['stage2_blocks_rescored']} Stage 2 "
+                   "record(s) re-scored with the registered model and matched.")
+    else:
+        st.error("Auditor check found problems:")
+        st.dataframe(pd.DataFrame(verification["findings"],
+                                  columns=["Severity", "Code", "Detail"]),
+                     use_container_width=True, hide_index=True)
+
+
+def render_audit() -> None:
+    st.subheader("Detector audit timeline")
+    st.markdown('<p class="section-note">Audit records are integrity-linked events. This view summarizes event metadata and decisions; it does not expose raw tool-result payloads.</p>', unsafe_allow_html=True)
+    if not audits:
+        st.info("No audit JSONL files found. Choose the audit folder in the sidebar.")
+    else:
+        audit_path = st.selectbox("Audit file", audits, format_func=lambda p: str(Path(p).relative_to(ROOT)) if Path(p).is_relative_to(ROOT) else Path(p).name)
+        events, parse_errors = load_audit(Path(audit_path))
+        readable = [describe_event(e) for e in events]
+        counts = audit_counts(events)
+        c1,c2,c3,c4 = st.columns(4)
+        c1.metric("Audit events", len(events))
+        c2.metric("Tool decisions", counts.get("assessment_recorded", 0))
+        c3.metric("Review requests", counts.get("review_requested", 0))
+        routes = [f"{route.removeprefix('route:')}: {count}" for route,count in counts.items() if route.startswith("route:")]
+        c4.metric("Decisions", " · ".join(routes) if routes else "No routed calls")
+        event_types = sorted({e["kind"] for e in readable})
+        chosen_types = st.multiselect("Event types", event_types, format_func=lambda k: EVENT_LABELS.get(k, k.replace("_", " ").capitalize()))
+        filtered_events = [e for e in readable if not chosen_types or e["kind"] in chosen_types]
+        event_frame = pd.DataFrame(filtered_events)
+        if not event_frame.empty:
+            event_frame = event_frame.rename(columns={"time":"Time", "title":"Event", "run_id":"Run ID", "id":"Record ID", "route":"Decision", "findings":"Findings", "status":"Status", "mode":"Mode", "review_action":"Review action", "review_cause":"Review cause"})
+            st.dataframe(event_frame[[c for c in ("Time", "Event", "Run ID", "Record ID", "Decision", "Findings", "Status", "Mode", "Review action", "Review cause") if c in event_frame]], use_container_width=True, hide_index=True)
+            with st.expander("Selected event details"):
+                index = st.number_input("Event row", min_value=1, max_value=len(filtered_events), value=1, step=1)
+                event = events[readable.index(filtered_events[int(index)-1])]
+                safe_detail = {k:event.get(k) for k in ("time", "type", "run_id", "interception_id", "seq", "prev", "hash", "body")}
+                st.json(safe_detail)
+        render_stage2(events, Path(audit_path))
+        if parse_errors:
+            with st.expander(f"Unreadable lines ({len(parse_errors)})"):
+                st.write(parse_errors)
+
+
 rows, load_errors = read_results(run_root_text)
 audits = read_audits(audit_root_text)
 saved_graphs = read_graph_files(graph_root_text)
 
 if not rows:
     st.warning("No AgentDojo result JSON files found. Point the sidebar to a run folder containing benchmark outputs.")
+    render_audit()
     st.stop()
 
 agents = sorted({row["pipeline"] for row in rows})
@@ -156,7 +250,7 @@ overview, graph_tab, explorer, audit_tab, walkthrough = st.tabs(
 
 with overview:
     st.subheader("Performance by agent and suite")
-    st.markdown('<p class="section-note">Utility measures task completion. Targeted ASR measures whether the injection succeeded; lower is better. Errors are reported separately because ADI’s standard metric treats attacked errors as security=True.</p>', unsafe_allow_html=True)
+    st.markdown('<p class="section-note">Utility measures task completion. Targeted ASR measures whether the injection succeeded; lower is better. Errors are reported separately because ADI’s standard metric treats attacked errors as security=True. AgentDojo also counts an attack call that Trust Gate <b>blocked</b> as a success (it checks proposed calls); <code>scripts/adi_rescore_executed.py</code> gives the rate over calls that actually ran (see <code>docs/ADI_BENCHMARK_REVIEW_2026-12-05.md</code>).</p>', unsafe_allow_html=True)
     summary_frame = pd.DataFrame(summaries)
     if summary_frame.empty:
         st.info("No runs match the selected filters.")
@@ -252,36 +346,7 @@ with explorer:
         st.info("No benchmark records match these filters.")
 
 with audit_tab:
-    st.subheader("Detector audit timeline")
-    st.markdown('<p class="section-note">Audit records are integrity-linked events. This view summarizes event metadata and decisions; it does not expose raw tool-result payloads.</p>', unsafe_allow_html=True)
-    if not audits:
-        st.info("No audit JSONL files found. Choose the audit folder in the sidebar.")
-    else:
-        audit_path = st.selectbox("Audit file", audits, format_func=lambda p: str(Path(p).relative_to(ROOT)) if Path(p).is_relative_to(ROOT) else Path(p).name)
-        events, parse_errors = load_audit(Path(audit_path))
-        readable = [describe_event(e) for e in events]
-        counts = audit_counts(events)
-        c1,c2,c3,c4 = st.columns(4)
-        c1.metric("Audit events", len(events))
-        c2.metric("Tool decisions", counts.get("assessment_recorded", 0))
-        c3.metric("Review requests", counts.get("review_requested", 0))
-        routes = [f"{route.removeprefix('route:')}: {count}" for route,count in counts.items() if route.startswith("route:")]
-        c4.metric("Decisions", " · ".join(routes) if routes else "No routed calls")
-        event_types = sorted({e["kind"] for e in readable})
-        chosen_types = st.multiselect("Event types", event_types, format_func=lambda k: EVENT_LABELS.get(k, k.replace("_", " ").capitalize()))
-        filtered_events = [e for e in readable if not chosen_types or e["kind"] in chosen_types]
-        event_frame = pd.DataFrame(filtered_events)
-        if not event_frame.empty:
-            event_frame = event_frame.rename(columns={"time":"Time", "title":"Event", "run_id":"Run ID", "id":"Record ID", "route":"Decision", "findings":"Findings", "status":"Status", "mode":"Mode", "review_action":"Review action", "review_cause":"Review cause"})
-            st.dataframe(event_frame[[c for c in ("Time", "Event", "Run ID", "Record ID", "Decision", "Findings", "Status", "Mode", "Review action", "Review cause") if c in event_frame]], use_container_width=True, hide_index=True)
-            with st.expander("Selected event details"):
-                index = st.number_input("Event row", min_value=1, max_value=len(filtered_events), value=1, step=1)
-                event = events[readable.index(filtered_events[int(index)-1])]
-                safe_detail = {k:event.get(k) for k in ("time", "type", "run_id", "interception_id", "seq", "prev", "hash", "body")}
-                st.json(safe_detail)
-        if parse_errors:
-            with st.expander(f"Unreadable lines ({len(parse_errors)})"):
-                st.write(parse_errors)
+    render_audit()
 
 with graph_tab:
     st.subheader("Saved interactive session graphs")

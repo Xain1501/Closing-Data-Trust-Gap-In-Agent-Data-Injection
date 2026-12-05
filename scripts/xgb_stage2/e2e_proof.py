@@ -16,7 +16,8 @@ production, enforce mode, scripted model (no LLM):
 
 For each run: gate and final route, Stage 2 reason and p, the reviewer card, the audit event
 types, ``audit_verify`` (anchor + re-scoring with the registered model) and latency against
-``detector_timeout_s``. Writes ``summary.json`` and one ``<adapter>-<case>.txt`` per run; exit
+``detector_timeout_s``. Writes ``summary.json``, one ``<adapter>-<case>.txt`` per run and each run's
+audit log as ``audit/<adapter>-<case>.jsonl`` (viewable in the dashboard); exit
 code 1 if any expectation fails. Refuses to run without a registered model or with a short
 ``GATE_AUDIT_KEY`` (value references must match across runs).
 """
@@ -196,6 +197,11 @@ def run_proof(out: Path, *, model_root: Path | None = None, xgb_loader: Callable
                 else:
                     trail, ledger, executed = _langgraph(case, reviewer, model_root, Path(tmp))
             events = trail.events
+            # Keep each run's audit log (one JSON event per line, the audit trail's own format)
+            # so the dashboard can show it: ``dashboard/app.py`` -> Audit trail -> Stage 2.
+            (out / "audit").mkdir(exist_ok=True)
+            (out / "audit" / f"{adapter}-{name}.jsonl").write_text(
+                "".join(json.dumps(e, sort_keys=True) + "\n" for e in events), encoding="utf-8")
             report = verify_audit(events, ledger, expected_runs=sorted({e["run_id"] for e in events}),
                                   anchor=make_anchor(trail, ledger), xgb_loader=xgb_loader)
             assessments = [e["body"]["assessment"] for e in events if e["type"] == "assessment_recorded"]
