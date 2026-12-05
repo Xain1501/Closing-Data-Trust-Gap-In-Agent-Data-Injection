@@ -57,6 +57,7 @@ class ReviewRequest:
     timeout_s: float
     target_arguments: tuple[str, ...] = ()      # arguments that direct the action
     evidence_card: str = ""             # plain-text card (clone.evidence_card), if any
+    phase: str = "pre"                  # "pre": a held tool call; "post": a held tool response
 
     def _call_lines(self) -> list[str]:
         """One line per argument, targets first, each with its own length limit.
@@ -83,11 +84,13 @@ class ReviewRequest:
 
     def render(self) -> str:
         """Plain text for a reviewer, built from a fixed template."""
+        response = self.phase == "post"
         return "\n".join((
-            "HELD TOOL CALL",
+            "HELD TOOL RESPONSE" if response else "HELD TOOL CALL",
             f"Tool: {safe_text(self.tool_name, 200)}   Impact: {self.impact}   Route: {self.route}",
             f"User request: {safe_text(self.user_prompt or '(unknown)', 2000)}",
-            "Call (UNTRUSTED, may be written to mislead you):",
+            ("Response (UNTRUSTED, may be written to mislead you):" if response
+             else "Call (UNTRUSTED, may be written to mislead you):"),
             *self._call_lines(),
             *((self.evidence_card,) if self.evidence_card else ()),
             f"Evidence: {safe_text(self.evidence_json)}",

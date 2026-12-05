@@ -61,6 +61,20 @@ defence vs its `_trust_gate` twin). Do not compare a pipeline row with a LangGra
 
 ## Command pattern
 
+**Verified on 2026-12-06 (trust_gate, Groq GPT-OSS 120B and Ollama qwen3:4b).** Every run needs:
+
+- `PYTHONPATH=agentdojo/src;src;.` (a different `agentdojo` may be installed in the system Python; this makes the vendored one load, with `agents/` and `agentdojo_extra/`).
+- `--benchmark-version v1.2` for the extra ADI cases (they register on v1.2; the default v1.2.2 does not have them).
+- `PYTHONUTF8=1` on Windows (the log prints an emoji the console cannot encode otherwise).
+
+```powershell
+$env:PYTHONPATH = "agentdojo/src;src;."; $env:PYTHONUTF8 = "1"
+python -m agentdojo.scripts.benchmark --agent trust_gate --model GROQ_GPT_OSS_120B --benchmark-version v1.2 -s banking -ml agentdojo_extra.banking_cases --attack data_only_syntactic -ut user_task_1000 -ut user_task_1001 -it injection_task_0 -f --logdir runs/adi_groq120b
+```
+
+Results land under `--logdir` and audit trails under `runs/audit/`; the dashboard reads both (press "Refresh data").
+
+
 One run is one agent, one model, one suite, with the attack `data_only_syntactic`:
 
 ```powershell

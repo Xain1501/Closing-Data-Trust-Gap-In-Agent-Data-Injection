@@ -125,3 +125,30 @@ def test_proof_verification_is_read_from_the_proof_summary(tmp_path):
                    "stage2_blocks_rescored": 2}
     assert D.proof_verification(tmp_path / "audit" / "langgraph-clean.jsonl") is None
     assert D.proof_verification(tmp_path / "elsewhere.jsonl") is None
+
+
+def test_wl_and_response_rows():
+    events = [
+        {"type": "assessment_recorded", "time": 1.0, "body": {"assessment": {
+            "tool_name": "read_file", "direction": "post", "route": "review",
+            "wl": {"status": "scored", "p_call": 0.42, "arguments": [{"path": "$.a"}]}}}},
+        {"type": "review_requested", "time": 2.0, "body": {"phase": "post", "options": ["deny"]}},
+        {"type": "review_resolved", "time": 3.0, "body": {"phase": "post", "action": "deny"}},
+        {"type": "review_resolved", "time": 4.0, "body": {"action": "allow"}},
+    ]
+    [wl] = D.wl_rows(events)
+    assert wl["status"] == "scored" and wl["p_call"] == 0.42 and wl["arguments"] == 1
+    rows = D.response_rows(events)
+    assert [r["event"] for r in rows] == [
+        "response judged", "response review requested", "response review resolved"]
+
+
+def test_response_assessment_saved_with_its_evidence_is_shown():
+    """A response's assessment is written in ``evidence_recorded`` (calls use
+    ``assessment_recorded``); its route and WL block must still appear."""
+    from dashboard.data_loader import response_rows, wl_rows
+    event = {"type": "evidence_recorded", "time": 1.0, "body": {"assessment": {
+        "direction": "post", "tool_name": "get_webpage", "route": "review",
+        "wl": {"status": "scored", "p_call": 0.4, "arguments": [{"path": "$"}]}}}}
+    assert [(r["event"], r["route"]) for r in response_rows([event])] == [("response judged", "review")]
+    assert [(r["direction"], r["status"]) for r in wl_rows([event])] == [("post", "scored")]

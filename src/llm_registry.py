@@ -66,9 +66,20 @@ def _max_tokens(name: str) -> int | None:
     return int(value) if value else None
 
 
+def _ollama_extra_body(name: str) -> dict[str, bool] | None:
+    if spec(name).provider != "ollama":
+        return None
+    think = os.getenv("OLLAMA_THINK", "true").strip().lower()
+    return {"think": think not in {"0", "false", "no", "off"}}
+
+
 def openai_client(name: str):
     import openai
     base_url, key = endpoint(name)
+    if spec(name).provider == "ollama":
+        timeout = float(os.getenv("OLLAMA_TIMEOUT_S", "600"))
+        retries = int(os.getenv("OLLAMA_MAX_RETRIES", "0"))
+        return openai.OpenAI(api_key=key, base_url=base_url, timeout=timeout, max_retries=retries)
     return openai.OpenAI(api_key=key, base_url=base_url, max_retries=MAX_RETRIES)
 
 
@@ -86,5 +97,11 @@ def langchain_chat(name: str, chat_cls=None):
     if chat_cls is None:
         from langchain_openai import ChatOpenAI as chat_cls
     base_url, key = endpoint(name)
+    if spec(name).provider == "ollama":
+        timeout = float(os.getenv("OLLAMA_TIMEOUT_S", "600"))
+        retries = int(os.getenv("OLLAMA_MAX_RETRIES", "0"))
+        return chat_cls(model=str(name), base_url=base_url, api_key=key, temperature=0,
+                        max_tokens=_max_tokens(name), timeout=timeout, max_retries=retries,
+                        extra_body=_ollama_extra_body(name))
     return chat_cls(model=str(name), base_url=base_url, api_key=key, temperature=0,
                       max_tokens=_max_tokens(name), max_retries=MAX_RETRIES)

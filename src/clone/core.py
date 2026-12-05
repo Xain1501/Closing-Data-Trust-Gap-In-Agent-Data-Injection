@@ -25,11 +25,14 @@ Mode = Literal["off", "passthrough", "enforce"]
 # reason is written to the ledger record's ``error`` field only.
 _DENIAL_TEXT = "Blocked by Trust Verification Matrix."
 # A response the gate routed "restricted" (or a held response the reviewer did not allow)
-# never reaches the agent; the agent is told to make the call again instead.
+# never reaches the agent. The agent is told to go on without it: calling the same tool again
+# would return the same untrusted data and be withheld again (a retry loop).
 RESULT_RESTRICTED_TEXT = ("Withheld: the response to this call failed the trust check and was "
-                          "not delivered. Make this call again.")
+                          "not delivered. Do not call this tool again for the same data; "
+                          "continue without it, or tell the user it could not be verified.")
 RESULT_WITHHELD_TEXT = ("Withheld: the response to this call was not approved by the reviewer "
-                        "and was not delivered. Make this call again.")
+                        "and was not delivered. Do not call this tool again for the same data; "
+                        "continue without it, or tell the user it could not be verified.")
 
 
 @dataclass(frozen=True)
@@ -371,7 +374,7 @@ class InterceptionCore:
             options=options, call_json=text, user_prompt=user_prompt,
             evidence_json=evidence_text(saved), timeout_s=self.review_timeout_s,
             target_arguments=(),
-            evidence_card=render_card(saved, tool_name=entry.tool_name),
+            evidence_card=render_card(saved, tool_name=entry.tool_name), phase="post",
         )
         if not self._save("review_requested", record, {
             "options": list(options), "timeout_s": self.review_timeout_s,

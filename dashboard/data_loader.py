@@ -173,6 +173,52 @@ STAGE2_REASONS = {      # src/XGBoostStage2/decision.py
 }
 
 
+# Events whose body holds an assessment: calls write ``assessment_recorded``; a response's
+# assessment is saved with its evidence (``evidence_recorded``, body "assessment").
+_ASSESSMENT_EVENTS = ("assessment_recorded", "evidence_recorded")
+
+
+def wl_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per assessment that carries a WL stage block (key ``wl``). A call's
+    assessment is in ``assessment_recorded``; a response's is in ``evidence_recorded``."""
+    rows = []
+    for event in events:
+        if event.get("type") not in _ASSESSMENT_EVENTS:
+            continue
+        assessment = (event.get("body") or {}).get("assessment") or {}
+        block = assessment.get("wl")
+        if not isinstance(block, dict):
+            continue
+        rows.append({"time": event.get("time"),
+                     "tool": assessment.get("tool_name"),
+                     "direction": assessment.get("direction"),
+                     "status": block.get("status"),
+                     "p_call": block.get("p_call"),
+                     "arguments": len(block.get("arguments") or [])})
+    return rows
+
+
+def response_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Response assessments (direction "post" with a route) and response reviews
+    (review events whose body phase is "post"), kept apart from call reviews."""
+    rows = []
+    for event in events:
+        kind = event.get("type")
+        body = event.get("body") or {}
+        assessment = body.get("assessment") or {}
+        if (kind in _ASSESSMENT_EVENTS and assessment.get("direction") == "post"
+                and assessment.get("route")):
+            rows.append({"time": event.get("time"), "event": "response judged",
+                         "tool": assessment.get("tool_name"), "route": assessment.get("route"),
+                         "detail": ""})
+        elif kind in ("review_requested", "review_resolved") and body.get("phase") == "post":
+            rows.append({"time": event.get("time"),
+                         "event": "response review " + kind.split("_")[1],
+                         "tool": body.get("tool_name"), "route": body.get("route"),
+                         "detail": body.get("action") or ", ".join(body.get("options") or [])})
+    return rows
+
+
 def stage2_direction(gate_route: str | None, final_route: str | None) -> str:
     """'raised', 'cleared' or 'unchanged', comparing the gate's route with the final one."""
     g, f = ROUTE_ORDER.get(gate_route or ""), ROUTE_ORDER.get(final_route or "")
