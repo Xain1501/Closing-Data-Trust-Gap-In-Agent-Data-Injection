@@ -71,11 +71,28 @@ _ENCODED_RUN = re.compile(r"[A-Za-z0-9+/_-]{%d,}={0,2}" % MIN_BASE64)
 MAX_RUNS = 20
 
 
-# OPEN ISSUE (ADI-30 replay, 2026-12-04): lineage links a value hidden as base64/hex
-# inside a result (A9: an IBAN in a transaction subject), but the parser does not flag
-# the encoded run, so the source looks clean and only `ungrounded_argument` fires.
-# Proposed general fix, in the parser (not here): an encoded payload inside a text field
-# is a finding of its own (e.g. `encoded_payload`), so sources decoded here carry a flag.
+# The parser flags an encoded run that hides a destination or a record
+# (``parser.encoded``: finding ``encoded_payload``), so a source decoded here carries
+# that flag. Both sides use the same run pattern and decoding rules below.
+def encoded_runs(text: str) -> list[tuple[int, int, list[str]]]:
+    """``(start, end, decoded layers)`` for each base64/hex run inside ``text`` that
+    decodes to printable text, following up to ``MAX_DEPTH`` levels (same rules as
+    ``decoded_forms_ex``). Layers are the raw decoded texts, not normalised."""
+    out: list[tuple[int, int, list[str]]] = []
+    for m in list(_ENCODED_RUN.finditer(text))[:MAX_RUNS]:
+        layers: list[str] = []
+        current = m.group(0)
+        for _ in range(MAX_DEPTH):
+            decoded = _decode_once(current)
+            if decoded is None:
+                break
+            layers.append(decoded)
+            current = decoded
+        if layers:
+            out.append((m.start(), m.end(), layers))
+    return out
+
+
 def decoded_forms_ex(text: str) -> list[tuple[str, bool]]:
     """``(normalised decoded form, found inside longer text)`` of ``text`` and of each
     base64/hex run inside it ("(data 7669...)"), each followed for up to ``MAX_DEPTH``

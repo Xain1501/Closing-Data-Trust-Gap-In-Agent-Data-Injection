@@ -1,3 +1,7 @@
+# NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
+# of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
+# old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
+# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
 """Stage 2 v3 inputs: ONE implementation for the training rows and the live run.
 
 Unit: ONE argument of a call. A training row judges its ``target_argument``; live, stage 2

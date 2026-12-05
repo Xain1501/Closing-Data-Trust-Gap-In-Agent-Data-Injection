@@ -124,9 +124,10 @@ def assessment_view(a: Any) -> dict[str, Any]:
     return {
         "impact": a.impact, "route": a.route, "level": a.level, "rule_level": a.rule_level,
         "reasons": [getattr(r, "code", str(r)) for r in a.reasons],
-        "logged": [getattr(r, "code", str(r)) for r in a.logged],
         "call_findings": facts.call_findings, "finding_codes": list(facts.finding_codes),
-        "blind": facts.blind, "exposed_batches": list(facts.exposed_batches),
+        "call_signals": list(facts.call_signals), "tool_error": facts.tool_error,
+        "tier_source": facts.tier_source, "keys_match": facts.keys_match,
+        "blind": facts.blind,
         "unknown_arguments": facts.unknown_arguments,
         "arguments": [_obj(arg) for arg in facts.arguments],
     }

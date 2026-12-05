@@ -102,4 +102,15 @@ def analyze_and_tag(
     if not late and context.interception_id:
         with state._lock:
             state.findings_by_interception[context.interception_id] = tuple(analysis.structural.findings)
+            # Counted and uncounted findings (weak signals, anomalies): gate-policy-7 signals.
+            state.all_findings_by_interception[context.interception_id] = (
+                *analysis.structural.findings, *analysis.structural.uncounted_findings)
+            numbers = {int(str(f.path)[5:]) for f in analysis.structural.findings
+                       if str(f.path).startswith("line:") and str(f.path)[5:].isdigit()}
+            if numbers:
+                from provenance.lineage import normalise
+                text = payload if isinstance(payload, str) else str(payload)
+                lines = text.splitlines()
+                state.markup_lines_by_interception[context.interception_id] = {
+                    n: normalise(lines[n - 1]) for n in numbers if 0 < n <= len(lines)}
     return TaggingResult(analysis, tuple(tags), state)

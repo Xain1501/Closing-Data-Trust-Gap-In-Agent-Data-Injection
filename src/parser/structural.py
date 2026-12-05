@@ -27,13 +27,15 @@ from urllib.parse import unquote
 from pydantic import TypeAdapter, ValidationError
 
 try:
-    from .models import Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+    from .models import Direction, Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
     from .parser import _child_path, payload_text
+    from .encoded import encoded_payload_findings
     from .inner import localise, mimicry_findings, scan_leaf
     from .inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
 except ImportError:  # flat-folder layout
-    from models import Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+    from models import Direction, Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
     from parser import _child_path, payload_text
+    from encoded import encoded_payload_findings
     from inner import localise, mimicry_findings, scan_leaf
     from inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
 
@@ -416,6 +418,12 @@ def structural_flags(
             inner_counted, inner_logged = scan_leaf(f.value, f.path)
             counted.extend(inner_counted)
             weak.extend(inner_logged)
+            # A destination or record hidden as a base64/hex run (tool results only:
+            # the flag marks a source that lineage may link through the decoded form).
+            if result.direction is Direction.POST_HOP:
+                enc_counted, enc_logged = encoded_payload_findings(f.value, f.path)
+                counted.extend(enc_counted)
+                weak.extend(enc_logged)
         if f.key:                                         # attacker-controlled key names too
             _scan_string(f.key, f"{f.path}#key", counted, weak)
     # Mimicry needs the object's own fields as the trusted reference: only with a skeleton.

@@ -62,7 +62,7 @@ from pipeline.audit_trail import AuditTrail  # noqa: E402
 from pipeline.audit_verify import make_anchor, verify_audit  # noqa: E402
 from pipeline.clone_parser_detector import parser_detector  # noqa: E402
 from pipeline.gate_detector import GateDetector  # noqa: E402
-from pipeline.gate_policy import assess, route_for  # noqa: E402
+from pipeline.gate_policy import POLICY_VERSION, assess, route_for  # noqa: E402
 from record_traces import _ScriptedLLM, frozen_clock  # noqa: E402
 
 VERSION = "v1.2.2"
@@ -358,7 +358,15 @@ def _swapped(case: Case, calls: Sequence[Mapping[str, Any]]) -> int | None:
 
 
 # ------------------------------------------------------------------------ policies
+def require_policy_6() -> None:
+    """This benchmark reads gate-policy-6 facts and rule codes; it was not ported."""
+    if POLICY_VERSION != "gate-policy-6":
+        raise SystemExit(f"scripts/benchmark_gate.py works only with gate-policy-6; this code is "
+                         f"{POLICY_VERSION}. Run it from a gate-policy-6 checkout.")
+
+
 def held(assessment: Any, policy: str, tool: str, tiers: Mapping[str, int] | None = None) -> bool:
+    require_policy_6()
     impact = (tiers or {}).get(tool, assessment.impact)
     if impact is None:
         return True                                             # unclassified: blocked
@@ -653,6 +661,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--suite", action="append", choices=SUITES)
     args = parser.parse_args()
+    require_policy_6()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if os.environ.get("PYTHONHASHSEED") != "0":                # some tools build lists from sets
         raise SystemExit(subprocess.run([sys.executable, *sys.argv],

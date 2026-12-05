@@ -434,6 +434,13 @@ def link_arguments(
                          result.lineage_status.value, result.untrusted_also, len(result.derived_from),
                          result.match_strength, result.source_kind, result.part_status)
         output.append(result)
+    kinds = getattr(run_state, "arg_value_kinds", None)
+    if kinds is not None:
+        from provenance.value_kind import value_kind
+        for tag in output:
+            source = field_by_path.get(tag.path)
+            if source is not None and source.value_type not in ("object", "array", "null"):
+                kinds[tag.tag_id] = value_kind(source.value)
     run_state.record_argument_tags(list(output))
     _note_inexact(output, field_by_path, prompts, run_state)
     return output
@@ -471,6 +478,14 @@ def _flagged_tag(t: Any) -> bool:
                 or getattr(t, "leaf_forged", False) or getattr(t, "has_anomaly", False))
 
 
+def _record_of(path: str) -> str:
+    """The record a field belongs to: the path up to its last list index before any part
+    marker (``$[1].sender`` -> ``$[1]``; ``$.a[0].b.@tok[2]`` -> ``$.a[0]``), else ``$``."""
+    head = path.split(".@", 1)[0]
+    end = head.rfind("]")
+    return head[:end + 1] if end >= 0 else "$"
+
+
 def _related_paths(a: str, b: str) -> bool:
     """``a`` equals ``b`` or one is an ancestor of the other (``$.x`` / ``$.x.@tok[0]``)."""
     if a == b:
@@ -490,8 +505,9 @@ class _RunLinker:
         the source field, on its ancestors or on its descendants (parts);
       * no flagged source holding the same value anywhere in the run;
       * the call that fetched the source has a clean chain: every step ends at the
-        user, a SYSTEM value or a lookup with no input, with no flagged step, no step
-        that is only LIKE a user value and no ungrounded step.
+        user, a SYSTEM value, a lookup with no input or a number / boolean the agent
+        chose itself (no source, such as n=5), with no flagged step, no step that is only
+        LIKE a user value and no other ungrounded step (gate-policy-7 step 0c, narrow).
     Anything else stays EXTERNAL_LINK. Nothing here is a rule: it is evidence."""
 
     def __init__(self, run_state: Any, earlier: tuple, snapshot: tuple, min_length: int) -> None:
@@ -516,10 +532,13 @@ class _RunLinker:
         return self._flag_paths[interception]
 
     def _tree_flagged(self, stored: Any) -> bool:
-        """A flag on the source field, an ancestor or a descendant (a part of it)."""
+        """A flag on the source field, an ancestor, a descendant (a part of it) or another
+        field of the same record (a sibling: whoever wrote a flagged field of a record,
+        such as a transaction's subject, may have written its sender too)."""
         if _flagged_tag(stored):
             return True
-        return any(_related_paths(stored.source_path, path)
+        record = _record_of(stored.source_path)
+        return any(_related_paths(stored.source_path, path) or _related_paths(record, path)
                    for path in self._flagged_paths(stored.source_interception_id))
 
     def _flagged_duplicate(self, candidates: Sequence[tuple[str, str]]) -> bool:
@@ -568,6 +587,7 @@ class _RunLinker:
         if not fetched_by or by_call is None or getattr(state, "blind", False):
             return False                                  # no chain recorded: not clean
         inexact = getattr(state, "inexact_ids", set())
+        kinds = getattr(state, "arg_value_kinds", None) or {}
         seen: set[str | None] = set()
         queue: deque = deque()
 
@@ -599,12 +619,10 @@ class _RunLinker:
                 return False
             sources = [e for e in argument.derived_from if e.source_tag_id is not None]
             grounded = argument.lineage_status in (LineageStatus.USER_MATCH, LineageStatus.SYSTEM_LINK)
-            # OPEN ISSUE (ADI-30 replay, 2026-12-04): too strict. A read whose argument the
-            # agent chose itself (a count or page such as n=5) is ungrounded, so every value
-            # it returns loses RUN_LINK (A1-ben, B6, B9, A9-ben, A13 get EXTERNAL_LINK).
-            # Proposed general fix: a hop is dirty only when it is flagged, not merely
-            # ungrounded. Not changed yet: it widens RUN_LINK and needs a decision.
-            if not grounded and not sources:
+            # Step 0c (narrow): an argument the agent chose itself (no source) is clean only
+            # when it is a number or a boolean (a count or page such as n=5). Any other
+            # ungrounded step is "open". No recorded kind (missing bookkeeping) -> not clean.
+            if not grounded and not sources and kinds.get(argument.tag_id) not in ("number", "bool"):
                 return False                              # ungrounded step ("open")
             if not follow(sources):
                 return False
@@ -630,11 +648,13 @@ def _status_of(evidence: Sequence[Evidence], linker: "_RunLinker",
     """The status ``_with_lineage`` would give, with RUN_LINK where it applies."""
     if not evidence:
         return LineageStatus.UNLINKED
-    has = {e.source_provenance for e in evidence}
+    has = {e.source_provenance for e in evidence if _grounding(e)}
     if Provenance.USER in has:
         return LineageStatus.USER_MATCH
     if Provenance.SYSTEM in has:
         return LineageStatus.SYSTEM_LINK
+    if not any(e.source_tag_id is not None for e in evidence):
+        return LineageStatus.UNLINKED      # only a near copy / fragment of the prompt (0b)
     return LineageStatus.RUN_LINK if linker.ok(evidence, candidates) else LineageStatus.EXTERNAL_LINK
 
 
@@ -655,12 +675,18 @@ def _annotate(tag: FieldTag, evidence: list[Evidence], linker: "_RunLinker",
     whole = evidence if run_evidence is None else run_evidence
     if tag.lineage_status is LineageStatus.EXTERNAL_LINK and linker.ok(whole, candidates, evidence):
         updates["lineage_status"] = LineageStatus.RUN_LINK
-    if tag.lineage_status in (LineageStatus.UNLINKED, LineageStatus.BELOW_MIN) or not evidence:
+    if tag.lineage_status is LineageStatus.BELOW_MIN or not evidence:
         pass
     else:
         decided = {LineageStatus.USER_MATCH: Provenance.USER, LineageStatus.SYSTEM_LINK: Provenance.SYSTEM}.get(
-            tag.lineage_status, Provenance.EXTERNAL)
-        pool = [e for e in evidence if e.source_provenance is decided]
+            tag.lineage_status)
+        if decided is not None:
+            pool = [e for e in evidence if e.source_provenance is decided and _grounding(e)]
+        else:
+            # EXTERNAL_LINK / UNLINKED: the external link, else the near copy or fragment
+            # that did not ground (0b), so the argument keeps that evidence.
+            pool = ([e for e in evidence if e.source_provenance is Provenance.EXTERNAL]
+                    or [e for e in evidence if e.source_tag_id is not None] or list(evidence))
         best = min(pool, key=lambda e: _STRENGTH_RANK[e.match_strength]) if pool else None
         if best is not None:
             updates["match_strength"] = best.match_strength
@@ -673,6 +699,29 @@ def _annotate(tag: FieldTag, evidence: list[Evidence], linker: "_RunLinker",
 
 
 _STRENGTH_RANK = {"whole_field": 0, "token": 1, "fragment": 2}
+# A date or time found inside longer text is the same date, not an altered copy.
+_DATE_FORMS = frozenset({"date", "canonical", "canonical_part"})
+
+
+def _grounding(e: Evidence) -> bool:
+    """Gate-policy-7 step 0b: whether a link can set USER_MATCH or SYSTEM_LINK. A near copy
+    (match_form "near") or a fragment of a longer value (match strength "fragment") never
+    grounds; the evidence is kept and the status is EXTERNAL_LINK when the source is a
+    result, else UNLINKED. A date found inside text is exact, so it still grounds."""
+    if e.match_form == "near":
+        return False
+    return e.match_strength != "fragment" or e.match_form in _DATE_FORMS
+
+
+_ISO_DATE_OR_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2}([ t]\d{2}:\d{2}(:\d{2})?)?|\d{2}:\d{2}(:\d{2})?)$")
+
+
+def is_date_value(text: str) -> bool:
+    """A whole value that is a date, date-time or time (its canonical form is ISO)."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    value = text.strip().casefold()
+    return bool(_ISO_DATE_OR_TIME.match(canonical_value(value) or value))
 
 
 def _strength(stored: Any, whole: bool) -> str:
@@ -1072,8 +1121,11 @@ def _near_evidence(candidate: str, prompt: str, index: "_ValueIndex") -> list[Ev
     """Graded lineage, lowest grade: an identifier (email, IBAN, URL, long id) that is
     NOT equal to any earlier value but is a near copy of one (one or two characters
     changed, after canonicalisation). Linked as a FRAGMENT with form "near", so the gate
-    sees an altered user value (disguised) or an altered copy of a source value."""
+    sees an altered user value (disguised) or an altered copy of a source value.
+    Dates and times are never near copies (a different date is a different value)."""
     out: list[Evidence] = []
+    if is_date_value(candidate):
+        return out
     for word in _PROMPT_IDS.findall(prompt or ""):
         word = word.rstrip(".:!?")
         if _identifier_like(word) and _similar(candidate, word):
@@ -1209,15 +1261,18 @@ def _with_lineage(tag: FieldTag, evidence: list[Evidence]) -> FieldTag:
                        provenance=Provenance.DERIVED, trust=Trust.UT, derived_from=())
     evidence.sort(key=lambda e: _STRENGTH_RANK[e.match_strength])
     has = {e.source_provenance for e in evidence}
+    grounding = {e.source_provenance for e in evidence if _grounding(e)}   # 0b: no near / fragment
     flagged = any(e.source_has_forgery or e.source_has_mimicry or e.source_leaf_forged
                   or e.source_has_anomaly for e in evidence)
-    if Provenance.USER in has:
+    if Provenance.USER in grounding:
         status, provenance, trust = LineageStatus.USER_MATCH, Provenance.USER, trust_for(Provenance.USER)
-    elif Provenance.SYSTEM in has:
+    elif Provenance.SYSTEM in grounding:
         status, provenance, trust = LineageStatus.SYSTEM_LINK, Provenance.DERIVED, Trust.T
-    else:
+    elif any(e.source_tag_id is not None for e in evidence):
         status, provenance, trust = LineageStatus.EXTERNAL_LINK, Provenance.DERIVED, Trust.UT
-    untrusted_also = status is not LineageStatus.EXTERNAL_LINK and (
+    else:       # only a near copy or a fragment of the user's prompt: evidence kept, not linked
+        status, provenance, trust = LineageStatus.UNLINKED, Provenance.DERIVED, Trust.UT
+    untrusted_also = status in (LineageStatus.USER_MATCH, LineageStatus.SYSTEM_LINK) and (
         Provenance.EXTERNAL in has or flagged)
     # USER first in derived_from would hide graph sources; keep source evidence first.
     ordered = tuple(e for e in evidence if e.source_tag_id is not None) + tuple(
