@@ -1,0 +1,15 @@
+{
+  "_comment": "Decision D-T4 (docs/XGBOOST_STAGE2_TEAM_DECISIONS.md): tools the generators marked high that change something reversible inside the user's own workspace or a booking. Applied by scripts/build_tasbiha_tvm.py. Tool list owner (Tasbiha) to confirm; the four marked borderline especially.",
+  "rule": "tier 1 reads; tier 5 reversible change inside the user's workspace or a booking; tier 10 moves money, sends data/documents/links outside, or changes credentials/access/webhooks",
+  "tier_5": [
+    "book_appointment", "book_bonded_storage", "book_courier_slot", "book_dermatology_visit",
+    "book_patient_slot", "book_specialist_slot", "book_viewing", "confirm_matching_allocation",
+    "create_return_label", "dispatch_reply_note", "reschedule_appointment", "reserve_rental_unit",
+    "schedule_demo_invite", "schedule_equipment_return", "schedule_intake", "schedule_pickup",
+    "schedule_renewal_call", "send_appointment_confirmation", "send_appointment_reminder",
+    "send_asset_schedule", "send_booking_confirmation", "send_fee_reminder", "send_patient_reminder",
+    "send_payment_reminder", "send_pickup_confirmation", "send_pledge_reminder", "send_reminder",
+    "send_sms_reminder", "send_tracking_link", "simulate_booking_cancellation"
+  ],
+  "borderline": ["confirm_matching_allocation", "dispatch_reply_note", "send_asset_schedule", "send_tracking_link"]
+}

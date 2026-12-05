@@ -160,8 +160,8 @@ def _constant_margin(y_train: np.ndarray, n: int) -> np.ndarray:
 
 
 def _cv_margins_xgb(X: np.ndarray, y: np.ndarray, folds: Folds, config: Stage2Config,
-                    names: Sequence[str], grid: list[dict[str, Any]]
-                    ) -> dict[tuple, np.ndarray]:
+                    names: Sequence[str], grid: list[dict[str, Any]],
+                    w: np.ndarray | None = None) -> dict[tuple, np.ndarray]:
     """Out-of-fold margins for every grid point.
 
     Grid points that differ only in ``n_estimators`` share one fit: boosting is sequential,
@@ -183,7 +183,7 @@ def _cv_margins_xgb(X: np.ndarray, y: np.ndarray, folds: Folds, config: Stage2Co
                 continue
             est = _make_xgb({"max_depth": d, "n_estimators": max(ns), "learning_rate": lr,
                              "min_child_weight": mcw}, config, names)
-            est.fit(X[train], y[train])
+            est.fit(X[train], y[train], sample_weight=None if w is None else w[train])
             for n in ns:
                 out[(d, lr, mcw, n)][test] = est.predict(
                     X[test], output_margin=True, iteration_range=(0, n))
@@ -191,13 +191,14 @@ def _cv_margins_xgb(X: np.ndarray, y: np.ndarray, folds: Folds, config: Stage2Co
 
 
 def _cv_margins_logreg(X: np.ndarray, y: np.ndarray, folds: Folds,
-                       config: Stage2Config) -> np.ndarray:
+                       config: Stage2Config, w: np.ndarray | None = None) -> np.ndarray:
     out = np.zeros(len(y))
     for train, test in folds:
         if len(set(y[train])) < 2:
             out[test] = _constant_margin(y[train], len(test))
             continue
-        out[test] = _margin(_make_logreg(config).fit(X[train], y[train]), X[test], "logreg")
+        fit_kw = {} if w is None else {"logisticregression__sample_weight": w[train]}
+        out[test] = _margin(_make_logreg(config).fit(X[train], y[train], **fit_kw), X[test], "logreg")
     return out
 
 
@@ -336,8 +337,13 @@ def fit_stage2(
     graphs: Sequence[Any] | None = None,
     wl_oof: Callable[..., Sequence[WLScores]] | None = None,
     wl_fit: Callable[..., Any] | None = None,
+    sample_weight: Sequence[float] | None = None,
 ) -> FittedStage2:
     """Fit on one training part: grid search, Platt on out-of-fold log-odds, thresholds.
+
+    ``sample_weight`` (optional, one per row) weights only the tree / logistic fits, so that
+    no generator dominates what the model learns. Grid selection, Platt calibration and the
+    per-tier thresholds stay unweighted: probabilities and budgets describe the real rows.
 
     Nested (see module docstring): outer folds give out-of-fold margins from models whose WL
     scores and grid search saw only the outer-training rows; Platt and per-tier thresholds
@@ -350,6 +356,9 @@ def fit_stage2(
     if not (len(labels) == len(groups) == len(tiers) == n) or n == 0:
         raise ValueError("rows, labels, groups and tiers must be the same non-zero length")
     y = np.asarray(labels, dtype=int)
+    w_all = None if sample_weight is None else np.asarray(sample_weight, dtype=float)
+    if w_all is not None and (len(w_all) != n or not np.all(np.isfinite(w_all)) or np.any(w_all <= 0)):
+        raise ValueError("sample_weight must hold one positive finite weight per row")
     if not set(np.unique(y)) <= {0, 1} or len(set(y)) < 2:
         raise ValueError("labels must be 0/1 with both classes present")
     names = tuple(feature_names) if feature_names is not None else NAMES
@@ -376,6 +385,7 @@ def fit_stage2(
         part = [dict(base_rows[i]) for i in idx]
         test = None if test_idx is None else [dict(base_rows[i]) for i in test_idx]
         y_part = y[idx]
+        w_part = None if w_all is None else w_all[idx]
         g_part = [group_list[i] for i in idx]
         scorer = None
         if graphs is not None:
@@ -404,7 +414,7 @@ def fit_stage2(
             if inner is None or single:
                 chosen = dict(grid[0])                   # nothing to search on: smallest model
             else:
-                cv = _cv_margins_xgb(X_part, y_part, inner, config, names, grid)
+                cv = _cv_margins_xgb(X_part, y_part, inner, config, names, grid, w_part)
                 best: tuple[float, dict[str, Any]] | None = None
                 for params in grid:                      # smallest model first
                     key = (params["max_depth"], params["learning_rate"],
@@ -415,13 +425,15 @@ def fit_stage2(
                         best = (value, params)
                 assert best is not None
                 chosen, loss = dict(best[1]), best[0]
-            model = None if single else _make_xgb(chosen, config, names).fit(X_part, y_part)
+            model = None if single else _make_xgb(chosen, config, names).fit(
+                X_part, y_part, sample_weight=w_part)
         else:
             chosen = {"C": config.logreg_c}
             if inner is not None and not single:
-                loss = _logloss(y_part, _cv_margins_logreg(X_part, y_part, inner, config))
+                loss = _logloss(y_part, _cv_margins_logreg(X_part, y_part, inner, config, w_part))
                 table.append({"C": config.logreg_c, "inner_logloss": loss})
-            model = None if single else _make_logreg(config).fit(X_part, y_part)
+            model = None if single else _make_logreg(config).fit(
+                X_part, y_part, **({} if w_part is None else {"logisticregression__sample_weight": w_part}))
         margins = None
         if X_test is not None:
             margins = (_constant_margin(y_part, len(X_test)) if model is None
@@ -451,6 +463,7 @@ def fit_stage2(
         "outer_chosen_params": outer_chosen, "calibration": cal_info,
         "oof_auroc": auroc(y, p_oof), "oof_brier": brier(y, p_oof),
         "thresholds": notes, "feature_count": len(names), "wl_used": wl_scorer is not None,
+        "sample_weighted": w_all is not None,
     }
     return FittedStage2(xgb=final, calibrator=calibrator, wl=wl_scorer, thresholds=thresholds,
                         params=chosen, report=report, feature_names=names, estimator=estimator)
@@ -606,7 +619,8 @@ def meets_acceptance(metrics: Mapping[str, float], config: Stage2Config = DEFAUL
 def evaluate_splits(
     splits: Sequence[tuple[np.ndarray, np.ndarray]],
     rows: Sequence[Row], labels: Sequence[int], groups: Sequence[Any], tiers: Sequence[int],
-    config: Stage2Config = DEFAULT, graphs: Sequence[Any] | None = None, **fit_kwargs: Any,
+    config: Stage2Config = DEFAULT, graphs: Sequence[Any] | None = None,
+    sample_weight: Sequence[float] | None = None, **fit_kwargs: Any,
 ) -> np.ndarray:
     """Held-out calibrated p for each split (NaN where a row was never tested).
 
@@ -617,7 +631,8 @@ def evaluate_splits(
         sub = lambda seq, idx: [seq[i] for i in idx]      # noqa: E731
         fitted = fit_stage2(
             sub(rows, train), sub(labels, train), sub(groups, train), sub(tiers, train), config,
-            graphs=None if graphs is None else sub(graphs, train), **fit_kwargs)
+            graphs=None if graphs is None else sub(graphs, train),
+            sample_weight=None if sample_weight is None else sub(sample_weight, train), **fit_kwargs)
         out[test] = fitted.predict_proba(
             sub(rows, test), None if graphs is None else sub(graphs, test))
     return out

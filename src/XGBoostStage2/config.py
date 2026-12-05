@@ -59,6 +59,10 @@ class Stage2Config:
     p_tolerance: float = 1e-9                     # verifier: allowed |stored p - recomputed p|
     top_k: int = 5                                # contributions kept per argument
     heldout_fraction: float = 0.2
+    # Balance (decision D-T6): each generator carries the same total weight in the tree fit, so
+    # the two large generators do not drown the small ones. Calibration and thresholds stay
+    # unweighted. The held-out split is stratified by impact tier, then by generator.
+    balance_generators: bool = True
 
     # Dataset validator (PLAN 9.1): scenarios must not reuse benchmark tool names.
     agentdojo_deny_list: tuple[str, ...] = (

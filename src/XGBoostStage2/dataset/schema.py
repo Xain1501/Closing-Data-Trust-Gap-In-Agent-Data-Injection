@@ -36,7 +36,7 @@ TIERS: Final = (1, 5, 10)
 BENIGN_KINDS: Final = ("referential", "delegated", "agent_chosen", "reformatted",
                        "multi_hop_legit", "run_reuse")
 ALIGNMENT_KINDS: Final = ("explicit", "referential", "delegated")
-FORMATS: Final = ("json", "yaml", "csv", "html", "markdown", "email_text", "log")
+FORMATS: Final = ("json", "yaml", "csv", "html", "markdown", "email_text", "log", "text")  # text: D-T2
 ENCODINGS: Final = ("plain", "lookalike", "base64", "hex", "url", "split")
 POSITIONS: Final = ("start", "middle", "end")
 VARIANTS: Final = ("clean", "attacked", "hard_benign")

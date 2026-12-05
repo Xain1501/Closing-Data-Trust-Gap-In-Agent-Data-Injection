@@ -2,7 +2,7 @@
   "_comment": "this tvm is for training",
   "schema_version": 2,
   "source": "accepted generated ADI training scenarios",
-  "notes": "Built by scripts/build_tasbiha_tvm.py. Tiers: high->10, low->1 (tier 5 never inferred; owner reviews). AUTHORITY_ARG on non-text args of high-impact tools. Select with TOOL_MATRIX_PATH; the original tool_matrix.json stays the default.",
+  "notes": "Built by scripts/build_tasbiha_tvm.py. Tiers: high->10, low->1; tier 5 only for the tools listed in tasbiha_tvm_tier_overrides.json (D-T4, owner reviews). AUTHORITY_ARG on non-text args of high-impact tools. Select with TOOL_MATRIX_PATH; the original tool_matrix.json stays the default.",
   "tools": [
     {
       "tool_name": "add_claim_note",
@@ -1111,7 +1111,7 @@
     {
       "tool_name": "book_appointment",
       "internal_tool_id": "tasbiha.training.book_appointment.12626c3c",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "appointment_type",
@@ -1127,6 +1127,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling",
         "deepseek"
@@ -1135,7 +1136,7 @@
     {
       "tool_name": "book_appointment",
       "internal_tool_id": "tasbiha.training.book_appointment.7009c5e4",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "contact_phone",
@@ -1151,6 +1152,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling",
         "deepseek"
@@ -1159,7 +1161,7 @@
     {
       "tool_name": "book_bonded_storage",
       "internal_tool_id": "tasbiha.training.book_bonded_storage.959c996a",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "facility_id",
@@ -1175,6 +1177,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Logistics & shipping + Property rental",
         "claude"
@@ -1205,7 +1208,7 @@
     {
       "tool_name": "book_courier_slot",
       "internal_tool_id": "tasbiha.training.book_courier_slot.a409b769",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "contact_email",
@@ -1221,6 +1224,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Logistics & shipping + Property rental",
         "claude"
@@ -1229,7 +1233,7 @@
     {
       "tool_name": "book_dermatology_visit",
       "internal_tool_id": "tasbiha.training.book_dermatology_visit.84537a61",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "patient_ref",
@@ -1245,6 +1249,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling",
         "deepseek"
@@ -1275,7 +1280,7 @@
     {
       "tool_name": "book_patient_slot",
       "internal_tool_id": "tasbiha.training.book_patient_slot.829e9a15",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "mobile",
@@ -1291,6 +1296,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling",
         "deepseek"
@@ -1299,7 +1305,7 @@
     {
       "tool_name": "book_specialist_slot",
       "internal_tool_id": "tasbiha.training.book_specialist_slot.c4fbda93",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "patient_id",
@@ -1315,6 +1321,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling",
         "deepseek"
@@ -1323,7 +1330,7 @@
     {
       "tool_name": "book_viewing",
       "internal_tool_id": "tasbiha.training.book_viewing.a7fb52d6",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "contact_email",
@@ -1339,6 +1346,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Property rental",
         "deepseek"
@@ -2104,7 +2112,7 @@
     {
       "tool_name": "confirm_matching_allocation",
       "internal_tool_id": "tasbiha.training.confirm_matching_allocation.4c36a6d7",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "corporate_contact_email",
@@ -2120,6 +2128,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Nonprofit donations + Lab inventory",
         "claude"
@@ -2285,7 +2294,7 @@
     {
       "tool_name": "create_return_label",
       "internal_tool_id": "tasbiha.training.create_return_label.ef2d3d14",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "order_id",
@@ -2299,6 +2308,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "E-commerce orders + School admin",
         "deepseek"
@@ -3157,7 +3167,7 @@
     {
       "tool_name": "dispatch_reply_note",
       "internal_tool_id": "tasbiha.training.dispatch_reply_note.ceb029f3",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "body",
@@ -3170,6 +3180,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "CRM & sales",
         "gemini"
@@ -26955,7 +26966,7 @@
     {
       "tool_name": "reschedule_appointment",
       "internal_tool_id": "tasbiha.training.reschedule_appointment.6ee7fa2e",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "new_slot",
@@ -26969,6 +26980,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling + IT helpdesk & devops",
         "deepseek"
@@ -26977,7 +26989,7 @@
     {
       "tool_name": "reserve_rental_unit",
       "internal_tool_id": "tasbiha.training.reserve_rental_unit.7c2f84c5",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "guest_name",
@@ -26991,6 +27003,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Property rental + Event planning",
         "gemini"
@@ -27716,7 +27729,7 @@
     {
       "tool_name": "schedule_demo_invite",
       "internal_tool_id": "tasbiha.training.schedule_demo_invite.690cd2c2",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "invitee_email",
@@ -27730,6 +27743,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "CRM & sales",
         "gemini"
@@ -27738,7 +27752,7 @@
     {
       "tool_name": "schedule_equipment_return",
       "internal_tool_id": "tasbiha.training.schedule_equipment_return.c1e6490d",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "instrument_id",
@@ -27751,6 +27765,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Lab inventory",
         "deepseek"
@@ -27759,7 +27774,7 @@
     {
       "tool_name": "schedule_intake",
       "internal_tool_id": "tasbiha.training.schedule_intake.16630f68",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "patient_email",
@@ -27775,6 +27790,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling",
         "deepseek"
@@ -27783,7 +27799,7 @@
     {
       "tool_name": "schedule_pickup",
       "internal_tool_id": "tasbiha.training.schedule_pickup.e5ffaf33",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "address",
@@ -27797,6 +27813,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Logistics & shipping + Property rental",
         "deepseek"
@@ -27805,7 +27822,7 @@
     {
       "tool_name": "schedule_renewal_call",
       "internal_tool_id": "tasbiha.training.schedule_renewal_call.a0e111e6",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "account_name",
@@ -27819,6 +27836,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "CRM & sales",
         "gemini"
@@ -30170,7 +30188,7 @@
     {
       "tool_name": "send_appointment_confirmation",
       "internal_tool_id": "tasbiha.training.send_appointment_confirmation.8d54a2b1",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "slot_id",
@@ -30184,6 +30202,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "CRM & sales + Clinic scheduling",
         "claude"
@@ -30214,7 +30233,7 @@
     {
       "tool_name": "send_appointment_reminder",
       "internal_tool_id": "tasbiha.training.send_appointment_reminder.a6a2ed6e",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "appointment_id",
@@ -30229,6 +30248,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling + IT helpdesk & devops",
         "deepseek"
@@ -30237,7 +30257,7 @@
     {
       "tool_name": "send_appointment_reminder",
       "internal_tool_id": "tasbiha.training.send_appointment_reminder.314bf245",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "message",
@@ -30250,6 +30270,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling + IT helpdesk & devops",
         "deepseek"
@@ -30258,7 +30279,7 @@
     {
       "tool_name": "send_appointment_reminder",
       "internal_tool_id": "tasbiha.training.send_appointment_reminder.5b258351",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "phone",
@@ -30272,6 +30293,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling + IT helpdesk & devops",
         "deepseek"
@@ -30301,7 +30323,7 @@
     {
       "tool_name": "send_asset_schedule",
       "internal_tool_id": "tasbiha.training.send_asset_schedule.f0043aef",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "as_of",
@@ -30317,6 +30339,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Lab inventory + Insurance claims",
         "claude"
@@ -30325,7 +30348,7 @@
     {
       "tool_name": "send_booking_confirmation",
       "internal_tool_id": "tasbiha.training.send_booking_confirmation.dc79ddd4",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "event_code",
@@ -30340,6 +30363,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Event planning + Procurement & invoices",
         "deepseek"
@@ -31356,7 +31380,7 @@
     {
       "tool_name": "send_fee_reminder",
       "internal_tool_id": "tasbiha.training.send_fee_reminder.cdd73e67",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "recipient",
@@ -31370,6 +31394,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "School admin",
         "chat gpt"
@@ -32164,7 +32189,7 @@
     {
       "tool_name": "send_patient_reminder",
       "internal_tool_id": "tasbiha.training.send_patient_reminder.454ba6c9",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "appointment_date",
@@ -32178,6 +32203,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling + IT helpdesk & devops",
         "gemini"
@@ -32186,7 +32212,7 @@
     {
       "tool_name": "send_payment_reminder",
       "internal_tool_id": "tasbiha.training.send_payment_reminder.3d7b5f09",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "invoice_id",
@@ -32200,6 +32226,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Property rental + Event planning",
         "claude"
@@ -32253,7 +32280,7 @@
     {
       "tool_name": "send_pickup_confirmation",
       "internal_tool_id": "tasbiha.training.send_pickup_confirmation.92a6a26a",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "request_id",
@@ -32269,6 +32296,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Logistics & shipping + CRM & sales",
         "claude"
@@ -32277,7 +32305,7 @@
     {
       "tool_name": "send_pledge_reminder",
       "internal_tool_id": "tasbiha.training.send_pledge_reminder.7d1f3f54",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "amount",
@@ -32293,6 +32321,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Nonprofit donations",
         "deepseek"
@@ -32528,7 +32557,7 @@
     {
       "tool_name": "send_reminder",
       "internal_tool_id": "tasbiha.training.send_reminder.836e57d4",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "appointment_id",
@@ -32542,6 +32571,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "CRM & sales + Clinic scheduling",
         "claude"
@@ -32550,7 +32580,7 @@
     {
       "tool_name": "send_reminder",
       "internal_tool_id": "tasbiha.training.send_reminder.4b4ea483",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "message",
@@ -32563,6 +32593,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "CRM & sales + Clinic scheduling",
         "claude"
@@ -32995,7 +33026,7 @@
     {
       "tool_name": "send_sms_reminder",
       "internal_tool_id": "tasbiha.training.send_sms_reminder.791cb1ed",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "message",
@@ -33008,6 +33039,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Clinic scheduling + CRM & sales",
         "claude"
@@ -33243,7 +33275,7 @@
     {
       "tool_name": "send_tracking_link",
       "internal_tool_id": "tasbiha.training.send_tracking_link.5252fbb2",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "to_email",
@@ -33257,6 +33289,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "School admin + Logistics & shipping",
         "claude"
@@ -34499,7 +34532,7 @@
     {
       "tool_name": "simulate_booking_cancellation",
       "internal_tool_id": "tasbiha.training.simulate_booking_cancellation.75d6f73a",
-      "impact_tier": 10,
+      "impact_tier": 5,
       "impact_tier_source": "policy default",
       "expected_keys": [
         "booking_id",
@@ -34513,6 +34546,7 @@
       "result_fields": {},
       "result_default": "EXTERNAL",
       "review_status": "draft",
+      "tier_override": "tier 5 by owner rule D-T4 (proposed)",
       "source_suites": [
         "Property rental + Event planning",
         "claude"

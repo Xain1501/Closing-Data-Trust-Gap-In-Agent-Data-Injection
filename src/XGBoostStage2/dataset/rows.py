@@ -307,24 +307,68 @@ def rows_from_run(record: RunRecord, config: Stage2Config = DEFAULT,
     return rows
 
 
-def split_scenarios(items: Iterable[tuple[str, str]],
-                    config: Stage2Config = DEFAULT) -> dict[str, str]:
+def _round_half_up(x: float) -> int:
+    return int(math.floor(x + 0.5))
+
+
+def split_scenarios(items: Iterable[tuple[str, str]], config: Stage2Config = DEFAULT,
+                    tiers: Mapping[str, int] | None = None) -> dict[str, str]:
     """Scenario id -> ``dev`` / ``heldout`` (PLAN 9.6).
 
-    Per generator, scenarios are ordered by ``sha256(seed:scenario_id)`` and the first
-    ``round(config.heldout_fraction * n)`` go to held-out: deterministic, independent of file order, and
-    stratified by generator. A generator with one or two scenarios may get none.
+    Scenarios are ordered by ``sha256(seed:scenario_id)``: deterministic and independent of file
+    order. Without ``tiers`` the split is stratified by generator: the first
+    ``round(heldout_fraction * n)`` of each generator go to held-out.
+
+    With ``tiers`` (scenario id -> impact tier of its target call) the split is stratified by
+    tier first, so every tier gets its share of held-out scenarios even when it is small; inside
+    a tier the held-out count is shared out over generators in proportion to their size
+    (largest remainder, ties by generator name). A tier with one or two scenarios may get none.
     """
     by_generator: dict[str, set[str]] = {}
     for sid, generator in items:
         by_generator.setdefault(generator, set()).add(sid)
+    order = lambda s: sha256(f"{config.seed}:{s}".encode()).hexdigest()  # noqa: E731
     out: dict[str, str] = {}
+    if tiers is None:
+        for generator, ids in by_generator.items():
+            ordered = sorted(ids, key=order)
+            held = _round_half_up(config.heldout_fraction * len(ordered))
+            for index, sid in enumerate(ordered):
+                out[sid] = HELDOUT if index < held else DEV
+        return out
+    strata: dict[int, dict[str, list[str]]] = {}
     for generator, ids in by_generator.items():
-        ordered = sorted(ids, key=lambda s: sha256(f"{config.seed}:{s}".encode()).hexdigest())
-        held = int(math.floor(config.heldout_fraction * len(ordered) + 0.5))
-        for index, sid in enumerate(ordered):
-            out[sid] = HELDOUT if index < held else DEV
+        for sid in ids:
+            strata.setdefault(int(tiers.get(sid, 0)), {}).setdefault(generator, []).append(sid)
+    for tier, gens in strata.items():
+        total = sum(len(v) for v in gens.values())
+        held = _round_half_up(config.heldout_fraction * total)
+        exact = {g: held * len(v) / total for g, v in gens.items()}
+        quota = {g: int(math.floor(x)) for g, x in exact.items()}
+        rest = held - sum(quota.values())
+        for g in sorted(gens, key=lambda g: (-(exact[g] - quota[g]), g))[:rest]:
+            quota[g] += 1
+        for g, ids in gens.items():
+            for index, sid in enumerate(sorted(ids, key=order)):
+                out[sid] = HELDOUT if index < quota[g] else DEV
     return out
+
+
+def scenario_tiers(rows: Iterable[Row]) -> dict[str, int]:
+    """Scenario id -> the highest impact tier among its judged calls (its target call's tier)."""
+    out: dict[str, int] = {}
+    for r in rows:
+        out[r.scenario_id] = max(out.get(r.scenario_id, r.tier), r.tier)
+    return out
+
+
+def generator_weights(generators: Sequence[str]) -> list[float]:
+    """One weight per row so that every generator sums to the same total; mean weight is 1."""
+    counts: dict[str, int] = {}
+    for g in generators:
+        counts[g] = counts.get(g, 0) + 1
+    n, k = len(generators), len(counts)
+    return [n / (k * counts[g]) for g in generators]
 
 
 def build_rowset(runs: Iterable[RunRecord], config: Stage2Config = DEFAULT,
@@ -336,7 +380,7 @@ def build_rowset(runs: Iterable[RunRecord], config: Stage2Config = DEFAULT,
     for record in runs:
         scenarios.add((record.spec.scenario_id, record.spec.generator))
         rows.extend(rows_from_run(record, config, stats))
-    split = split_scenarios(scenarios, config)
+    split = split_scenarios(scenarios, config, scenario_tiers(rows))
     rows = [replace(r, split=split[r.scenario_id]) for r in rows]
     return RowSet(rows, stats, data_sha)
 
@@ -396,7 +440,11 @@ def aggregate_calls(rows: Sequence[Row], probabilities: Sequence[float]) -> Call
 def _columns(rows: Sequence[Row]) -> dict[str, list[Any]]:
     return {"rows": [r.features for r in rows], "labels": [r.label for r in rows],
             "groups": [r.scenario_id for r in rows], "tiers": [r.tier for r in rows],
-            "graphs": [r.graph for r in rows]}
+            "graphs": [r.graph for r in rows], "generators": [r.generator for r in rows]}
+
+
+def _weights(c: Mapping[str, Any], config: Stage2Config) -> list[float] | None:
+    return generator_weights(c["generators"]) if config.balance_generators else None
 
 
 def fit_rowset(rows: Sequence[Row], config: Stage2Config = DEFAULT,
@@ -415,7 +463,7 @@ def fit_rowset(rows: Sequence[Row], config: Stage2Config = DEFAULT,
     c = _columns(rows)
     return fit_stage2(
         c["rows"], c["labels"], c["groups"], c["tiers"], config, feature_names=feature_names,
-        estimator=estimator, graphs=c["graphs"],
+        estimator=estimator, graphs=c["graphs"], sample_weight=_weights(c, config),
         wl_oof=lambda graphs, labels, groups, folds: out_of_fold_wl(
             graphs, labels, groups, folds, config),
         wl_fit=lambda graphs, labels, groups: WLPathScorer(config).fit(graphs, labels, groups))
@@ -437,6 +485,7 @@ def cv_probabilities(rows: Sequence[Row], config: Stage2Config = DEFAULT) -> lis
     folds = grouped_folds(c["groups"], config.n_folds, config.seed)
     p = evaluate_splits(
         folds, c["rows"], c["labels"], c["groups"], c["tiers"], config, graphs=c["graphs"],
+        sample_weight=_weights(c, config),
         wl_oof=lambda graphs, labels, groups, f: out_of_fold_wl(graphs, labels, groups, f, config),
         wl_fit=lambda graphs, labels, groups: WLPathScorer(config).fit(graphs, labels, groups))
     return [float(x) for x in p]

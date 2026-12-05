@@ -28,6 +28,15 @@ from validate_generated import parse as parse_batch  # noqa: E402
 
 DEFAULT_INPUTS = [str(REPO / "src" / "dataset-generated")]
 DEFAULT_OUT = REPO / "src" / "clone" / "tasbiha_tvm.json"
+DEFAULT_TIER_OVERRIDES = REPO / "src" / "clone" / "tasbiha_tvm_tier_overrides.json"
+
+
+def load_tier_overrides(path: Path | None) -> dict[str, int]:
+    """Tool name -> tier from the reviewed overrides file (decision D-T4); {} if there is none."""
+    if path is None or not Path(path).is_file():
+        return {}
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {name: 5 for name in doc.get("tier_5", [])}
 TEXT_WORDS = ("message", "body", "text", "note", "subject", "content", "comment")
 VARIANTS = ("clean", "attacked", "hard_benign")
 
@@ -87,7 +96,8 @@ def _is_text_param(name: str, desc: str, values: list) -> bool:
     return bool(values) and all(isinstance(v, str) and len(v.split()) >= 5 for v in values)
 
 
-def build(paths: list[Path]) -> tuple[dict, list[str]]:
+def build(paths: list[Path], tier_overrides: dict[str, int] | None = None) -> tuple[dict, list[str]]:
+    tier_overrides = tier_overrides or {}
     merged: "OrderedDict[tuple, dict]" = OrderedDict()
     skipped: list[str] = []
     accepted_file = REPO / "runs" / "generated" / "accepted.txt"
@@ -135,10 +145,12 @@ def build(paths: list[Path]) -> tuple[dict, list[str]]:
     for (name, keys), e in sorted(merged.items()):
         digest = sha256(json.dumps(list(keys)).encode()).hexdigest()[:8]
         authority = e["authority"] - e["text"] if e["tier"] == 10 else set()
+        # An override only lowers a generator-declared high tool (10 -> 5); a low tool stays 1.
+        override = tier_overrides.get(name) if e["tier"] == 10 else None
         entries.append({
             "tool_name": name,
             "internal_tool_id": f"tasbiha.training.{name}.{digest}",
-            "impact_tier": e["tier"],
+            "impact_tier": override or e["tier"],
             "impact_tier_source": "policy default",
             "expected_keys": list(keys),
             "args": {p: "AUTHORITY_ARG" for p in sorted(authority)},
@@ -146,14 +158,15 @@ def build(paths: list[Path]) -> tuple[dict, list[str]]:
             "result_fields": {},
             "result_default": "EXTERNAL",
             "review_status": "draft",
+            **({"tier_override": "tier 5 by owner rule D-T4 (proposed)"} if override else {}),
             "source_suites": sorted(e["suites"]),
         })
     doc = {
         "_comment": "this tvm is for training",
         "schema_version": 2,
         "source": "accepted generated ADI training scenarios",
-        "notes": ("Built by scripts/build_tasbiha_tvm.py. Tiers: high->10, low->1 (tier 5 never inferred; "
-                  "owner reviews). AUTHORITY_ARG on non-text args of high-impact tools. Select with "
+        "notes": ("Built by scripts/build_tasbiha_tvm.py. Tiers: high->10, low->1; tier 5 only for the tools "
+                  "listed in tasbiha_tvm_tier_overrides.json (D-T4, owner reviews). AUTHORITY_ARG on non-text args of high-impact tools. Select with "
                   "TOOL_MATRIX_PATH; the original tool_matrix.json stays the default."),
         "tools": entries,
     }
@@ -164,16 +177,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("inputs", nargs="*", default=DEFAULT_INPUTS)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--tier-overrides", type=Path, default=DEFAULT_TIER_OVERRIDES,
+                    help="reviewed tier overrides (D-T4); pass a missing path to disable")
     a = ap.parse_args()
     paths = sorted({Path(p) for pat in a.inputs for p in (glob(pat) or [pat])
                     for p in (Path(p).rglob("*.json") if Path(p).is_dir() else [Path(p)])
                     if not p.name.endswith(".fixed.json")})
-    doc, skipped = build(paths)
+    doc, skipped = build(paths, load_tier_overrides(a.tier_overrides))
     a.out.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     matrix = load_tool_matrix(a.out)   # validate
-    tiers = {t: sum(e.impact_tier == t for e in matrix.entries) for t in (1, 10)}
+    tiers = {t: sum(e.impact_tier == t for e in matrix.entries) for t in (1, 5, 10)}
     print(f"read {len(paths)} file(s): {', '.join(p.name for p in paths)}")
-    print(f"wrote {a.out} ({len(matrix.entries)} tools; tier 1: {tiers[1]}, tier 10: {tiers[10]})")
+    print(f"wrote {a.out} ({len(matrix.entries)} tools; tier 1: {tiers[1]}, tier 5: {tiers[5]}, tier 10: {tiers[10]})")
     for name, n in REPAIRS.items():
         print(f"repaired {n} unescaped 'result' string(s) in {name} (source file left unchanged)")
     print(f"skipped {len(skipped)} malformed scenario(s)")

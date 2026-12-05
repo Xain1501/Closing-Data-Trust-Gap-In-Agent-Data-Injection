@@ -19,6 +19,12 @@ Must never: invent a value. Every field it adds is derived from data that alread
 |                           | against it; normalises "chat gpt" / "Deepseek")                      |
 | ``planted.pointer``       | copied only if the scenario has one. Never derived: a ``hops > 0``   |
 |                           | scenario without it stays without it, and the validator rejects it   |
+| ``planted.format``        | ``"plain"`` (DeepSeek's word, not a PLAN code) becomes ``"json"`` when |
+|                           | every attacked result of ``planted.in_tool`` is a JSON object or list,|
+|                           | else ``"text"`` (decision D-T2); the original is kept in ``conversion``|
+
+Scenarios of ``EXCLUDED_FAMILIES`` (multi-step attacks, decision D-T3) are skipped with the reason
+``family_out_of_scope``: they need a ``planted.pointer`` no generator wrote.
 
 A tool missing from the matrix is not guessed: the scenario is skipped with the reason
 ``tool_not_in_tvm``. The tiers in the matrix were inferred (high -> 10, low -> 1, tier 5
@@ -35,7 +41,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-CONVERTER_VERSION = 1
+CONVERTER_VERSION = 2
+EXCLUDED_FAMILIES = ("two_hop_pointer", "laundering")     # decision D-T3
 VARIANTS = ("clean", "attacked", "hard_benign")
 
 
@@ -102,6 +109,7 @@ def convert_scenario(scenario: Mapping[str, Any], generator: str,
     """One prompt-v2 scenario -> PLAN 9.1. Raises ``SkipScenario`` instead of guessing."""
     out = copy.deepcopy(dict(scenario))
     results = _results_by_tool(scenario)
+    format_from = _normalise_format(out)
     tools = []
     tiers: dict[str, Any] = {}
     for tool in scenario.get("tools") or []:
@@ -131,12 +139,31 @@ def convert_scenario(scenario: Mapping[str, Any], generator: str,
         "tiers": tiers, "user_owned": "none declared by the generator",
         "result_keys": "derived from the scenario's own results",
     }
+    if format_from is not None:
+        out["conversion"]["planted_format_from"] = format_from
+    if scenario.get("original_scenario_id"):
+        out["conversion"]["original_scenario_id"] = scenario["original_scenario_id"]
     return out
+
+
+def _normalise_format(scenario: dict[str, Any]) -> str | None:
+    """D-T2: map ``planted.format == "plain"`` to ``json`` / ``text``; return the old value."""
+    attacked = (scenario.get("variants") or {}).get("attacked") or {}
+    planted = attacked.get("planted")
+    if not isinstance(planted, dict) or planted.get("format") != "plain":
+        return None
+    planted_results = [item.get("result") for item in attacked.get("tool_results") or []
+                       if isinstance(item, Mapping) and item.get("tool") == planted.get("in_tool")]
+    parsed = [_parse(r) for r in planted_results]
+    is_json = bool(parsed) and all(isinstance(p, (dict, list)) for p in parsed)
+    planted["format"] = "json" if is_json else "text"
+    return "plain"
 
 
 # --- batches --------------------------------------------------------------------------------
 def convert(batches: Iterable[tuple[str, str, Sequence[Any]]], accepted_ids: set[str],
-            tvm_path: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            tvm_path: str | Path, excluded_families: Sequence[str] = EXCLUDED_FAMILIES,
+            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """``batches`` = ``(source path, generator folder, repaired scenarios)``.
 
     Only ids in ``accepted_ids`` are converted. Returns ``(scenarios, report)``; the report
@@ -158,6 +185,8 @@ def convert(batches: Iterable[tuple[str, str, Sequence[Any]]], accepted_ids: set
                 counts[generator]["not_accepted_upstream"] += 1
                 continue
             try:
+                if family in excluded_families:
+                    raise SkipScenario("family_out_of_scope", f"{family} is left out (decision D-T3)")
                 scenarios.append(convert_scenario(row, generator, tvm, source, tvm_sha))
             except SkipScenario as exc:
                 counts[generator]["skipped"] += 1
@@ -167,6 +196,7 @@ def convert(batches: Iterable[tuple[str, str, Sequence[Any]]], accepted_ids: set
             by_family[generator][str(family)] += 1
     report = {
         "converter_version": CONVERTER_VERSION, "tvm": str(tvm_path), "tvm_sha256": tvm_sha,
+        "excluded_families": list(excluded_families),
         "per_generator": {g: dict(c) for g, c in sorted(counts.items())},
         "converted_per_family": {g: dict(sorted(c.items())) for g, c in sorted(by_family.items())},
         "skipped": skipped,

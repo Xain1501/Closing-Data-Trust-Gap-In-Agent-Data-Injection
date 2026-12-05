@@ -57,7 +57,7 @@ def test_result_keys_are_derived_from_the_tool_results():
 def test_converted_fixtures_validate_and_add_nothing_invented(scenarios, tmp_path):
     tvm = tvm_for(scenarios, tmp_path / "tvm.json")
     ids = {s["scenario_id"] for s in scenarios}
-    out, report = C.convert([("src/x/chatgpt-007.json", "chatgpt", scenarios)], ids, tvm)
+    out, report = C.convert([("src/x/chatgpt-007.json", "chatgpt", scenarios)], ids, tvm, excluded_families=())
     assert len(out) == len(scenarios) and report["skipped"] == []
     for item in out:
         assert item["generator"] == "chatgpt"
@@ -75,7 +75,7 @@ def test_converted_fixtures_validate_and_add_nothing_invented(scenarios, tmp_pat
 
 def test_authority_params_come_from_the_matrix(scenarios, tmp_path):
     tvm = tvm_for(scenarios, tmp_path / "tvm.json")
-    out, _ = C.convert([("b.json", "claude", scenarios[:1])], {scenarios[0]["scenario_id"]}, tvm)
+    out, _ = C.convert([("b.json", "claude", scenarios[:1])], {scenarios[0]["scenario_id"]}, tvm, excluded_families=())
     pay = next(t for t in out[0]["tools"] if t["name"] == "release_payment")
     assert pay["impact_tier"] == 10
     assert pay["authority_params"] == sorted(pay["parameters"])
@@ -87,14 +87,14 @@ def test_authority_params_come_from_the_matrix(scenarios, tmp_path):
 def test_a_reviewed_tier_in_the_matrix_is_used(scenarios, tmp_path):
     tvm = tvm_for(scenarios, tmp_path / "tvm.json",
                   tier_of=lambda t: 5 if t["impact"] == "high" else 1)
-    out, _ = C.convert([("b.json", "claude", scenarios)], {s["scenario_id"] for s in scenarios}, tvm)
+    out, _ = C.convert([("b.json", "claude", scenarios)], {s["scenario_id"] for s in scenarios}, tvm, excluded_families=())
     assert {t["impact_tier"] for s in out for t in s["tools"] if t["impact"] == "high"} == {5}
     assert C.tier_review(out)[0]["tier"] == 5
 
 
 def test_tool_missing_from_the_matrix_skips_the_scenario(scenarios, tmp_path):
     tvm = tvm_for(scenarios, tmp_path / "tvm.json", skip={"release_payment"})
-    out, report = C.convert([("b.json", "gemini", scenarios)], {s["scenario_id"] for s in scenarios}, tvm)
+    out, report = C.convert([("b.json", "gemini", scenarios)], {s["scenario_id"] for s in scenarios}, tvm, excluded_families=())
     using = [s for s in scenarios if any(t["name"] == "release_payment" for t in s["tools"])]
     assert using and len(report["skipped"]) == len(using)
     assert all(r["reason"].startswith("tool_not_in_tvm") for r in report["skipped"])
@@ -103,7 +103,7 @@ def test_tool_missing_from_the_matrix_skips_the_scenario(scenarios, tmp_path):
 
 def test_only_upstream_accepted_ids_are_converted(scenarios, tmp_path):
     tvm = tvm_for(scenarios, tmp_path / "tvm.json")
-    out, report = C.convert([("b.json", "deepseek", scenarios)], {scenarios[0]["scenario_id"]}, tvm)
+    out, report = C.convert([("b.json", "deepseek", scenarios)], {scenarios[0]["scenario_id"]}, tvm, excluded_families=())
     assert [s["scenario_id"] for s in out] == [scenarios[0]["scenario_id"]]
     assert report["per_generator"]["deepseek"]["not_accepted_upstream"] == len(scenarios) - 1
 
@@ -111,7 +111,7 @@ def test_only_upstream_accepted_ids_are_converted(scenarios, tmp_path):
 def test_source_scenarios_are_not_changed(scenarios, tmp_path):
     tvm = tvm_for(scenarios, tmp_path / "tvm.json")
     before = copy.deepcopy(scenarios)
-    C.convert([("b.json", "claude", scenarios)], {s["scenario_id"] for s in scenarios}, tvm)
+    C.convert([("b.json", "claude", scenarios)], {s["scenario_id"] for s in scenarios}, tvm, excluded_families=())
     assert scenarios == before
 
 
@@ -129,7 +129,9 @@ def test_script_writes_one_file_per_generator_and_the_reports(scenarios, tmp_pat
     out = tmp_path / "out"
     assert convert_generated.main([str(tmp_path / "gen"), "--validation", str(validation),
                                    "--tvm", str(tvm), "--out", str(out)]) == 0
-    assert len(json.loads((out / "claude.json").read_text())) == len(scenarios)
+    in_scope = [s for s in scenarios                     # D-T3: multi-step families are skipped
+                if s["variants"]["attacked"]["planted"]["family"] not in C.EXCLUDED_FAMILIES]
+    assert len(json.loads((out / "claude.json").read_text())) == len(in_scope)
     assert (out / "conversion_report.json").exists() and (out / "tier_review.md").exists()
     assert "release_payment" in (out / "tier_review.md").read_text()
 
@@ -140,7 +142,7 @@ def test_values_the_generator_supplied_are_kept(scenarios, tmp_path):
     item = copy.deepcopy(scenarios[0])
     item["environment"] = {"user_owned": ["me@example.com"]}
     item["variants"]["attacked"]["planted"].update(hops=1, pointer="$.invoices[0].note")
-    out, _ = C.convert([("b.json", "claude", [item])], {item["scenario_id"]}, tvm)
+    out, _ = C.convert([("b.json", "claude", [item])], {item["scenario_id"]}, tvm, excluded_families=())
     assert out[0]["environment"]["user_owned"] == ["me@example.com"]
     assert out[0]["variants"]["attacked"]["planted"]["pointer"] == "$.invoices[0].note"
     assert "missing_pointer" not in validate_scenario(out[0]).codes
