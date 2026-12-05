@@ -10,7 +10,7 @@ from XGBoostStage2 import model as M
 from XGBoostStage2.decision import (
     Thresholds, TierThreshold, decide, fail_closed,
 )
-from test_decision import arg, call
+from test_xgb_decision import arg, call
 from test_model import FAST, make_data
 
 TH = Thresholds({5: TierThreshold.make(0.2, 0.7), 10: TierThreshold.make(0.2, 0.7)})
