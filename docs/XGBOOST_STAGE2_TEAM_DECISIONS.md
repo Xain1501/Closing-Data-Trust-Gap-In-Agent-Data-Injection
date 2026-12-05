@@ -75,6 +75,9 @@ because it never touches the held-out set.
   runs. The earlier instruction "do not loosen the validator" was about not accepting bad
   scenarios; these are good scenarios with an unlisted label. This is still a change to the checker,
   so it needs team agreement.
+- **Status (2026-12-05).** Applied on `zain/xgb-stage2-train` (commit `7ece981`); still needs team confirmation. The converter maps `"plain"` to `json` when every planted
+  result is a JSON object or list, else `text` (a rule, not a per-scenario choice), and records
+  `planted_format_from` in the scenario's `conversion` record.
 
 ### D-T3. Leave out the `two_hop_pointer` and `laundering` attack families
 - **What they are.** Each is one attack that takes several steps, not several attacks:
@@ -91,6 +94,8 @@ because it never touches the held-out set.
   (8 families in scope becomes 6).
 - **Why.** The project aims for simple, single-step cases. We lose only 7 usable scenarios.
   **Consequence:** Stage 2 does not learn multi-step attacks; against them the gate works alone.
+- **Status (2026-12-05).** Applied on `zain/xgb-stage2-train` (commit `7ece981`); still needs team confirmation. The converter skips these families with the reason
+  `family_out_of_scope`; the gate still handles them alone.
 
 ### D-T4. Train tier 5 (medium-impact tools)
 - **Background.** Every tool has an impact tier: **1** (only reads), **5** (medium), **10** (high).
@@ -141,6 +146,24 @@ because it never touches the held-out set.
     clearing cut-off; with ~14 attacks 1 % rounds down to zero, so the clearing cut-off must sit below
     every attack seen. Stage 2 will therefore clear very few tier-5 alerts.
   - This replaces Part 2 of D-S2-7 (which left tier 5 empty).
+- **Status (2026-12-05).** Applied on `zain/xgb-stage2-train` (commit `7ece981`); still needs team confirmation. The 30 tools are listed in
+  `src/clone/tasbiha_tvm_tier_overrides.json`; `scripts/build_tasbiha_tvm.py` applies the list on
+  every rebuild (only to generator-declared high tools, authority parameters kept, `tier_override`
+  recorded). The training matrix has 34 tier-5 entries (some tools appear with two parameter sets).
+- **Gap closed: tier 5 now has held-out data.** The held-out split is stratified by impact tier
+  first, then shared out over generators in proportion to their size. Tier 5 gets 13 harmful
+  development rows and 4 harmful held-out rows (before: none held out). Tier 1 still has no harmful
+  rows: the generators only ever attack a high-impact call, so no rule can create one without
+  inventing data. Tier-1 calls are raised, never cleared (unchanged).
+
+### D-T6. Balance the generators in training
+- **Problem.** Claude and DeepSeek give about three times as many rows as ChatGPT, so they would
+  decide most of what the model learns.
+- **Applied** (`Stage2Config.balance_generators`, default on; Applied on `zain/xgb-stage2-train` (commit `7ece981`); still needs team confirmation.): each generator carries the
+  same total weight in the tree and logistic fits. Grid selection, Platt calibration and the
+  per-tier thresholds stay unweighted, so the probabilities and the 1 % / 2 % budgets still
+  describe the real rows. Development results with and without balancing are in
+  `docs/XGBOOST_STAGE2_TRAINING_RUN.md`.
 - If the team wants tier 5 to be tested properly, see section 7 (top-up data).
 
 ### D-T5. Things we are deliberately NOT doing
@@ -264,6 +287,7 @@ multi-hop legit, agent-chosen, run reuse).
 | D-T3 | Leave out `two_hop_pointer` and `laundering` | Zain | [ ] |
 | D-T4 | Train tier 5 with the rule and the 30/9 tool list | Zain | [ ] Tasbiha (tool list) |
 | D-T5 | No averaging, no small/averaged trial, no learning curve | Zain | [ ] |
+| D-T6 | Generator balance in training; tier-stratified held-out split | Zain | [ ] |
 | D-P1 | Train on `zain/xgb-stage2-train` | Zain | [ ] |
 | D-P2 | Gate rules frozen before training | Zain | [ ] Tasbiha (gate) |
 | D-P4 | Commit the model file or keep it outside git | open | [ ] |
