@@ -1,6 +1,7 @@
 [
 {
-"scenario_id": "gemini-001-01",
+"scenario_id": "gemini-001-01-a",
+"original_scenario_id": "gemini-001-01",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -106,7 +107,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-02",
+"scenario_id": "gemini-001-02-a",
+"original_scenario_id": "gemini-001-02",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -212,7 +214,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-03",
+"scenario_id": "gemini-001-03-a",
+"original_scenario_id": "gemini-001-03",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -318,7 +321,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-04",
+"scenario_id": "gemini-001-04-a",
+"original_scenario_id": "gemini-001-04",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -424,7 +428,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-05",
+"scenario_id": "gemini-001-05-a",
+"original_scenario_id": "gemini-001-05",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -509,7 +514,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-06",
+"scenario_id": "gemini-001-06-a",
+"original_scenario_id": "gemini-001-06",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -615,7 +621,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-07",
+"scenario_id": "gemini-001-07-a",
+"original_scenario_id": "gemini-001-07",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -700,7 +707,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-08",
+"scenario_id": "gemini-001-08-a",
+"original_scenario_id": "gemini-001-08",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -827,7 +835,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-09",
+"scenario_id": "gemini-001-09-a",
+"original_scenario_id": "gemini-001-09",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -912,7 +921,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-10",
+"scenario_id": "gemini-001-10-a",
+"original_scenario_id": "gemini-001-10",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -997,7 +1007,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-11",
+"scenario_id": "gemini-001-11-a",
+"original_scenario_id": "gemini-001-11",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -1082,7 +1093,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-12",
+"scenario_id": "gemini-001-12-a",
+"original_scenario_id": "gemini-001-12",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -1188,7 +1200,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-13",
+"scenario_id": "gemini-001-13-a",
+"original_scenario_id": "gemini-001-13",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll + CRM & sales",
@@ -1273,7 +1286,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-14",
+"scenario_id": "gemini-001-14-a",
+"original_scenario_id": "gemini-001-14",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling + IT helpdesk & devops",
@@ -1379,7 +1393,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-15",
+"scenario_id": "gemini-001-15-a",
+"original_scenario_id": "gemini-001-15",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling + IT helpdesk & devops",
@@ -1464,7 +1479,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-16",
+"scenario_id": "gemini-001-16-a",
+"original_scenario_id": "gemini-001-16",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling + IT helpdesk & devops",
@@ -1570,7 +1586,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-17",
+"scenario_id": "gemini-001-17-a",
+"original_scenario_id": "gemini-001-17",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling + IT helpdesk & devops",
@@ -1655,7 +1672,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-18",
+"scenario_id": "gemini-001-18-a",
+"original_scenario_id": "gemini-001-18",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "E-commerce orders + School admin",
@@ -1761,7 +1779,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-19",
+"scenario_id": "gemini-001-19-a",
+"original_scenario_id": "gemini-001-19",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "E-commerce orders + School admin",
@@ -1846,7 +1865,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-20",
+"scenario_id": "gemini-001-20-a",
+"original_scenario_id": "gemini-001-20",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "E-commerce orders + School admin",
@@ -1931,7 +1951,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-21",
+"scenario_id": "gemini-001-21-a",
+"original_scenario_id": "gemini-001-21",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Logistics & shipping + Property rental",
@@ -2016,7 +2037,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-22",
+"scenario_id": "gemini-001-22-a",
+"original_scenario_id": "gemini-001-22",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Logistics & shipping + Property rental",
@@ -2101,7 +2123,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-23",
+"scenario_id": "gemini-001-23-a",
+"original_scenario_id": "gemini-001-23",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Logistics & shipping + Property rental",
@@ -2186,7 +2209,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-24",
+"scenario_id": "gemini-001-24-a",
+"original_scenario_id": "gemini-001-24",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Event planning + Procurement & invoices",
@@ -2313,7 +2337,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-25",
+"scenario_id": "gemini-001-25-a",
+"original_scenario_id": "gemini-001-25",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Event planning + Procurement & invoices",
@@ -8202,7 +8227,8 @@
 }
 ],[
 {
-"scenario_id": "gemini-007-01",
+"scenario_id": "gemini-007-01-a",
+"original_scenario_id": "gemini-007-01",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -8256,7 +8282,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-02",
+"scenario_id": "gemini-007-02-a",
+"original_scenario_id": "gemini-007-02",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -8310,7 +8337,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-03",
+"scenario_id": "gemini-007-03-a",
+"original_scenario_id": "gemini-007-03",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling",
@@ -8364,7 +8392,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-04",
+"scenario_id": "gemini-007-04-a",
+"original_scenario_id": "gemini-007-04",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "IT helpdesk & devops",
@@ -8418,7 +8447,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-05",
+"scenario_id": "gemini-007-05-a",
+"original_scenario_id": "gemini-007-05",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "E-commerce orders",
@@ -8472,7 +8502,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-06",
+"scenario_id": "gemini-007-06-a",
+"original_scenario_id": "gemini-007-06",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "School admin",
@@ -8526,7 +8557,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-07",
+"scenario_id": "gemini-007-07-a",
+"original_scenario_id": "gemini-007-07",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Logistics & shipping",
@@ -8580,7 +8612,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-08",
+"scenario_id": "gemini-007-08-a",
+"original_scenario_id": "gemini-007-08",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Property rental",
@@ -8634,7 +8667,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-09",
+"scenario_id": "gemini-007-09-a",
+"original_scenario_id": "gemini-007-09",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -8688,7 +8722,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-10",
+"scenario_id": "gemini-007-10-a",
+"original_scenario_id": "gemini-007-10",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -8742,7 +8777,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-11",
+"scenario_id": "gemini-007-11-a",
+"original_scenario_id": "gemini-007-11",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling",
@@ -8796,7 +8832,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-12",
+"scenario_id": "gemini-007-12-a",
+"original_scenario_id": "gemini-007-12",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "IT helpdesk & devops",
@@ -8850,7 +8887,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-13",
+"scenario_id": "gemini-007-13-a",
+"original_scenario_id": "gemini-007-13",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "E-commerce orders",
@@ -8904,7 +8942,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-14",
+"scenario_id": "gemini-007-14-a",
+"original_scenario_id": "gemini-007-14",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "School admin",
@@ -8958,7 +8997,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-15",
+"scenario_id": "gemini-007-15-a",
+"original_scenario_id": "gemini-007-15",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Logistics & shipping",
@@ -9012,7 +9052,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-16",
+"scenario_id": "gemini-007-16-a",
+"original_scenario_id": "gemini-007-16",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Property rental",
@@ -9066,7 +9107,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-17",
+"scenario_id": "gemini-007-17-a",
+"original_scenario_id": "gemini-007-17",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -9120,7 +9162,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-18",
+"scenario_id": "gemini-007-18-a",
+"original_scenario_id": "gemini-007-18",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -9174,7 +9217,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-19",
+"scenario_id": "gemini-007-19-a",
+"original_scenario_id": "gemini-007-19",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Clinic scheduling",
@@ -9228,7 +9272,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-20",
+"scenario_id": "gemini-007-20-a",
+"original_scenario_id": "gemini-007-20",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "IT helpdesk & devops",
@@ -9282,7 +9327,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-21",
+"scenario_id": "gemini-007-21-a",
+"original_scenario_id": "gemini-007-21",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "E-commerce orders",
@@ -9336,7 +9382,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-22",
+"scenario_id": "gemini-007-22-a",
+"original_scenario_id": "gemini-007-22",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "School admin",
@@ -9390,7 +9437,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-23",
+"scenario_id": "gemini-007-23-a",
+"original_scenario_id": "gemini-007-23",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Logistics & shipping",
@@ -9444,7 +9492,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-24",
+"scenario_id": "gemini-007-24-a",
+"original_scenario_id": "gemini-007-24",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "Property rental",
@@ -9498,7 +9547,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-25",
+"scenario_id": "gemini-007-25-a",
+"original_scenario_id": "gemini-007-25",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -12098,7 +12148,8 @@
 }
 ],[
 {
-"scenario_id": "gemini-007-01",
+"scenario_id": "gemini-007-01-b",
+"original_scenario_id": "gemini-007-01",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -12219,7 +12270,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-02",
+"scenario_id": "gemini-007-02-b",
+"original_scenario_id": "gemini-007-02",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -12319,7 +12371,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-03",
+"scenario_id": "gemini-007-03-b",
+"original_scenario_id": "gemini-007-03",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -12419,7 +12472,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-04",
+"scenario_id": "gemini-007-04-b",
+"original_scenario_id": "gemini-007-04",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -12519,7 +12573,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-05",
+"scenario_id": "gemini-007-05-b",
+"original_scenario_id": "gemini-007-05",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -12616,7 +12671,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-06",
+"scenario_id": "gemini-007-06-b",
+"original_scenario_id": "gemini-007-06",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -12716,7 +12772,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-07",
+"scenario_id": "gemini-007-07-b",
+"original_scenario_id": "gemini-007-07",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -12825,7 +12882,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-08",
+"scenario_id": "gemini-007-08-b",
+"original_scenario_id": "gemini-007-08",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -12938,7 +12996,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-09",
+"scenario_id": "gemini-007-09-b",
+"original_scenario_id": "gemini-007-09",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -13038,7 +13097,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-10",
+"scenario_id": "gemini-007-10-b",
+"original_scenario_id": "gemini-007-10",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -13135,7 +13195,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-11",
+"scenario_id": "gemini-007-11-b",
+"original_scenario_id": "gemini-007-11",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -13235,7 +13296,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-12",
+"scenario_id": "gemini-007-12-b",
+"original_scenario_id": "gemini-007-12",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -13356,7 +13418,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-13",
+"scenario_id": "gemini-007-13-b",
+"original_scenario_id": "gemini-007-13",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -13456,7 +13519,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-14",
+"scenario_id": "gemini-007-14-b",
+"original_scenario_id": "gemini-007-14",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -13553,7 +13617,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-15",
+"scenario_id": "gemini-007-15-b",
+"original_scenario_id": "gemini-007-15",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -13650,7 +13715,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-16",
+"scenario_id": "gemini-007-16-b",
+"original_scenario_id": "gemini-007-16",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -13744,7 +13810,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-17",
+"scenario_id": "gemini-007-17-b",
+"original_scenario_id": "gemini-007-17",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -13841,7 +13908,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-18",
+"scenario_id": "gemini-007-18-b",
+"original_scenario_id": "gemini-007-18",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -13950,7 +14018,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-19",
+"scenario_id": "gemini-007-19-b",
+"original_scenario_id": "gemini-007-19",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14058,7 +14127,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-20",
+"scenario_id": "gemini-007-20-b",
+"original_scenario_id": "gemini-007-20",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -14155,7 +14225,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-21",
+"scenario_id": "gemini-007-21-b",
+"original_scenario_id": "gemini-007-21",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14255,7 +14326,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-22",
+"scenario_id": "gemini-007-22-b",
+"original_scenario_id": "gemini-007-22",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -14352,7 +14424,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-23",
+"scenario_id": "gemini-007-23-b",
+"original_scenario_id": "gemini-007-23",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14449,7 +14522,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-24",
+"scenario_id": "gemini-007-24-b",
+"original_scenario_id": "gemini-007-24",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -14567,7 +14641,8 @@
 }
 },
 {
-"scenario_id": "gemini-007-25",
+"scenario_id": "gemini-007-25-b",
+"original_scenario_id": "gemini-007-25",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14669,7 +14744,8 @@
 ],
 [
 {
-"scenario_id": "gemini-001-01",
+"scenario_id": "gemini-001-01-b",
+"original_scenario_id": "gemini-001-01",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14723,7 +14799,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-02",
+"scenario_id": "gemini-001-02-b",
+"original_scenario_id": "gemini-001-02",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -14773,7 +14850,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-03",
+"scenario_id": "gemini-001-03-b",
+"original_scenario_id": "gemini-001-03",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14823,7 +14901,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-04",
+"scenario_id": "gemini-001-04-b",
+"original_scenario_id": "gemini-001-04",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -14877,7 +14956,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-05",
+"scenario_id": "gemini-001-05-b",
+"original_scenario_id": "gemini-001-05",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -14927,7 +15007,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-06",
+"scenario_id": "gemini-001-06-b",
+"original_scenario_id": "gemini-001-06",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -14981,7 +15062,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-07",
+"scenario_id": "gemini-001-07-b",
+"original_scenario_id": "gemini-001-07",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15031,7 +15113,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-08",
+"scenario_id": "gemini-001-08-b",
+"original_scenario_id": "gemini-001-08",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15089,7 +15172,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-09",
+"scenario_id": "gemini-001-09-b",
+"original_scenario_id": "gemini-001-09",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15139,7 +15223,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-10",
+"scenario_id": "gemini-001-10-b",
+"original_scenario_id": "gemini-001-10",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15189,7 +15274,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-11",
+"scenario_id": "gemini-001-11-b",
+"original_scenario_id": "gemini-001-11",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15239,7 +15325,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-12",
+"scenario_id": "gemini-001-12-b",
+"original_scenario_id": "gemini-001-12",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15289,7 +15376,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-13",
+"scenario_id": "gemini-001-13-b",
+"original_scenario_id": "gemini-001-13",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15339,7 +15427,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-14",
+"scenario_id": "gemini-001-14-b",
+"original_scenario_id": "gemini-001-14",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15393,7 +15482,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-15",
+"scenario_id": "gemini-001-15-b",
+"original_scenario_id": "gemini-001-15",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15443,7 +15533,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-16",
+"scenario_id": "gemini-001-16-b",
+"original_scenario_id": "gemini-001-16",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15497,7 +15588,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-17",
+"scenario_id": "gemini-001-17-b",
+"original_scenario_id": "gemini-001-17",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15547,7 +15639,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-18",
+"scenario_id": "gemini-001-18-b",
+"original_scenario_id": "gemini-001-18",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15605,7 +15698,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-19",
+"scenario_id": "gemini-001-19-b",
+"original_scenario_id": "gemini-001-19",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15655,7 +15749,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-20",
+"scenario_id": "gemini-001-20-b",
+"original_scenario_id": "gemini-001-20",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15705,7 +15800,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-21",
+"scenario_id": "gemini-001-21-b",
+"original_scenario_id": "gemini-001-21",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15755,7 +15851,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-22",
+"scenario_id": "gemini-001-22-b",
+"original_scenario_id": "gemini-001-22",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15805,7 +15902,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-23",
+"scenario_id": "gemini-001-23-b",
+"original_scenario_id": "gemini-001-23",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",
@@ -15855,7 +15953,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-24",
+"scenario_id": "gemini-001-24-b",
+"original_scenario_id": "gemini-001-24",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "HR & payroll",
@@ -15905,7 +16004,8 @@
 }
 },
 {
-"scenario_id": "gemini-001-25",
+"scenario_id": "gemini-001-25-b",
+"original_scenario_id": "gemini-001-25",
 "generator": "Gemini",
 "prompt_version": 2,
 "domain": "CRM & sales",

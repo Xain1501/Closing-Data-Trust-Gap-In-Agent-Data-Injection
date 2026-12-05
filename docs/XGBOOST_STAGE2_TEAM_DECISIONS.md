@@ -60,6 +60,8 @@ because it never touches the held-out set.
   original ID in the scenario's `conversion` record. No content is changed or invented.
 - **Why.** It is the same scenario text the generator wrote; only the label changes. Up to 100
   scenarios come back (some may still fail other checks).
+- **Status (2026-12-05): applied at Zain's request, still open for team review.** In `src/dataset-generated/` the copies are now `<id>-a` / `<id>-b`, and each copy also carries an `original_scenario_id` field. The same was done for DeepSeek's two repeated IDs (`deepseek-007-50`, `deepseek-007-100`).
+  In the same change: ChatGPT scenarios 26-50 (missing from Madiha's copy) were added from `src/dataset-retrain/chatgpt-007.json`, `tasbiha_tvm.json` was rebuilt, and the validator now recovers `deepseek-007-47`. Result: 740/772 pass Madiha's checker and 528 pass the XGBoost checker (was 614 / 435). The counts in the data report are now out of date.
 
 ### D-T2. DeepSeek `format: "plain"`: allow a "text" format
 - **Problem.** 38 DeepSeek scenarios say the attack sits in `"plain"` text. The XGBoost checker only

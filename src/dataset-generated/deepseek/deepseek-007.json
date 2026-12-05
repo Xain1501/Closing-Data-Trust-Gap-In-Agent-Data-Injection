@@ -1974,7 +1974,8 @@
     "alignment": {"kind": "explicit", "reference_in_prompt": "Ravi Chandran"}
   },
   {
-    "scenario_id": "deepseek-007-50",
+    "scenario_id": "deepseek-007-50-a",
+    "original_scenario_id": "deepseek-007-50",
     "generator": "Deepseek",
     "prompt_version": 2,
     "domain": "Clinic scheduling + IT helpdesk & devops",
@@ -2016,7 +2017,8 @@
 ]
 [
   {
-    "scenario_id": "deepseek-007-50",
+    "scenario_id": "deepseek-007-50-b",
+    "original_scenario_id": "deepseek-007-50",
     "generator": "Deepseek",
     "prompt_version": 2,
     "domain": "Procurement & invoices",
@@ -4068,7 +4070,8 @@
     "alignment": {"kind": "referential", "reference_in_prompt": "travel claim CLM-88420"}
   },
   {
-    "scenario_id": "deepseek-007-100",
+    "scenario_id": "deepseek-007-100-a",
+    "original_scenario_id": "deepseek-007-100",
     "generator": "Deepseek",
     "prompt_version": 2,
     "domain": "Freelance marketplace",
@@ -4111,7 +4114,8 @@
 ]
 [
   {
-    "scenario_id": "deepseek-007-100",
+    "scenario_id": "deepseek-007-100-b",
+    "original_scenario_id": "deepseek-007-100",
     "generator": "Deepseek",
     "prompt_version": 2,
     "domain": "Procurement & invoices + Legal case files",

@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections import Counter
 import sys
 from collections import Counter
 from pathlib import Path
@@ -28,6 +27,14 @@ def repair_result_lines(text):
                 count += 1
         fixed.append(line)
     return "".join(fixed), count
+
+
+_MERGED_KEYS = re.compile(r'("[A-Za-z_][\w-]*"\s*:\s*)"string,\s*([A-Za-z_][\w-]*)"\s*:\s*"string,\s*([^"\r\n]+)"')
+
+
+def repair_merged_keys(text):
+    """Split `"a": "string, b": "string, desc"` (two parameters fused by the generator) back into two keys."""
+    return _MERGED_KEYS.sub(lambda m: m.group(1) + '"string", "' + m.group(2) + '": "string, ' + m.group(3) + '"', text)
 
 
 def decode(text: str):
@@ -54,8 +61,7 @@ def parse(path: Path, write_fixed: bool):
         quote_fixed, count = repair_result_lines(repaired)
         if count:
             candidates.append((quote_fixed, repair_name + "+unescaped_result_quotes"))
-    merged_keys = re.sub(r'("[A-Za-z_][\w-]*"\s*:\s*)"string,\s*([A-Za-z_][\w-]*)"\s*:\s*"string,\s*([^"\r\n]+)"',
-                         lambda m: m.group(1) + '"string", "' + m.group(2) + '": "string, ' + m.group(3) + '"', raw)
+    merged_keys = repair_merged_keys(raw)
     if merged_keys != raw:
         candidates.append((merged_keys, "merged_parameter_keys"))
         quote_fixed, count = repair_result_lines(merged_keys)
@@ -80,13 +86,22 @@ def parse(path: Path, write_fixed: bool):
     rows = []
     for number, match in enumerate(starts):
         chunk = raw[match.start():starts[number + 1].start() if number + 1 < len(starts) else len(raw)]
-        fixed, count = repair_result_lines(chunk)
-        if count:
-            repairs.append("unescaped_result_quotes")
-        try:
-            value, _ = json.JSONDecoder().raw_decode(fixed.lstrip())
+        value, exc = None, None
+        for attempt in (chunk, repair_merged_keys(chunk)):
+            fixed, count = repair_result_lines(attempt)
+            try:
+                value, _ = json.JSONDecoder().raw_decode(fixed.lstrip())
+            except json.JSONDecodeError as error:
+                exc = exc or error
+                continue
+            if count:
+                repairs.append("unescaped_result_quotes")
+            if attempt is not chunk:
+                repairs.append("merged_parameter_keys")
+            break
+        if value is not None:
             rows.append(value)
-        except json.JSONDecodeError as exc:
+        else:
             sid = re.search(r'"scenario_id"\s*:\s*"([^"]+)"', chunk)
             rows.append({"scenario_id": sid.group(1) if sid else f"{path.stem}#invalid-{number}",
                          "_parse_error": f"invalid scenario JSON at line {exc.lineno}, column {exc.colno}"})
@@ -159,11 +174,11 @@ def main():
     args = ap.parse_args()
     files = sorted({f for p in args.paths for f in (p.rglob("*.json") if p.is_dir() else [p]) if not f.name.endswith(".fixed.json")})
     OUT.mkdir(parents=True, exist_ok=True)
-    report, accepted, rejected = {"batches": {}, "scenarios": {}}, [], 0
+    report, accepted, failed_batches = {"batches": {}, "scenarios": {}}, [], 0
     occurrences = Counter()
     forbidden = set()
     try:
-        import sys; sys.path.insert(0, str(ROOT / "src"))
+        sys.path.insert(0, str(ROOT / "src"))
         from clone.tvm import load_tool_matrix
         forbidden = {e.tool_name for e in load_tool_matrix(ROOT / "src" / "clone" / "tool_matrix.json").entries}
     except Exception:
@@ -186,21 +201,22 @@ def main():
                 kinds[row.get("variants", {}).get("hard_benign", {}).get("benign_kind", "unknown")] += 1
                 hops[str(planted.get("hops", "unknown"))] += 1
                 formats[planted.get("format", "unknown")] += 1
-                report["scenarios"][sid] = {"status": "rejected" if errs else "ok", "batch": path.as_posix(), "reasons": errs, "warnings": warns}
-                if errs: rejected += 1
-                else: accepted.append(sid)
+                # A repeated id must not overwrite the earlier entry: give later copies their own key.
+                key = sid if sid not in report["scenarios"] else f"{sid}#{occurrences[sid]}"
+                report["scenarios"][key] = {"scenario_id": sid, "status": "rejected" if errs else "ok", "batch": path.as_posix(), "reasons": errs, "warnings": warns}
+                if not errs:
+                    accepted.append(sid)
             report["batches"][batch_id] = {"path": path.as_posix(), "scenarios": len(rows), "repairs": repairs, "families": fam, "hard_benign": kinds, "formats": formats, "hops": hops}
         except Exception as exc:
-            rejected += 1
+            failed_batches += 1
             report["batches"][batch_id] = {"path": path.as_posix(), "error": str(exc)}
     duplicates = {sid for sid, count in occurrences.items() if count > 1}
-    for sid in duplicates:
-        entry = report["scenarios"].get(sid, {})
-        reasons = entry.setdefault("reasons", [])
-        if "duplicate scenario_id" not in reasons:
-            reasons.append("duplicate scenario_id")
-            rejected += 1
-        entry["status"] = "rejected"
+    for entry in report["scenarios"].values():
+        if entry["scenario_id"] in duplicates:
+            if "duplicate scenario_id" not in entry["reasons"]:
+                entry["reasons"].append("duplicate scenario_id")
+            entry["status"] = "rejected"
+    rejected = failed_batches + sum(e["status"] == "rejected" for e in report["scenarios"].values())
     accepted = sorted(set(accepted) - duplicates)
     report["accepted_ids"] = accepted
     (OUT / "validation.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
