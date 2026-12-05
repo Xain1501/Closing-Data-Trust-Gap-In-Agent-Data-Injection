@@ -134,6 +134,7 @@ def save(
     provisional: bool = False,
     metrics: Mapping[str, Any] | None = None,
     created: str | None = None,
+    wl_model: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Write ``model.joblib`` and ``manifest.json`` into ``directory``; returns the manifest.
 
@@ -142,11 +143,18 @@ def save(
     policy-6 adapter views; such a manifest can never be registered.
     """
     _check_name(name)
+    # The WL-SVM is not stored here: it is the WL stage's own artifact (``wl_stage.artifact``,
+    # saved by the trainer). ``wl_model`` pins its name and hash; the judge refuses to score
+    # when the running WL detector holds a different model.
+    if fitted.wl is not None and not wl_model:
+        raise ArtifactError("a model trained with WL needs wl_model (save the WL stage model first)")
+    wl_pin = dict(wl_model) if wl_model else None
     # Thresholds and column list ride inside the hashed file too (PLAN 12 lists three parts;
     # "meta" is an addition): the manifest is not hash-protected, so a doctored manifest
     # must not be able to change a threshold or the feature set the model scores.
-    blob = _dump({"xgb": fitted.xgb, "calibrator": fitted.calibrator, "wl": fitted.wl,
-                  "meta": {"thresholds": fitted.thresholds.to_dict(),
+    blob = _dump({"xgb": fitted.xgb, "calibrator": fitted.calibrator, "wl": None,
+                  "meta": {"wl_model": wl_pin,
+                           "thresholds": fitted.thresholds.to_dict(),
                            "feature_names": list(fitted.feature_names),
                            "estimator": fitted.estimator,
                            "params": json.loads(json.dumps(fitted.params, default=_json_default))}})
@@ -166,6 +174,7 @@ def save(
         "hyperparameters": fitted.params,
         "feature_names": list(fitted.feature_names),
         "estimator": fitted.estimator,
+        "wl_model": wl_pin,
         "library_versions": _library_versions(),
         "git_commit": git_commit,
         "provisional": bool(provisional),
@@ -271,8 +280,11 @@ def load(
     try:
         parts = joblib.load(io.BytesIO(blob))
         meta = parts["meta"]
+        if parts.get("wl") is not None:
+            raise ValueError("embedded WL models are no longer accepted (use the WL stage)")
+        wl_pin = meta.get("wl_model")
         fitted = FittedStage2(
-            xgb=parts["xgb"], calibrator=parts["calibrator"], wl=parts["wl"],
+            xgb=parts["xgb"], calibrator=parts["calibrator"], wl=None,
             thresholds=Thresholds.from_dict(meta["thresholds"]), params=dict(meta["params"]),
             report=dict(manifest.get("metrics", {})),
             feature_names=tuple(meta["feature_names"]), estimator=meta["estimator"])
@@ -280,7 +292,8 @@ def load(
         raise ArtifactError(f"model could not be restored: {exc}") from None
     if (manifest.get("thresholds") != fitted.thresholds.to_dict()
             or manifest.get("feature_names") != list(fitted.feature_names)
-            or manifest.get("estimator") != fitted.estimator):
+            or manifest.get("estimator") != fitted.estimator
+            or manifest.get("wl_model") != wl_pin):
         raise ArtifactError("manifest disagrees with the hashed model file", mismatch)
     return LoadedArtifact(name=name, fitted=fitted, manifest=manifest,
                           model_sha256=expected, config_sha256=manifest["config_sha256"])

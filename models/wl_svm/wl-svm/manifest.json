@@ -1,0 +1,25 @@
+{
+  "base_rate": 0.06957722540896537,
+  "config": {
+    "c": 1.0,
+    "iterations": 3,
+    "label_version": "wl-p7-4",
+    "max_hops": 8,
+    "max_nodes": 200,
+    "seed": 20261205
+  },
+  "config_sha256": "40ba96bbab617357c2ae1152335f119cf3299b1f5a3f1adfd48559435194f599",
+  "created": "2026-12-05T14:26:01+00:00",
+  "data_sha256": "7eaf6c772daad4b742b96beef5eea94dcb012c96f7115dc92bf1bc2881a81590",
+  "git_commit": "21aa28834b2bee88da37669cb8eb0e91d2187926",
+  "label_version": "wl-p7-4",
+  "metrics": {},
+  "mode": "svm",
+  "model_file": "model.joblib",
+  "model_sha256": "6ed3a6f8890e7f59de50423eaf5bb3e8a0cf4750201a348fcf8f6ec48ea1fb95",
+  "name": "wl-svm",
+  "policy_version": "gate-policy-7",
+  "provisional": false,
+  "reason": "",
+  "trained_by": "xgboost-stage2"
+}

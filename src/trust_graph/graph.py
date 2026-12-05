@@ -1,7 +1,7 @@
 # NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
 # of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
 # old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
-# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
+# (the policy-7 WL labels live in src/wl_stage/labels.py). Do not change it without retraining.
 """Convert tagged fields and cross-call lineage into graph snapshots."""
 from __future__ import annotations
 
@@ -27,8 +27,14 @@ def _label(field: Tagged) -> str:
     what the current models were trained on) also holds depth and direction; ``v2``
     (task 11, opt-in, needs a retrain) keeps only trust, provenance, role, lineage, value
     type, flags and how a link was derived, so a graph from one tool's layout reads the
-    same as one from another tool's (no depth, which mirrors each tool's JSON nesting)."""
-    if _label_scheme() == "v2":
+    same as one from another tool's (no depth, which mirrors each tool's JSON nesting).
+    ``p7`` (opt-in) is the WL stage's label (``wl_stage.labels``): it follows the policy-7
+    tags (RUN_LINK kept, all link forms, untrusted_also, source kind, part status)."""
+    scheme = _label_scheme()
+    if scheme == "p7":
+        from wl_stage.labels import label as label_p7     # policy-7 tags (needs a retrain)
+        return label_p7(field)
+    if scheme == "v2":
         return _label_v2(field)
     return _label_v1(field)
 

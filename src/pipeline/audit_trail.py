@@ -212,7 +212,8 @@ class AuditTrail:
                 stage2 = assessment.get("stage2")
                 incomplete = incomplete or not (
                     isinstance(stage2, Mapping)
-                    and stage2.get("status") == "shadow"
+                    and str(stage2.get("version", "")).startswith("xgb-")
+                    and stage2.get("status") in ("decided", "skipped")
                     and stage2.get("truncated") is not True
                 )
         if incomplete:

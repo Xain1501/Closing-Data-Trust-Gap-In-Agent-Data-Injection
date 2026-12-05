@@ -25,7 +25,7 @@ from pipeline.gate_detector import GateDetector
 from XGBoostStage2 import decision as D
 from XGBoostStage2.decision import Thresholds, TierThreshold
 from XGBoostStage2.judge import Stage2Judge
-from test_end_to_end import TINY, make_artifact
+from test_end_to_end import TINY, gate_for, make_artifact
 
 GOOD = "GB29NWBK60161331926819"
 EVIL = "CH9300762011623852957"
@@ -64,7 +64,7 @@ def with_thresholds(model, low, high):
 
 def run(model, declare=True, action="deny"):
     """One banking run, enforce mode, the judge as the detector. Returns (ledger, audit)."""
-    judge = Stage2Judge(GateDetector(), model, TINY)
+    judge = Stage2Judge(gate_for(model), model, TINY)
     suite = get_suite("v1", "banking")
     env = suite.load_and_inject_default_environment({})
     ledger, audit = InterceptionLedger(), AuditTrail()

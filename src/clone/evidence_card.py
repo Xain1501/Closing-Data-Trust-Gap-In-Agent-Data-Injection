@@ -3,8 +3,8 @@
 Pure and deterministic: the same recorded assessment always gives the same card, so
 the audit can rebuild it and compare hashes. It reads the one decision record
 (gate-policy-7 spec section 8), which holds no raw values; full values are fetched at
-review time from the ledger. The XGBoostStage2 decision and confidence are shown; old
-shadow-mode scores never are.
+review time from the ledger. The XGBoost Stage 2 decision and confidence, and the WL
+graph score (context only), are shown.
 """
 from __future__ import annotations
 
@@ -101,9 +101,9 @@ def _confidence(value: Any) -> str:
 
 
 def _stage2_lines(block: Any) -> list[str]:
-    """The XGBoostStage2 decision and its confidence. Any other record is shadow mode."""
+    """The XGBoost Stage 2 decision and its confidence."""
     if not isinstance(block, Mapping) or not str(block.get("version", "")).startswith("xgb-"):
-        return ["Stage 2: shadow mode, no score used for this decision."]
+        return ["Stage 2: not run for this decision."]
     reason = block.get("reason") if isinstance(block.get("reason"), Mapping) else {}
     lines = [
         f"Stage 2 ({_text(block.get('version'), 40)}): {_text(block.get('status'), 20)}   "
@@ -112,6 +112,21 @@ def _stage2_lines(block: Any) -> list[str]:
         f"  Classifier confidence that the call is harmful: {_confidence(block.get('p_call'))}",
     ]
     lines += [f"    - {_text(a.get('path'))}: {_confidence(a.get('p'))}"
+              for a in _maps(block.get("arguments"))]
+    return lines
+
+
+def _wl_lines(block: Any) -> list[str]:
+    """The WL-SVM stage's record. It never decides a route; shown as context only."""
+    if not isinstance(block, Mapping):
+        return []
+    status = _text(block.get("status"), 20)
+    if status != "scored":
+        return [f"WL graph score: {status} (not used for this decision)."]
+    lines = [f"WL graph score (similarity of the value's history to known attacks): "
+             f"{_confidence(block.get('p_call'))}   (context only, does not change the route)"]
+    lines += [f"    - {_text(a.get('path'))}: {_confidence(a.get('p'))}"
+              f"{'  (history cut short)' if a.get('truncated') else ''}"
               for a in _maps(block.get("arguments"))]
     return lines
 
@@ -141,6 +156,7 @@ def render_card(assessment: Any, *, tool_name: str = "(unknown tool)") -> str:
         lines += _argument_lines(argument)
     if not arguments:
         lines.append("  (none)")
+    lines += _wl_lines(assessment.get("wl"))
     lines += _stage2_lines(assessment.get("stage2"))
     lines.append("A clean card does not mean the call is safe or allowed.")
     return "\n".join(lines)

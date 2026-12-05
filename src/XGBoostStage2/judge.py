@@ -17,12 +17,11 @@ Flow per call: gate assesses -> view (``from_policy7``) -> band -> trace + featu
 argument -> ``decision.decide`` (band limits) -> route, plus a Stage 2 ``Reason`` if it changed
 -> audit block (``audit.build_audit_block``).
 
-Where the audit block lives. ``GateAssessment`` is a frozen pipeline dataclass with no field
-for it (its ``stage2`` slot is the OLD shadow record type). The judge therefore returns a thin
-subclass, ``Stage2Assessment``, built from the gate's assessment with one extra field
-(``xgb_audit``); its ``to_dict`` writes the block under the key ``stage2`` as PLAN 13.1 says
-(an old shadow record, if any, moves to ``stage2_legacy``). ``clone.core``, the evidence card
-and ``pipeline.audit_verify`` recognise the block by its ``xgb-`` version.
+Where the audit block lives. ``GateAssessment`` is a frozen pipeline dataclass. The judge
+returns a thin subclass, ``Stage2Assessment`` (of the WL stage's ``WLAssessment``), with one
+extra field (``xgb_audit``); its ``to_dict`` writes the block under the key ``stage2`` (PLAN
+13.1). ``clone.core``, the evidence card and ``pipeline.audit_verify`` recognise the block by
+its ``xgb-`` version.
 """
 from __future__ import annotations
 
@@ -35,6 +34,7 @@ from typing import Any
 
 from clone.core import DetectorContext, DetectorDecision
 from pipeline.gate_detector import GateAssessment
+from wl_stage.detector import WLAssessment, build_wl_detector
 from pipeline.gate_policy import Reason
 
 from . import signals
@@ -54,7 +54,7 @@ MAX_RUNS = 1024                 # per-run result caches kept (oldest evicted, li
 
 
 @dataclass(frozen=True)
-class Stage2Assessment(GateAssessment):
+class Stage2Assessment(WLAssessment):
     """The gate's assessment plus Stage 2's audit block (see the module docstring)."""
 
     xgb_audit: Mapping[str, Any] | None = None
@@ -62,8 +62,6 @@ class Stage2Assessment(GateAssessment):
     def to_dict(self) -> dict[str, Any]:
         body = super().to_dict()
         if self.xgb_audit is not None:
-            if "stage2" in body:                         # the old shadow record keeps its data
-                body["stage2_legacy"] = body.pop("stage2")
             body["stage2"] = dict(self.xgb_audit)
         return body
 
@@ -187,20 +185,48 @@ class Stage2Judge:
         inputs = argument_inputs(view, events, call_event, raw_results, values, self.config)
 
         fitted = artifact.fitted
+        wl = self._wl_source(manifest.get("wl_model"))
         rows: dict[str, dict[str, float]] = {}
         contributions: dict[str, list[tuple[str, float]]] = {}
         traces: dict[str, dict[str, Any]] = {}
         p_by_argument: dict[str, float] = {}
         for item in inputs:
-            # Refresh the WL columns from the fitted scorer BEFORE storing the row: the audit
-            # verifier re-scores the stored row, so it must hold the numbers the model saw.
-            row = fitted.with_wl([item.row], [item.graph])[0]
+            # WL columns come from the WL stage (the detector this judge wraps) BEFORE the row
+            # is stored: the audit verifier re-scores the stored row, so it must hold the
+            # numbers the model saw. A model trained without WL keeps the neutral columns.
+            row = dict(item.row)
+            if wl is not None:
+                score = wl.score_graph(item.graph)
+                row["wl_p"], row["wl_novelty"] = float(score.p), float(score.novelty)
             rows[item.path] = row
             p_by_argument[item.path] = float(fitted.predict_proba([row])[0])
             contributions[item.path] = fitted.top_contributions(row)
             traces[item.path] = _trace_block(item.visit)
         extras.update(rows=rows, contributions=contributions, traces=traces)
         return decide(view, p_by_argument, artifact.thresholds)
+
+    def _wl_source(self, pin: Any) -> Any:
+        """The WL detector to score with, or None when the model was trained without WL.
+
+        The detector is this judge's gate (or one it wraps). Its model must be the one the
+        Stage 2 model was trained with (manifest ``wl_model``); otherwise the WL columns would
+        come from another model, so the call fails closed as a policy mismatch.
+        """
+        if not pin:
+            return None
+        layer = self.gate
+        for _ in range(5):
+            if layer is None:
+                break
+            if hasattr(type(layer), "score_graph"):
+                identity = layer.identity
+                if identity is None:
+                    raise _Unavailable(REASON_UNAVAILABLE)
+                if identity.get("model_sha256") != pin.get("sha256"):
+                    raise _PolicyMismatch("the WL stage holds another model than training used")
+                return layer
+            layer = layer.__dict__.get("gate")
+        raise _Unavailable(REASON_UNAVAILABLE)
 
     def _finish(self, decision: DetectorDecision, assessment: GateAssessment,
                 view: CallView | None, outcome: Decision | None, started: float,
@@ -236,7 +262,12 @@ class Stage2Judge:
 def build_judge(gate: Any, name: str, root: Any = None, registry: Any = None,
                 config: Stage2Config = DEFAULT) -> Stage2Judge:
     """The pipeline's entry point: wrap ``gate`` with the registered model ``name``. With no
-    registered or verifiable model the judge still runs and every call keeps the gate's route."""
+    registered or verifiable model the judge still runs and every call keeps the gate's route.
+
+    ``gate`` should be a WL detector (``wl_stage.detector.build_wl_detector``); a bare gate is
+    wrapped in one with no WL model, so a Stage 2 model trained with WL fails closed."""
+    if not hasattr(type(gate), "score_graph"):
+        gate = build_wl_detector(gate, None)
     kwargs = {k: v for k, v in (("root", root), ("registry", registry)) if v is not None}
     try:
         return Stage2Judge(gate, load(name, config=config, **kwargs), config)

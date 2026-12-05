@@ -83,8 +83,12 @@ def test_unregistered_refused(tmp_path, fitted):
     assert e.value.code == "stage2_unavailable" and "not registered" in str(e.value)
 
 
-def test_shipped_registry_starts_empty():
-    assert A.read_registry(A.DEFAULT_REGISTRY) == {}
+def test_shipped_registry_holds_the_official_model_and_it_loads():
+    """The registry ships one model, the one the pipeline runs, and it verifies and loads."""
+    registry = A.read_registry(A.DEFAULT_REGISTRY)
+    assert list(registry) == ["xgboost-stage2"]
+    loaded = A.load("xgboost-stage2", A.DEFAULT_ROOT)
+    assert loaded.model_sha256 == registry["xgboost-stage2"] and loaded.manifest["wl_model"]["name"] == "wl-svm"
 
 
 def test_tampered_model_bytes_refused_before_unpickling(env, monkeypatch):
@@ -220,11 +224,19 @@ def test_registry_helpers(tmp_path):
         A.read_registry(reg)
 
 
-def test_wl_scorer_survives_roundtrip(tmp_path, data):
+def test_wl_is_pinned_not_embedded(tmp_path, data):
+    """The WL scorer belongs to the WL stage: Stage 2 stores only its name and hash."""
     from test_model import fake_wl_fit, fake_wl_oof
     f = M.fit_stage2(*data, config=FAST, graphs=[0.3] * len(data[0]),
                      wl_oof=fake_wl_oof, wl_fit=fake_wl_fit)
-    A.save(f, tmp_path / "w", **{**COMMON, "name": "w"})
+    with pytest.raises(A.ArtifactError, match="wl_model"):
+        A.save(f, tmp_path / "w", **{**COMMON, "name": "w"})
+    pin = {"name": "wl-svm", "sha256": "a" * 64}
+    A.save(f, tmp_path / "w", **{**COMMON, "name": "w"}, wl_model=pin)
     A.register("w", tmp_path, tmp_path / "r.json")
     loaded = A.load("w", tmp_path, tmp_path / "r.json", config=FAST)
-    assert loaded.fitted.wl.score(0.7).p == 0.7
+    assert loaded.fitted.wl is None and loaded.manifest["wl_model"] == pin
+    manifest = tmp_path / "w" / "manifest.json"
+    manifest.write_text(manifest.read_text().replace("a" * 64, "b" * 64))
+    with pytest.raises(A.ArtifactError):          # a doctored pin disagrees with the hashed file
+        A.load("w", tmp_path, tmp_path / "r.json", config=FAST)

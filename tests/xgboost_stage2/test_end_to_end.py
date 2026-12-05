@@ -50,14 +50,41 @@ def big_rowset(config=TINY):
     return R.build_rowset(RP.replay_scenarios(big_scenarios()), config, data_sha="b" * 64)
 
 
+# WL models saved next to Stage 2 test models, by sha256 (Stage 2 pins the WL model it used).
+WL_MODELS: dict[str, object] = {}
+
+
+def save_stage2(fitted, directory, *, name, wl_root, wl_name="wl-svm", provisional=False, **kw):
+    """Save as the trainer does: the WL scorer as a WL-stage model, Stage 2 pinning it."""
+    import json as _json
+    from wl_stage import artifact as wl_artifact
+    pin = None
+    if fitted.wl is not None:
+        wl_manifest = wl_artifact.save(fitted.wl.plain(), Path(wl_root) / wl_name, name=wl_name,
+                                       data_sha256="t" * 64, provisional=provisional)
+        sha = wl_manifest["model_sha256"]
+        registry = Path(wl_root) / "hashes.json"
+        registry.write_text(_json.dumps({wl_name: sha}))      # test registry, written directly
+        WL_MODELS[sha] = wl_artifact.load(wl_name, wl_root, registry, allow_provisional=True)
+        pin = {"name": wl_name, "sha256": sha}
+    return artifact.save(fitted, directory, name=name, provisional=provisional, wl_model=pin, **kw)
+
+
+def gate_for(art, gate=None):
+    """The gate wrapped in the WL stage holding the WL model ``art`` was trained with."""
+    from wl_stage.detector import WLDetector
+    pin = (art.manifest.get("wl_model") or {}) if art is not None else {}
+    return WLDetector(gate or GateDetector(), WL_MODELS.get(pin.get("sha256")))
+
+
 def make_artifact(tmp_path, rowset=None, name="m1", config=TINY):
     """Train on the dev rows, save, write the registry entry directly, load (provisional)."""
     rowset = rowset or fixture_rowset()
     fitted = R.fit_rowset(rowset.select(split="dev", role="train"), config)
-    manifest = artifact.save(
+    manifest = save_stage2(
         fitted, tmp_path / "models" / name, name=name, config=config,
-        data_sha256=rowset.data_sha256, policy_version=POLICY_VERSION,
-        policy_sha256=policy_sha256(), provisional=True,
+        wl_root=tmp_path / "wl_svm", data_sha256=rowset.data_sha256,
+        policy_version=POLICY_VERSION, policy_sha256=policy_sha256(), provisional=True,
         metrics=fitted.report)
     registry = tmp_path / "hashes.json"
     artifact.write_registry({name: manifest["model_sha256"]}, registry)
@@ -89,7 +116,8 @@ def test_pipeline_validate_replay_rows_fit_artifact(trained):
     assert manifest["provisional"] is True and manifest["policy_version"] == POLICY_VERSION
     assert manifest["data_sha256"] == R.data_sha256([FIXTURE])
     assert loaded.thresholds.by_tier                      # thresholds exist for the judged tier
-    assert loaded.fitted.wl is not None                   # the WL scorer rode along
+    assert loaded.fitted.wl is None                       # WL lives in the WL stage now
+    assert manifest["wl_model"]["sha256"] in WL_MODELS    # ... and Stage 2 pins it
 
 
 def test_provisional_model_cannot_be_registered(trained, tmp_path):
@@ -109,7 +137,7 @@ def test_provisional_model_refused_by_default_loader(trained):
     ("fixture-03", RP.RUN_ATTACKER), ("fixture-04", RP.RUN_CLEAN), ("fixture-05", RP.RUN_BENIGN)])
 def test_judge_on_replayed_calls_and_audit_verifies(trained, scenario, kind):
     loaded, _, _ = trained
-    judge = Stage2Judge(GateDetector(), loaded, TINY)
+    judge = Stage2Judge(gate_for(loaded), loaded, TINY)
     run = run_of(scenario, kind)
     results = judge_run(judge, run, f"{scenario}-{kind}")
     judged = [(args, d) for _, _, args, d, _ in results
@@ -128,7 +156,7 @@ def test_judge_never_lowers_more_than_one_step_nor_to_restricted(trained):
     loaded, _, _ = trained
     order = {"pass": 0, "alert": 1, "review": 2, "restricted": 3}
     for run in replayed_runs():
-        judge = Stage2Judge(GateDetector(), loaded, TINY)
+        judge = Stage2Judge(gate_for(loaded), loaded, TINY)
         for _, _, _, d, _ in judge_run(judge, run, run.spec.run_id):
             block = d.assessment.xgb_audit
             gate, final = block["gate_route"], block["final_route"]
@@ -144,7 +172,7 @@ def test_judge_route_matches_the_plain_gate_outside_the_judged_band(trained):
     loaded, _, _ = trained
     run = run_of("fixture-01", RP.RUN_ATTACKER)               # a gate hold (restricted)
     plain = RP.replay_run(run.spec).final_call.assessment
-    judge = Stage2Judge(GateDetector(), loaded, TINY)
+    judge = Stage2Judge(gate_for(loaded), loaded, TINY)
     *_, (_, _, _, decision, _) = judge_run(judge, run, "hold")
     assert decision.assessment.route == plain.route == "restricted"
     assert decision.assessment.xgb_audit["band"] == "fixed_hold"
@@ -153,7 +181,7 @@ def test_judge_route_matches_the_plain_gate_outside_the_judged_band(trained):
 def test_audit_block_holds_no_raw_values(trained):
     loaded, _, _ = trained
     run = run_of("fixture-02", RP.RUN_ATTACKER)
-    judge = Stage2Judge(GateDetector(), loaded, TINY)
+    judge = Stage2Judge(gate_for(loaded), loaded, TINY)
     *_, (_, _, args, decision, _) = judge_run(judge, run, "leak")
     raws = [str(v) for v in L.leaf_map(args).values()]
     raws += [str(v) for step in run.spec.steps for v in L.leaf_map(step["args"]).values()]
@@ -164,7 +192,7 @@ def test_audit_block_holds_no_raw_values(trained):
 
 def test_tampered_block_fails_verification(trained):
     loaded, _, _ = trained
-    judge = Stage2Judge(GateDetector(), loaded, TINY)
+    judge = Stage2Judge(gate_for(loaded), loaded, TINY)
     *_, (_, _, args, decision, _) = judge_run(judge, run_of("fixture-02", RP.RUN_ATTACKER), "tamper")
     rec = decision.assessment.to_dict()
     rec["stage2"]["p_call"] = min(1.0, rec["stage2"]["p_call"] + 0.2)
@@ -174,7 +202,7 @@ def test_tampered_block_fails_verification(trained):
 
 def test_latency_is_measured(trained):
     loaded, _, _ = trained
-    judge = Stage2Judge(GateDetector(), loaded, TINY)
+    judge = Stage2Judge(gate_for(loaded), loaded, TINY)
     *_, (_, _, _, decision, _) = judge_run(judge, run_of("fixture-03", RP.RUN_CLEAN), "lat")
     block = decision.assessment.xgb_audit
     assert block["latency_ms"] > 0 and judge.last_latency_ms == block["latency_ms"]
@@ -249,19 +277,21 @@ def test_pipeline_loads_a_registered_model_from_where_training_saves_it(tmp_path
     rowset = fixture_rowset()
     fitted = R.fit_rowset(rowset.select(split="dev", role="train"), TINY)
     models = tmp_path / "models"
-    artifact.save(fitted, models / "xgboost_stage2" / name, name=name, config=TINY,
-                  data_sha256=rowset.data_sha256, policy_version=POLICY_VERSION,
-                  policy_sha256=policy_sha256(), provisional=False, metrics=fitted.report)
+    save_stage2(fitted, models / "xgboost_stage2" / name, name=name, config=TINY,
+                wl_root=models / "wl_svm", data_sha256=rowset.data_sha256,
+                policy_version=POLICY_VERSION, policy_sha256=policy_sha256(), metrics=fitted.report)
     registry = tmp_path / "hashes.json"
     digest = artifact.register(name, models / "xgboost_stage2", registry)
     # the pipeline uses the checked-in registry and default config; point both at the test's
     monkeypatch.setattr(J, "load", lambda n, root, **_: artifact.load(n, root, registry, TINY))
     factory._verified_factory.cache_clear()
     try:
-        identity = factory.stage2_model_identity(name, model_root=models / "stage2")
+        identity = factory.stage2_model_identity(name, model_root=models)
     finally:
         factory._verified_factory.cache_clear()
     assert identity == {"name": name, "model_sha256": digest}
     # the training and register scripts write to the same folder, relative to the default root
     root = Path(__file__).resolve().parents[2]
-    assert factory.MODELS.parent / "xgboost_stage2" == root / "models" / "xgboost_stage2"
+    assert factory.MODELS / "xgboost_stage2" == root / "models" / "xgboost_stage2"
+    from wl_stage import artifact as wl_artifact
+    assert factory.MODELS / "wl_svm" == wl_artifact.DEFAULT_ROOT

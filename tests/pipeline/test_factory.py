@@ -27,7 +27,9 @@ def test_trust_gate_agent_uses_the_shared_pipeline_builder_without_model_credent
     loop = loops[0]
     assert any(isinstance(element, AnswerCheck) for element in pipeline.elements[pipeline.elements.index(loop) + 1:])
     assert isinstance(loop.elements[0], TrustVerificationToolsExecutor)
-    assert isinstance(loop.elements[0].detector, GateDetector)
+    # without Stage 2 the clone calls the WL stage, which wraps the gate (records only)
+    detector = loop.elements[0].detector
+    assert type(detector).__name__ == "WLDetector" and isinstance(detector.gate, GateDetector)
 
 
 def test_agentdojo_loader_discovers_the_registered_trust_gate():

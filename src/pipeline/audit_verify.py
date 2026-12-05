@@ -228,29 +228,6 @@ class _Verifier:
             self.add("critical", "undecided_call_ran", "a call ran in enforce mode without a decision", run, iid)
         return recalculated
 
-    def check_judged(self, stage2: Mapping[str, Any], recorded: Mapping[str, Any], run: str, iid: str) -> None:
-        """B4: a per-argument stage 2 record must name the argument with the highest P, that
-        P must be the call's P, and the argument must be one of the call's authority arguments."""
-        scores = stage2.get("argument_scores")
-        if stage2.get("status") != "shadow" or scores is None:
-            return
-        judged = stage2.get("judged_argument")
-        key = judged if judged is not None else "(none)"
-        try:
-            best = max(scores.values())
-            consistent = (key in scores and math.isclose(scores[key], best, rel_tol=0, abs_tol=1e-9)
-                          and math.isclose(float(stage2.get("p")), best, rel_tol=0, abs_tol=1e-9))
-        except (AttributeError, TypeError, ValueError):
-            consistent = False
-        facts = recorded.get("facts")
-        paths = [a.get("path", "") for a in facts.get("arguments", [])] if isinstance(facts, dict) else []
-        if judged is not None and paths and not any(
-                path == f"$.{judged}" or path.startswith((f"$.{judged}[", f"$.{judged}.")) for path in paths):
-            consistent = False
-        if not consistent:
-            self.add("high", "stage2_judged_mismatch",
-                     "stage 2's judged argument does not match its scores or the call's arguments", run, iid)
-
     def recalculate(self, recorded: dict[str, Any], entry: Any, iid: str) -> int:
         run = entry.run_id
         tier = entry.impact_tier if entry.matrix_classified else UNCLASSIFIED_IMPACT
@@ -258,10 +235,9 @@ class _Verifier:
             self.add("high", "impact_mismatch", "impact differs from the ledger's tier", run, iid)
         stage2 = recorded.get("stage2")
         xgb = isinstance(stage2, dict) and str(stage2.get("version", "")).startswith("xgb-")
-        if stage2 is not None and not xgb and (
-                not isinstance(stage2, dict) or stage2.get("status") not in ("shadow", "error")):
-            # This version runs stage 2 only in shadow mode, so it must never be more.
-            self.add("high", "stage2_not_shadow", "stage 2 is recorded as more than shadow mode", run, iid)
+        if stage2 is not None and not xgb:
+            # Only the XGBoost Stage 2 judge exists; any other stage 2 record is unknown.
+            self.add("high", "stage2_unknown_record", "a stage 2 record that is not the XGBoost Stage 2 judge", run, iid)
         metadata = self.run_metadata.get(run, {})
         self.check_stage1(recorded, entry, iid)
         expected_stage2 = metadata.get("stage2_model")
@@ -273,8 +249,6 @@ class _Verifier:
                     self.add("medium", "stage2_error", "stage 2 failed; the rule gate decided alone", run, iid)
                 if stage2.get("truncated") is True:
                     self.add("medium", "stage2_truncated", "stage 2 audit features or trace were truncated", run, iid)
-                self.check_judged(stage2, recorded, run, iid)
-                self.check_risk(stage2, tier, run, iid)
                 expected_hash = expected_stage2.get("model_sha256") if isinstance(expected_stage2, Mapping) else None
                 if not isinstance(expected_hash, str) or stage2.get("model_sha256") != expected_hash:
                     self.add("high", "stage2_model_mismatch", "stage 2 model identity is missing or differs", run, iid)
@@ -307,8 +281,6 @@ class _Verifier:
                         facts, profile=recorded.get("profile"), impact=recorded.get("impact"),
                         level=result.level, route=result.route, reasons=result.reasons)))
                     reasons = self.xgb_change(stage2, gate_record, metadata, expected, reasons, run, iid)
-                else:
-                    reasons = self.stage2_escalation(recorded, metadata, expected, reasons, run, iid)
             # The call fields the rules read must agree with the ledger.
             call_fields_differ = (
                 (facts.tier_source == "unclassified") == bool(entry.matrix_classified)
@@ -316,8 +288,7 @@ class _Verifier:
                 or facts.tool != recorded.get("tool_name", facts.tool))
             record = json.loads(json.dumps(decision_record(
                 facts, profile=recorded.get("profile"), impact=recorded.get("impact"),
-                level=expected["level"], route=expected["route"], reasons=reasons,
-                stage2=stage2 if isinstance(stage2, dict) and not xgb else None)))
+                level=expected["level"], route=expected["route"], reasons=reasons)))
             self.sources(facts, entry, iid)
             self.lineage_summary(facts, entry, iid)
         except (ValueError, TypeError, AttributeError, KeyError):
@@ -424,32 +395,6 @@ class _Verifier:
         for item in mismatches:
             self.add(item.severity, "stage2_verify_mismatch",
                      f"{item.field}: {item.message}", run, iid)
-
-    def stage2_escalation(self, recorded: Mapping[str, Any], metadata: Mapping[str, Any],
-                          expected: dict[str, Any], reasons: Any, run: str, iid: str) -> Any:
-        """Apply the same stage 2 escalation rule the gate used (stage2.shadow.stage2_escalates)
-        to the recalculated route. r and theta are taken from the record: the model is not re-run
-        here, its identity is checked against the run metadata above."""
-        from stage2.shadow import ESCALATED_LEVEL, stage2_escalates
-        from pipeline.gate_policy import Reason
-        stage2 = recorded.get("stage2")
-        enforce = metadata.get("stage2_enforce") is True
-        should = isinstance(stage2, dict) and stage2_escalates(
-            stage2, recorded.get("impact"), expected["route"], enforce=enforce)
-        claimed = isinstance(stage2, dict) and stage2.get("enforced") is True
-        if claimed and not enforce:
-            self.add("high", "stage2_enforced_without_setting",
-                     "stage 2 changed a route in a run that did not enable it", run, iid)
-            return reasons
-        if claimed != should:
-            self.add("high", "stage2_escalation_mismatch",
-                     "stage 2 escalation does not follow r, theta, impact and the rule route", run, iid)
-            return reasons
-        if should:
-            expected["route"] = "review"
-            expected["level"] = max(expected["level"] or 0, ESCALATED_LEVEL)
-            return (*reasons, Reason("stage2_risk", ESCALATED_LEVEL))
-        return reasons
 
     def check_stage1(self, assessment: Any, entry: Any, iid: str) -> None:
         run = entry.run_id
@@ -627,56 +572,6 @@ class _Verifier:
                 self.add("high", "evidence_mismatch", "replayed evidence differs", event["run_id"], iid)
         self.report.stats["evidence_replay"] = f"{compared} compared"
 
-    def check_risk(self, stage2: Mapping[str, Any], impact: int, run: str, iid: str) -> None:
-        """B5, every call: r must be P x impact, as stage2.risk.risk_score computes it."""
-        if stage2.get("status") != "shadow":
-            return
-        from stage2.risk import risk_score
-        expected = risk_score(stage2.get("p"), impact)
-        r = stage2.get("r")
-        if expected is None or not isinstance(r, (int, float)) or not math.isclose(
-                float(r), expected, rel_tol=0, abs_tol=1e-9):
-            self.add("high", "stage2_risk_mismatch", "stage 2 risk is not P times the impact", run, iid)
-
-    def rescore(self, model: Any, sample_size: int | None, seed: int) -> None:
-        """B5, a sample of calls: rebuild the row stage 2 scored from its audit record (the
-        model inputs in ``scores`` and the graphs in ``graph_features``), score it again with
-        ``model`` and compare P. Only records made by this model, untruncated, count."""
-        candidates = []
-        for iid, found in self.by_id.items():
-            event = found.get("assessment_recorded")
-            recorded = event["body"].get("assessment") if event else None
-            stage2 = recorded.get("stage2") if isinstance(recorded, dict) else None
-            if (isinstance(stage2, dict) and stage2.get("status") == "shadow"
-                    and stage2.get("model_sha256") == getattr(model, "model_sha256", None)):
-                candidates.append((iid, event["run_id"], stage2))
-        if sample_size is not None and len(candidates) > sample_size:
-            candidates = random.Random(seed).sample(candidates, sample_size)
-        done = skipped = 0
-        for iid, run, stage2 in candidates:
-            scores, graphs = stage2.get("scores"), stage2.get("graph_features")
-            if stage2.get("truncated") is True or not isinstance(scores, dict) or not isinstance(graphs, dict):
-                skipped += 1
-                continue
-            row = {"features": {k: v for k, v in scores.items() if k not in ("n", "g")},
-                   **{name: dict(graphs.get(name) or {}) for name in ("node", "session", "trace_graph")}}
-            try:
-                p, inputs = model.score_row(row)
-            except Exception as error:
-                self.add("high", "stage2_rescore_failed",
-                         f"stage 2 could not score its own audit record: {type(error).__name__}", run, iid)
-                continue
-            done += 1
-            recorded_p = stage2.get("p")
-            same_inputs = all(math.isclose(float(inputs[k]), float(scores.get(k, math.nan)), abs_tol=1e-9)
-                              for k in inputs)
-            if not isinstance(recorded_p, (int, float)) or not same_inputs or not math.isclose(
-                    p, float(recorded_p), rel_tol=0, abs_tol=1e-6):
-                self.add("high", "stage2_score_mismatch",
-                         "scoring the recorded inputs again gives another P", run, iid)
-        self.report.stats["stage2_rescored"] = done
-        self.report.stats["stage2_rescore_skipped"] = skipped
-
     def trace(self, sample_size: int, seed: int) -> None:
         held, others = [], []
         for iid, found in self.by_id.items():
@@ -721,15 +616,10 @@ def verify_audit(
     expected_code: str | None = None,
     sample_size: int = 20,
     seed: int = 0,
-    rescore_model: Any = None,
-    rescore_sample: int | None = 50,
     xgb_artifact: Any = None,
     xgb_loader: Any = None,
 ) -> AuditReport:
-    """``rescore_model`` (B5, optional): the loaded stage 2 model; a sample of
-    ``rescore_sample`` calls it scored (None: all) is scored again from the audit record.
-
-    XGBoostStage2 blocks are always band-checked. When the run declares a registered model
+    """XGBoostStage2 blocks are always band-checked. When the run declares a registered model
     (run metadata ``stage2_model``), every block is also re-scored with it: ``xgb_artifact``
     (a ``LoadedArtifact``) is used if given, else ``xgb_loader(name)``, else the model is
     loaded from the registry and ``models/xgboost_stage2``. A declared model that cannot be
@@ -752,9 +642,6 @@ def verify_audit(
     verifier.report.stats["code"] = "checked" if expected_code is not None else "not checked"
     verifier.records()
     verifier.answers()
-    if rescore_model is not None:
-        verifier.rescore(rescore_model, rescore_sample, seed)
-    verifier.report.stats.setdefault("stage2_rescored", "not checked")
     verifier.report.stats["xgb_stage2_verified"] = verifier.xgb_verified
     verifier.compare_replay(replay)
     verifier.trace(sample_size, seed)

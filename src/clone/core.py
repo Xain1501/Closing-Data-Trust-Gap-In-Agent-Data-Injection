@@ -24,6 +24,12 @@ Mode = Literal["off", "passthrough", "enforce"]
 # reason or rule name (that would tell an attacker which rule fired); the
 # reason is written to the ledger record's ``error`` field only.
 _DENIAL_TEXT = "Blocked by Trust Verification Matrix."
+# A response the gate routed "restricted" (or a held response the reviewer did not allow)
+# never reaches the agent; the agent is told to make the call again instead.
+RESULT_RESTRICTED_TEXT = ("Withheld: the response to this call failed the trust check and was "
+                          "not delivered. Make this call again.")
+RESULT_WITHHELD_TEXT = ("Withheld: the response to this call was not approved by the reviewer "
+                        "and was not delivered. Make this call again.")
 
 
 @dataclass(frozen=True)
@@ -338,6 +344,51 @@ class InterceptionCore:
         text = EVIDENCE_ONLY_TEXT if result.action == "evidence_only" else DENIED_TEXT
         return text, f"review-{result.action.replace('_', '-')}", f"review_{result.cause}", "reviewer"
 
+    def _gate_result(
+        self, record: InterceptionRecord, entry: ToolMatrixEntry, text: str,
+        user_prompt: str | None, decision: DetectorDecision,
+    ) -> tuple[str, str, str, str] | None:
+        """A response's route, enforced like a call's. None = deliver it.
+
+        pass / alert: delivered. review: held for the reviewer (allow delivers it).
+        restricted: withheld without asking; the agent is told to make the call again."""
+        assessment = decision.assessment
+        route = getattr(assessment, "route", None) if assessment is not None else None
+        if route is None:                       # no tier: nothing to enforce (as for calls)
+            return None
+        try:
+            options = options_for(route)
+        except Exception:
+            return RESULT_RESTRICTED_TEXT, "gate-error", "invalid_route", "gate"
+        if not options:
+            return None
+        if route == "restricted":
+            return RESULT_RESTRICTED_TEXT, "restricted", "result_restricted", "gate"
+        saved = _for_reviewer(assessment.to_dict())
+        request = ReviewRequest(
+            run_id=record.run_id, interception_id=record.interception_id,
+            tool_name=entry.tool_name, impact=record.impact_tier, route=route,
+            options=options, call_json=text, user_prompt=user_prompt,
+            evidence_json=evidence_text(saved), timeout_s=self.review_timeout_s,
+            target_arguments=(),
+            evidence_card=render_card(saved, tool_name=entry.tool_name),
+        )
+        if not self._save("review_requested", record, {
+            "options": list(options), "timeout_s": self.review_timeout_s,
+            "evidence_sha256": text_sha256(request.render()), "phase": "post",
+        }):
+            return RESULT_RESTRICTED_TEXT, "audit-unavailable", "audit_unavailable", "audit"
+        result = ask_reviewer(self.review_provider, request)
+        if not self._save("review_resolved", record, {
+            "action": result.action, "cause": result.cause,
+            "seconds": round(result.seconds, 3), "reviewer": result.reviewer, "phase": "post",
+        }):
+            return RESULT_RESTRICTED_TEXT, "audit-unavailable", "audit_unavailable", "audit"
+        if result.action == "allow":
+            return None
+        return (RESULT_WITHHELD_TEXT, f"review-{result.action.replace('_', '-')}",
+                f"review_{result.cause}", "reviewer")
+
     def _audit_problem(self, run_id: str) -> None:
         self._audit_failed.add(run_id)
         try:
@@ -403,9 +454,8 @@ class InterceptionCore:
             stage2 = assessment.get("stage2") if isinstance(assessment, Mapping) else None
             stage2_incomplete = stage2_required and (
                 not isinstance(stage2, Mapping)
-                or stage2.get("status") not in (
-                    ("decided", "skipped") if str(stage2.get("version", "")).startswith("xgb-")
-                    else ("shadow",))
+                or not str(stage2.get("version", "")).startswith("xgb-")
+                or stage2.get("status") not in ("decided", "skipped")
                 or stage2.get("truncated") is True
             )
             if status != "assessed" or stage1_missing or stage1_truncated or stage2_incomplete:
@@ -493,6 +543,16 @@ class InterceptionCore:
             skeleton = decision.skeleton
             self.ledger.attach_skeleton(record, skeleton.to_dict() if hasattr(skeleton, "to_dict") else skeleton)
         evidence = self._evidence(decision, error)
+        if error is None and decision is not None and decision.allowed and self.mode == "enforce":
+            stop = self._gate_result(record, entry, text, user_prompt, decision)
+            if stop is not None:
+                denial, label, cause, evidence["decided_by"] = stop
+                self.ledger.transition(record, "blocked", released=False, label=label,
+                                       error=f"Response withheld: {cause}.", **evidence)
+                self.ledger.transition(record, "denial_delivered", released=False,
+                                       delivered_payload=denial)
+                self._save_outcome(record, "withheld", cause)
+                return InterceptionVerdict(False, denial, record)
         if error is None and decision is not None and decision.allowed:
             self.ledger.transition(
                 record, "released", released=True, label=decision.label,
@@ -652,14 +712,14 @@ class InterceptionCore:
 
 
 def _for_reviewer(assessment: Any) -> Any:
-    """Hide old shadow-mode Stage 2 records (their scores never decided the route and could
-    mislead a reviewer). The XGBoostStage2 block takes part in the route, so it is shown."""
+    """What the reviewer sees: the XGBoost Stage 2 block takes part in the route, so it is
+    shown; any other ``stage2`` record is not (it never decided a route)."""
     if not isinstance(assessment, Mapping):
         return assessment
     block = assessment.get("stage2")
     ours = isinstance(block, Mapping) and str(block.get("version", "")).startswith("xgb-")
     shown = {key: value for key, value in assessment.items()
-             if key != "stage2_legacy" and (key != "stage2" or ours)}
+             if key != "stage2" or ours}
     if isinstance(shown.get("decision"), Mapping):
         shown["decision"] = {k: v for k, v in shown["decision"].items() if k != "stage2"}
     return shown

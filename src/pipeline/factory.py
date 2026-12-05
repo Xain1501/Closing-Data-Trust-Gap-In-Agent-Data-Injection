@@ -24,9 +24,11 @@ from pipeline.answer_check import AnswerCheck
 from pipeline.audit_trail import AuditTrail
 from pipeline.code_version import run_metadata
 from pipeline.gate_detector import GateDetector
-from stage2.shadow import MODELS, Stage2Shadow, gate_factory
+# Models folder: models/xgboost_stage2/<name> (Stage 2) and models/wl_svm/<name> (WL stage).
+MODELS = Path(__file__).resolve().parents[2] / "models"
 
 DEFAULT_STAGE2_MODEL = DETECTOR.stage2_model
+DEFAULT_WL_MODEL = DETECTOR.wl_model
 XGB_STAGE2_MODEL = "xgboost-stage2"
 _RUN_ID_KEY = "_clone_tvm_run_id"
 
@@ -67,20 +69,42 @@ class TrustAgentPipeline(AgentPipeline):
 class TrustPipeline:
     pipeline: AgentPipeline
     executor: TrustVerificationToolsExecutor
-    detector: GateDetector | Stage2Shadow
+    detector: Any            # GateDetector -> WLDetector -> Stage2Judge
     ledger: InterceptionLedger
     audit: AuditTrail
     stage2_model: Mapping[str, str] | None
 
 
+def wl_gate(profile: str, wl_model: str | None, root: str | Path) -> Any:
+    """clone -> parser/tagging -> lineage -> gate -> WL stage. Runs without Stage 2; the WL
+    stage only records (``wl`` block), it never changes the gate's route."""
+    from wl_stage.detector import build_wl_detector
+    return build_wl_detector(GateDetector(profile), wl_model, root=Path(root) / "wl_svm")
+
+
+def wl_identity(detector: Any) -> dict[str, str] | None:
+    layer = detector
+    for _ in range(5):
+        if layer is None:
+            return None
+        if hasattr(type(layer), "score_graph"):
+            return layer.identity
+        layer = layer.__dict__.get("gate") if hasattr(layer, "__dict__") else None
+    return None
+
+
 @lru_cache(maxsize=4)
-def _verified_factory(name: str, root: str, profile: str) -> tuple[Callable[[], Stage2Shadow], dict[str, str]]:
+def _verified_factory(name: str, root: str, profile: str,
+                      wl_model: str | None = DEFAULT_WL_MODEL,
+                      ) -> tuple[Callable[[], Any], dict[str, str]]:
     if name != XGB_STAGE2_MODEL:
-        return gate_factory(name, Path(root), profile=profile)
+        raise ValueError(f"unknown stage 2 model {name!r}: the pipeline runs {XGB_STAGE2_MODEL!r}")
     from XGBoostStage2.judge import build_judge
 
     def make() -> Any:
-        return build_judge(GateDetector(profile), name, root=Path(root).parent / "xgboost_stage2")
+        # Stage 2 wraps the WL stage and asks it for WL scores; it holds no WL model.
+        return build_judge(wl_gate(profile, wl_model, root), name,
+                           root=Path(root) / "xgboost_stage2")
 
     artifact = make().artifact          # None until a model is trained and registered
     identity = {} if artifact is None else {"name": name, "model_sha256": artifact.model_sha256}
@@ -104,6 +128,7 @@ def build_trust_pipeline(
     *,
     system_message: str,
     stage2_model: str | None = DEFAULT_STAGE2_MODEL,
+    wl_model: str | None = DEFAULT_WL_MODEL,
     model_root: Path = MODELS,
     profile: str = DETECTOR.profile,
     mode: Mode = DETECTOR.mode,  # type: ignore[assignment]
@@ -124,22 +149,27 @@ def build_trust_pipeline(
 
     stage2_info: dict[str, str] | None = None
     if mode != "off" and stage2_model is not None:
-        make_detector, stage2_info = _verified_factory(stage2_model, str(model_root.resolve()), profile)
+        make_detector, stage2_info = _verified_factory(stage2_model, str(model_root.resolve()),
+                                                       profile, wl_model)
         detector = make_detector()
         stage2_info = stage2_info or None
+    elif mode != "off":
+        detector = wl_gate(profile, wl_model, model_root.resolve())
     else:
         detector = GateDetector(profile)
 
     metadata = dict(_default_audit_metadata())
     metadata.update(audit_metadata or {})
     metadata["pipeline_schema_version"] = 1
-    from classifier import config as _config
-    metadata["stage2_enforce"] = (bool(_config.DETECTOR.stage2_enforce)
-                                  and stage2_model not in (None, XGB_STAGE2_MODEL))
     if stage2_info is None:
         metadata.pop("stage2_model", None)
     else:
         metadata["stage2_model"] = dict(stage2_info)
+    wl_info = wl_identity(detector)
+    if wl_info is None:
+        metadata.pop("wl_model", None)
+    else:
+        metadata["wl_model"] = dict(wl_info)
 
     run_ledger = ledger if ledger is not None else InterceptionLedger()
     run_audit = audit if audit is not None else AuditTrail()

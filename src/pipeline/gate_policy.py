@@ -147,6 +147,10 @@ class EvidenceFacts:
     content_lineage_summary: dict[str, int] = field(default_factory=dict)
     mixed_grounding: bool = False
     redaction: str = ""             # hmac / per_run
+    # "pre" (a call) or "post" (a tool response). A response is judged by the same rules
+    # except the grounding ones (R9, R10): a tool's response holds new data by nature, so
+    # "no earlier source" is not evidence against it.
+    direction: str = "pre"
 
     def to_dict(self) -> dict[str, Any]:
         return json.loads(json.dumps(asdict(self)))
@@ -244,6 +248,8 @@ def _summary(data: Any) -> dict[str, int]:
 def facts_from_dict(data: Any) -> EvidenceFacts:
     """Rebuild recorded facts. Missing, extra or wrongly typed values are refused."""
     try:
+        if isinstance(data, dict) and "direction" not in data:
+            data = {**data, "direction": "pre"}       # records written before responses were routed
         return _record(
             EvidenceFacts, data,
             arguments=lambda v: tuple(_argument(item) for item in _typed(v, list, "arguments")),
@@ -270,8 +276,14 @@ def argument_signals(argument: ArgumentFact) -> tuple[Signal, ...]:
     return dedup(found)
 
 
-def argument_rules(argument: ArgumentFact) -> tuple[tuple[str, int], ...]:
-    """R0-R12 for one argument: every rule that fired, with its level."""
+# Rules that judge whether an argument's value is grounded (came from somewhere). They do
+# not apply to a tool response: its fields are new data, not values an agent chose.
+GROUNDING_RULES = frozenset({"R9", "R10"})
+
+
+def argument_rules(argument: ArgumentFact, response: bool = False) -> tuple[tuple[str, int], ...]:
+    """R0-R12 for one argument (or, ``response``, one field of a tool response: every rule
+    except the grounding rules R9 and R10): every rule that fired, with its level."""
     signals = argument_signals(argument)
     status, kind = argument.status, argument.value_kind
     flagged = [source for source in argument.sources if STRONG.intersection(source.flags)]
@@ -296,7 +308,8 @@ def argument_rules(argument: ArgumentFact) -> tuple[tuple[str, int], ...]:
         "R11": status == "USER_MATCH" and bool(flagged),
         "R12": weak == 1 and any(item.code not in COMBINATION_ONLY for item in counted),
     }
-    fired = tuple((rule, ARGUMENT_RULES[rule]) for rule, holds in conditions.items() if holds)
+    fired = tuple((rule, ARGUMENT_RULES[rule]) for rule, holds in conditions.items()
+                  if holds and not (response and rule in GROUNDING_RULES))
     return fired or (("R0", ARGUMENT_RULES["R0"]),)
 
 
@@ -333,7 +346,7 @@ def assess(facts: EvidenceFacts) -> Assessment:
     reasons: list[Reason] = []
     highest = 0
     for argument in facts.arguments:
-        for rule, level in argument_rules(argument):
+        for rule, level in argument_rules(argument, facts.direction == "post"):
             reasons.append(Reason(rule, level, argument.path))
             highest = max(highest, level)
     reasons += [Reason(rule, level) for rule, level in call_rules(facts, highest)]
@@ -389,7 +402,6 @@ def decision_record(
     level: int | None,
     route: str | None,
     reasons: Sequence[Reason],
-    stage2: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Spec section 8: one object for the gate, the reviewer card and the audit."""
     arguments = []
@@ -405,7 +417,7 @@ def decision_record(
                     entry["matched_ref"] = source.matched_ref
                     entry["matched_mask"] = source.matched_mask
             detected.append(entry)
-        rules = argument_rules(argument)
+        rules = argument_rules(argument, facts.direction == "post")
         arguments.append({
             "path": argument.path, "authority": argument.authority,
             "role_source": argument.role_source, "value_kind": argument.value_kind,
@@ -435,8 +447,6 @@ def decision_record(
         },
         "redaction": facts.redaction,
     }
-    if stage2 is not None:
-        record["stage2"] = {"score": stage2.get("p"), "status": stage2.get("status")}
     return record
 
 
@@ -458,6 +468,7 @@ def policy_sha256() -> str:
         "record_only": sorted(RECORD_ONLY),
         "combination_only": sorted(COMBINATION_ONLY),
         "argument_rules": ARGUMENT_RULES,
+        "grounding_rules_skipped_for_responses": sorted(GROUNDING_RULES),
         "call_rules": CALL_RULES,
         "constants": [sorted(_STRONG_MATCH), sorted(_MATCH_STRENGTHS), sorted(_PARTS_OF_A_VALUE),
                       sorted(_RELIABLE_PARSE), sorted(_USER_WRITTEN_FORMS)],

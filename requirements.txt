@@ -49,3 +49,21 @@ openai==2.54.0
 anthropic==0.75.0
 cohere==7.2.0
 google-genai==1.55.0
+
+# --- defenses under agents/ (not pulled in by the --no-deps agentdojo install) ---
+# camel, camel_secpol, camel_secpol_strict: pydantic_ai imported at module top
+pydantic-ai>=0.4.6
+# progent: jsonschema.validate in agents/progent/secagent/tool.py
+jsonschema>=4.0
+# llama_prompt_guard: huggingface_hub.InferenceClient
+huggingface_hub>=0.24
+
+# --- dashboard (dashboard/app.py) ---
+streamlit>=1.40,<2
+pandas>=2.2,<4
+altair>=5,<7
+
+# --- report build scripts (scripts/build_fyp*_report.py) ---
+python-docx>=1.1
+pillow>=10.0
+

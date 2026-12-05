@@ -93,6 +93,9 @@ class DetectorSettings:
     profile: str = "balanced"
     mode: str = "enforce"
     stage2_model: str | None = "xgboost-stage2"
+    # WL-SVM stage (``src/wl_stage``): runs after the gate with or without Stage 2, records
+    # only. None turns it off. Its models live in ``models/wl_svm/<name>``.
+    wl_model: str | None = "wl-svm"
     detector_timeout_s: float = 30.0
     review_timeout_s: float = 120.0
     max_iters: int = 100
@@ -103,8 +106,6 @@ class DetectorSettings:
     # "warn" appends a note, "log" only records, "off" skips it.
     answer_check: str = "review"   # hits go to the reviewer; no reviewer = withheld (deny)
     # Stage 2 may raise a pass/alert route to review when r >= theta on an impact 5/10 call.
-    # Off by default (shadow): turning it on is a team decision; every escalation is audited.
-    stage2_enforce: bool = False
     # Shape baseline for the anomaly check, rebuilt per deployment with
     # scripts/build_shape_baseline.py; None = the packaged src/parser/shape_baseline.json.
     shape_baseline_path: str | None = None

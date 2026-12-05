@@ -6,6 +6,7 @@ and the clone core decides what its route allows (see ``clone.review``).
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 import math
 from threading import RLock
@@ -63,28 +64,6 @@ class FlowRecord:
 
 
 @dataclass(frozen=True)
-class Stage2Record:
-    """What stage 2 said, in shadow mode: logged, never used for the route, never shown
-    to reviewers. ``status``: shadow or error. ``scores`` are the model's inputs."""
-
-    status: str
-    p: float | None = None
-    r: float | None = None
-    theta: float | None = None
-    model_sha256: str | None = None
-    scores: dict[str, float] | None = None
-    error: str | None = None
-    trace: tuple[str, ...] = ()
-    graph_features: dict[str, dict[str, float]] | None = None
-    truncated: bool = False
-    enforced: bool = False              # stage2_enforce raised this call's route to review
-    # B4: the argument a per-argument model judged (its name, never its value) and the P of
-    # every argument it scored; the call's P is the highest. None for call-level models.
-    judged_argument: str | None = None
-    argument_scores: dict[str, float] | None = None
-
-
-@dataclass(frozen=True)
 class Stage1Record:
     """Value-free parser and tagging evidence for an audit assessment."""
 
@@ -114,7 +93,6 @@ class GateAssessment:
     impact: int | None = None
     route: str | None = None
     flow: FlowRecord | None = None
-    stage2: Stage2Record | None = None
     policy_version: str = POLICY_VERSION
     policy_sha256: str = ""
     # Non-authority arguments (body, subject, ...) that link to a flagged source or sit on
@@ -138,14 +116,10 @@ class GateAssessment:
             body["tool_call_id"] = self.tool_call_id
         if self.batch_id is not None:
             body["batch_id"] = self.batch_id
-        if self.stage2 is not None:             # left out when empty, so old records are unchanged
-            stage2 = asdict(self.stage2)
-            stage2["trace"] = list(self.stage2.trace)
-            body["stage2"] = stage2
-        if self.direction == "pre":             # spec section 8, built from the final route
+        if self.direction == "pre" or self.route is not None:   # spec 8; responses too now
             body["decision"] = decision_record(
                 self.facts, profile=self.profile, impact=self.impact, level=self.level,
-                route=self.route, reasons=self.reasons, stage2=body.get("stage2"))
+                route=self.route, reasons=self.reasons)
         if self.observed_links:                 # left out when empty: clean records unchanged
             body["observed_links"] = [dict(item) for item in self.observed_links]
         return body
@@ -299,6 +273,22 @@ def _finding_codes(analysis: ParserAnalysis) -> tuple[str, ...]:
     """``kind@path`` only. Finding details can quote the payload, so they are left out."""
     found = [*analysis.structural.findings, *analysis.structural.uncounted_findings]
     return tuple(f"{item.kind}@{_short(item.path)}" for item in found[:_MAX_CODES])
+
+
+_PART_FLAGS = ("has_forgery", "has_mimicry", "leaf_forged", "has_anomaly")
+
+
+def _with_part_flags(tag: FieldTag, tags: Sequence[FieldTag]) -> FieldTag:
+    """A response field carrying the flags of its own text parts (``path.@row[..]``,
+    ``.@col``, ``.@tok``): a forged row inside the field makes the field forged, as it did
+    when each part was judged on its own. Gate facts only; the stored tag is not changed."""
+    prefix = tag.path + ".@"
+    parts = [t for t in tags if t.path.startswith(prefix)]
+    if not parts:
+        return tag
+    raised = {name: True for name in _PART_FLAGS
+              if not getattr(tag, name, False) and any(getattr(p, name, False) for p in parts)}
+    return replace(tag, **raised) if raised else tag
 
 
 def _all_findings(analysis: ParserAnalysis) -> list[Any]:
@@ -463,13 +453,13 @@ class GateDetector:
             arguments=arguments,
             call_findings=analysis.structural.hit_count,
             finding_codes=_finding_codes(analysis),
-            call_signals=(call_level_codes(_all_findings(analysis), [a.path for a in arguments])
-                          if context.direction == "pre" else ()),
+            call_signals=call_level_codes(_all_findings(analysis), [a.path for a in arguments]),
             schema_ok=analysis.schema_ok,
             parse_health=analysis.parse_health,
             blind=tagged.run_state.blind or self.exposures.evicted(context.run_id),
             tool_error=context.tool_error or self._source_errored(context, arguments),
             batch_id=context.batch_id,
+            direction=context.direction,
             unknown_arguments=unknown_arguments,
             redaction=self._redactor(context.run_id).mode,
         )
@@ -500,16 +490,42 @@ class GateDetector:
             # clean answer. The call rules above still see every finding.
             if any(not str(f.path).startswith("line:") for f in tagged.analysis.structural.findings):
                 self.answer_store.flag_result(context.run_id, context.interception_id)
+        # Responses are judged like calls: every linked result field is an "argument" with
+        # its sources, chain and own flags; the same rules give the level, and the tier of
+        # the tool that produced the response gives the route (gate-policy-7 tables).
+        event = self._result_event(tagged, context)
+        facts = self._facts(tagged, context, self._arguments(tagged, context, event), 0)
         if context.run_id and not late:
-            self.chains.add_result(context.run_id, Event(
-                "post", context.tool_name, context.tool_call_id, context.batch_id,
-                context.interception_id, tuple(tagged.tags), {},
-                error=context.tool_error))
+            self.chains.add_result(context.run_id, event)
+        entry = context.matrix_entry
+        impact = UNCLASSIFIED_IMPACT if entry is None or entry.is_fallback else entry.impact_tier
+        if impact is None:
+            assessed = assess(facts)
+            return GateAssessment("post", facts, self.profile, assessed.reasons, assessed.level,
+                                  level=assessed.level, policy_sha256=policy_sha256(),
+                                  stage1=_stage1_record(tagged), tool_name=context.tool_name,
+                                  tool_call_id=context.tool_call_id, batch_id=context.batch_id)
+        decision = decide(facts, impact, self.profile)
         return GateAssessment(
-            "post", self._facts(tagged, context), self.profile,
+            "post", facts, self.profile, decision.reasons, decision.rule_level,
+            decision.escalated, decision.level, impact, decision.route,
             policy_sha256=policy_sha256(), stage1=_stage1_record(tagged),
             tool_name=context.tool_name, tool_call_id=context.tool_call_id, batch_id=context.batch_id,
         )
+
+    @classmethod
+    def _result_event(cls, tagged: TaggingResult, context: DetectorContext) -> Event:
+        """The response's event, with the sources of each linked field (as a call keeps the
+        sources of its arguments), so a backward walk can follow a response's own values."""
+        evidence = {tag.path: cls._sources(tagged, tag, context.batch_id)
+                    for tag in tagged.tags
+                    if tag.value_type not in ("null", "object", "array")
+                    and tag.lineage_status.value != "NOT_APPLICABLE" and tag.derived_from}
+        return Event("post", context.tool_name, context.tool_call_id, context.batch_id,
+                     context.interception_id, tuple(tagged.tags), evidence,
+                     error=context.tool_error)
+
+
 
     def _assess_call(self, tagged: TaggingResult, context: DetectorContext) -> GateAssessment:
         if context.run_id:
@@ -757,6 +773,14 @@ class GateDetector:
             # A null argument was not supplied, so it directs nothing.
             if tag.value_type == "null" or tag.lineage_status.value == "NOT_APPLICABLE":
                 continue
+            # A response is judged by whole fields, as a call is by whole arguments. A text
+            # part's (row, cell, token) flags do NOT show on its field's tag (the parser pins
+            # a forged row to the row), so they are carried up here, for the gate only: the
+            # stored tags, the WL graphs and the Stage 2 features are unchanged.
+            if context.direction == "post":
+                if ".@" in tag.path:
+                    continue
+                tag = _with_part_flags(tag, tagged.tags)
             value = values.get(tag.path)
             kind = value_kind(value)
             status = effective_status(tag)
@@ -796,6 +820,10 @@ class GateDetector:
                 tag=tag, value=value, value_kind=kind, lineage_status=status,
                 evidence=linked, sources=sources, chain_ends=ends, prompts=prompts,
                 call_findings=call_findings, unknown=_argument_name(tag.path) in unknown_names)
+            if context.direction == "post":
+                # "chain_open" says the value has no source: normal for a tool's new data,
+                # so a response field does not carry it (the same reason R9/R10 are skipped).
+                own = tuple(code for code in own if code != "chain_open")
             facts.append(ArgumentFact(
                 path=_short(tag.path),
                 authority=tag.role.value == "AUTHORITY_ARG",

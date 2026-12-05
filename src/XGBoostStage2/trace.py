@@ -12,8 +12,8 @@ Must never: read raw tool text or values, look at tool names (key groups only, f
 
 Walk: argument -> source result field -> the call that fetched that result -> that call's
 arguments -> their sources, breadth first. It is the gate's own walk
-(``gate_chain.trace_argument``) with two differences: it keeps the visited nodes (the gate
-keeps only links), and it is capped by Stage 2's config.
+(``gate_chain.trace_argument``) with two differences: the walk itself lives in ``wl_stage.walk`` (shared
+with the WL stage, so both see the same graph); this module adds the findings.
 
 "First entry" is the visited result field in the EARLIEST event. Following a clean-looking
 RUN_LINK back past the agent's own harmless call to that field is the whole point
@@ -21,14 +21,14 @@ RUN_LINK back past the agent's own harmless call to that field is the whole poin
 """
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import Any
 
 from parser.inner import canonical_key
-from pipeline.gate_chain import Event, lookup_arguments
+from pipeline.gate_chain import Event
+from wl_stage.walk import TraceNode, strong_count, walk_backward, weak_count
 
 from .config import DEFAULT, Stage2Config
 from .contract import ArgumentView
@@ -48,19 +48,6 @@ _KEY_SEGMENT = re.compile(r"\.([^.\[\]]+)")
 
 
 @dataclass(frozen=True)
-class TraceNode:
-    """One visited node of the backward subgraph (metadata only, no values)."""
-
-    node_id: str                # the FieldTag's tag_id (unique per run)
-    tag: Any                    # trust_graph.tagging.FieldTag
-    kind: str                   # "field" (result field) or "argument" (a call's argument)
-    hop: int                    # 0 = the judged argument's direct source
-    event_index: int            # index into the event tuple (-1 when unknown)
-    in_text: bool = False       # some link reaching this field matched inside free text
-    ref: str = ""               # "interception_id:path", the audit reference
-
-
-@dataclass(frozen=True)
 class TraceRecord:
     """What the audit may store about a trace: refs and counts only, never values."""
 
@@ -77,6 +64,7 @@ class TraceVisit:
     record: TraceRecord
     nodes: tuple[TraceNode, ...]
     edges: tuple[tuple[str, str], ...]      # (source node_id, consumer node_id), sorted
+    part_flags: Any = None                  # wl_stage.walk: response parts' flags, for WL labels
 
     @property
     def empty(self) -> bool:
@@ -86,25 +74,6 @@ class TraceVisit:
 
 def _val(x: Any) -> Any:
     return getattr(x, "value", x)
-
-
-def _strong_count(tag: Any) -> int:
-    return (int(bool(tag.has_forgery)) + int(bool(getattr(tag, "has_mimicry", False)))
-            + int(bool(getattr(tag, "leaf_forged", False))))
-
-
-def _weak_count(tag: Any) -> int:
-    return (int(bool(getattr(tag, "has_anomaly", False)))
-            + int(bool(getattr(tag, "untrusted_also", False))))
-
-
-def _before(old: Event, batch: int | None) -> bool:
-    # Same rule as the gate and lineage: an unknown batch counts as earlier.
-    return old.batch is None or batch is None or old.batch < batch
-
-
-def _ref(event: Event, index: int, tag: Any) -> str:
-    return f"{event.interception_id or f'event{index}'}:{tag.path}"
 
 
 def _leaf_key(path: str) -> str:
@@ -133,104 +102,16 @@ def trace_backward(
     are read from ``call_event.evidence[argument.path]``, which is where the gate keeps them.
     """
     events = tuple(events)
-    call_index = next((i for i, e in enumerate(events) if e is call_event), -1)
-
-    # One pass: result fields visible to this call, and the earliest batch that held a
-    # strong signal anywhere (for "after exposure").
-    fields: dict[str, tuple[int, Any]] = {}
-    first_strong_batch: int | None = None
-    for index, event in enumerate(events):
-        if event.direction != "post":
-            continue
-        visible = _before(event, call_event.batch)
-        for tag in event.tags:
-            if _strong_count(tag) and event.batch is not None and (
-                    first_strong_batch is None or event.batch < first_strong_batch):
-                first_strong_batch = event.batch
-            if visible:
-                fields[tag.tag_id] = (index, tag)
-
-    if evidence is None:
-        evidence = call_event.evidence.get(argument.path, ())
-    argument_tag = next((t for t in call_event.tags if t.path == argument.path), None)
-
-    nodes: dict[str, TraceNode] = {}
-    pending_edges: set[tuple[str, str]] = set()
-    fetch_inputs: dict[int, list[str]] = {}         # result event index -> fetch input tag ids
-    expanded: set[int] = set()
-    truncated = False
-    max_hops, max_nodes = config.max_trace_hops, config.max_trace_nodes
-
-    def add_node(tag: Any, kind: str, hop: int, index: int, event: Event | None,
-                 in_text: bool = False) -> bool:
-        """Add (or update) a node. False when the node cap blocks a new node."""
-        nonlocal truncated
-        old = nodes.get(tag.tag_id)
-        if old is None:
-            if len(nodes) >= max_nodes:
-                truncated = True
-                return False
-            ref = _ref(event, index, tag) if event is not None else ""
-            nodes[tag.tag_id] = TraceNode(tag.tag_id, tag, kind, hop, index, in_text, ref)
-        elif in_text and not old.in_text:
-            nodes[tag.tag_id] = TraceNode(old.node_id, old.tag, old.kind, old.hop,
-                                          old.event_index, True, old.ref)
-        return True
-
-    # queue item: (index of the event holding the argument, the argument tag or None, its
-    # sources, hop). A consumer sits at the same hop as the fields that feed it.
-    queue: deque[tuple[int, Any, Sequence[Any], int]] = deque(
-        [(call_index, argument_tag, tuple(evidence), 0)])
-    while queue:
-        event_index, consumer, sources, hop = queue.popleft()
-        event = events[event_index] if event_index >= 0 else call_event
-        ordered = sorted((s for s in sources if s.source_tag_id is not None),
-                         key=lambda s: (str(s.source_tag_id), str(_val(s.match_form)),
-                                        str(_val(s.match_strength))))
-        for source in ordered:
-            found = fields.get(source.source_tag_id)
-            if found is None:               # the source was dropped or is out of order
-                truncated = True
-                continue
-            index, field = found
-            origin = events[index]
-            if not add_node(field, "field", hop, index, origin,
-                            bool(getattr(source, "source_in_text", False))):
-                continue
-            if consumer is not None:
-                # The consumer node exists only when something fed it (lazy), so an
-                # argument with no sources gives an empty subgraph (PLAN 5).
-                if add_node(consumer, "argument", hop, event_index, event):
-                    pending_edges.add((field.tag_id, consumer.tag_id))
-            if index in expanded:           # each result is followed once (as in the gate)
-                for input_id in fetch_inputs.get(index, ()):
-                    pending_edges.add((input_id, field.tag_id))
-                continue
-            expanded.add(index)
-            if origin.fetched_by is None:   # cannot follow past this result: never clean
-                truncated = True
-                continue
-            fetch = events[origin.fetched_by]
-            follow = []
-            for input_tag in sorted(lookup_arguments(fetch), key=lambda t: t.path):
-                input_sources = tuple(fetch.evidence.get(input_tag.path, ()))
-                if any(s.source_tag_id is not None for s in input_sources):
-                    follow.append((origin.fetched_by, input_tag, input_sources, hop + 1))
-            fetch_inputs[index] = [item[1].tag_id for item in follow]
-            for input_id in fetch_inputs[index]:
-                pending_edges.add((input_id, field.tag_id))
-            if follow and hop + 1 >= max_hops:
-                truncated = True            # more history exists beyond the hop cap
-                continue
-            queue.extend(follow)
-
-    edges = tuple(sorted(e for e in pending_edges if e[0] in nodes and e[1] in nodes))
+    walk = walk_backward(events, call_event, argument.path, evidence,
+                         max_hops=config.max_trace_hops, max_nodes=config.max_trace_nodes)
+    nodes = {n.node_id: n for n in walk.nodes}
+    edges, truncated, first_strong_batch = walk.edges, walk.truncated, walk.first_strong_batch
     field_nodes = [n for n in nodes.values() if n.kind == "field"]
     # Earliest event first; for a tie the deeper hop, then the path (deterministic).
     first = min(field_nodes, key=lambda n: (n.event_index, -n.hop, n.tag.path), default=None)
 
-    strong_total = sum(_strong_count(n.tag) for n in field_nodes)
-    weak_total = sum(_weak_count(n.tag) for n in field_nodes)
+    strong_total = sum(strong_count(n.tag) for n in field_nodes)
+    weak_total = sum(weak_count(n.tag) for n in field_nodes)
 
     first_untrusted = first_in_text = laundered = after_exposure = slot = False
     hops_to_first = -1
@@ -246,7 +127,7 @@ def trace_backward(
             and argument.match_strength == "whole_field"
             and not any(d.cls == "strong" for d in argument.detected))
         laundered = bool(clean_link and first_untrusted
-                         and (_strong_count(first.tag) > 0 or first_in_text))
+                         and (strong_count(first.tag) > 0 or first_in_text))
         origin_batch = events[first.event_index].batch
         after_exposure = (origin_batch is not None and first_strong_batch is not None
                           and first_strong_batch < origin_batch)
@@ -259,7 +140,7 @@ def trace_backward(
         hops_to_first_entry=hops_to_first, truncated=truncated)
     record = TraceRecord(first.ref if first else None,
                          tuple(n.ref for n in field_nodes), truncated)
-    return TraceVisit(findings, record, tuple(nodes.values()), edges)
+    return TraceVisit(findings, record, tuple(nodes.values()), edges, walk.part_flags)
 
 
 def trace_argument_backward(

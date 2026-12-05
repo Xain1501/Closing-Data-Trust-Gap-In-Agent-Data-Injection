@@ -143,6 +143,7 @@ def analyze_clone_payload(payload: DetectorPayload, context: DetectorContext) ->
     structural = structural_flags(
         parsed, schema_findings=schema_findings, source_fields=source_fields,
         inner_fields=skeleton.inner_fields if source_fields is not None else (),
+        response_skeleton=skeleton,
     )
     from classifier import config as _config        # read at call time, so a run can switch it
     if direction is Direction.POST_HOP and context.result_format == "text" and _config.DETECTOR.dom_check:

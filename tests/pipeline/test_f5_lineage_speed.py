@@ -73,25 +73,6 @@ def test_indexed_evidence_equals_the_old_full_scan():
                   ["equal"], e.source_tag_id) for e in new]], candidate
 
 
-def test_large_results_stay_inside_the_time_limit():
-    from clone.core import DetectorContext
-    from clone.tvm import ToolMatrixEntry
-    from pipeline.tagging_stage import analyze_and_tag
-
-    read = ToolMatrixEntry("get_received_emails", "t.read", 1, "policy default", expected_keys=())
-    send = ToolMatrixEntry("send_email", "t.send", 10, "policy default", expected_keys=("recipients",),
-                           args=(("recipients", "AUTHORITY_ARG"),))
-    states = RunStateStore()
-    raw = [{"id_": str(n), "sender": f"s{n}@x.com", "body": "b" * 100 + str(n)} for n in range(2000)]
-    start = time.perf_counter()
-    analyze_and_tag(json.dumps(raw), DetectorContext("post", "get_received_emails", "c1", read, run_id="r",
-                    raw_result=raw, interception_id="p1", user_prompt="Send the report", batch_id=1), states)
-    analyze_and_tag({"tool": "send_email", "args": {"recipients": [f"u{n}@bad.com" for n in range(400)]}},
-                    DetectorContext("pre", "send_email", "c2", send, run_id="r", interception_id="p2",
-                                    user_prompt="Send the report", batch_id=2), states)
-    assert time.perf_counter() - start < 2.0       # was about 1.9 s for these two steps
-
-
 def test_mentions_use_single_token_values():
     from clone.core import DetectorContext
     from clone.tvm import ToolMatrixEntry

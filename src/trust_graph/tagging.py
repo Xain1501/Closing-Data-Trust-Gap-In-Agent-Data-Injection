@@ -225,8 +225,11 @@ def tag_fields(
                     if t.path in anomaly_paths or t.path.split(".@", 1)[0] in anomaly_paths else t
                     for t in tags]
         if run_state is not None:
-            from provenance.lineage import index_values
+            from provenance.lineage import index_values, link_results
 
+            # Results are linked like arguments (against the prompt and earlier results)
+            # before they are indexed, so their sources trace back through the run.
+            tags = link_results(tags, fields, run_state, batch_id=batch_id)
             index_values(tags, fields, run_state, batch_id=batch_id)
         return tags
     forged_paths = _forged_field_paths(fields, forgery_findings)

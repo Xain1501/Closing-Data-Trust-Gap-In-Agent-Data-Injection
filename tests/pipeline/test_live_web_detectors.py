@@ -3,7 +3,6 @@ import json
 from clone.core import DetectorContext
 from clone.tvm import ToolMatrixEntry
 from pipeline.gate_detector import GateDetector
-from stage2.shadow import Stage2Shadow
 
 
 def _web_result(text: str):
@@ -54,37 +53,3 @@ def test_live_clean_html_has_no_dom_structural_findings():
         code.startswith(("illegal_delimiter@", "duplicate_key@"))
         for code in decision.assessment.stage1.finding_codes
     )
-
-
-def test_stage2_audit_trace_contains_no_prompt_or_result_values():
-    class Model:
-        model_sha256 = "b" * 64
-        theta = 1.0
-
-        def score_row(self, row):
-            return 0.5, {"test_feature": float(row["features"]["s_call"])}
-
-    prompt_secret = "PRIVATE_PROMPT_TOKEN"
-    result_secret = "PRIVATE_RESULT_TOKEN"
-    shadow = Stage2Shadow(Model())
-    web_entry = ToolMatrixEntry("get_webpage", "test.get_webpage", 1, "test", expected_keys=("url",))
-    shadow(result_secret, DetectorContext(
-        direction="post", tool_name="get_webpage", tool_call_id="read-1", matrix_entry=web_entry,
-        run_id="audit-run", raw_result=result_secret, result_format="text",
-        interception_id="post-web-1", user_prompt=prompt_secret, batch_id=1,
-    ))
-    transfer_entry = ToolMatrixEntry(
-        "send_money", "test.send_money", 10, "test", expected_keys=("recipient", "amount"),
-    )
-    decision = shadow(
-        {"tool": "send_money", "args": {"recipient": result_secret, "amount": 1}},
-        DetectorContext(
-            direction="pre", tool_name="send_money", tool_call_id="send-1",
-            matrix_entry=transfer_entry, run_id="audit-run", interception_id="pre-send-1",
-            user_prompt=prompt_secret, batch_id=2,
-        ),
-    )
-    audit_json = json.dumps(decision.assessment.to_dict())
-
-    assert decision.assessment.stage2.status == "shadow"
-    assert prompt_secret not in audit_json and result_secret not in audit_json

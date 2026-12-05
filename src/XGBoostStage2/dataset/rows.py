@@ -448,7 +448,8 @@ def _weights(c: Mapping[str, Any], config: Stage2Config) -> list[float] | None:
 
 
 def fit_rowset(rows: Sequence[Row], config: Stage2Config = DEFAULT,
-               feature_names: Sequence[str] | None = None, estimator: str = "xgb") -> Any:
+               feature_names: Sequence[str] | None = None, estimator: str = "xgb",
+               wl_extra: Any = None) -> Any:
     """Fit Stage 2 on rows: the one place that wires rows into ``model.fit_stage2``.
 
     Groups are scenario ids (all variants and runs of a scenario stay together); the WL path
@@ -465,8 +466,25 @@ def fit_rowset(rows: Sequence[Row], config: Stage2Config = DEFAULT,
         c["rows"], c["labels"], c["groups"], c["tiers"], config, feature_names=feature_names,
         estimator=estimator, graphs=c["graphs"], sample_weight=_weights(c, config),
         wl_oof=lambda graphs, labels, groups, folds: out_of_fold_wl(
-            graphs, labels, groups, folds, config),
-        wl_fit=lambda graphs, labels, groups: WLPathScorer(config).fit(graphs, labels, groups))
+            graphs, labels, groups, folds, config, _extra_for(wl_extra, groups)),
+        wl_fit=lambda graphs, labels, groups: WLPathScorer(config).fit(
+            *_with_extra(graphs, labels, groups, _extra_for(wl_extra, groups))))
+
+
+def _extra_for(extra: Any, groups: Sequence[str]) -> Any:
+    """WL-only rows (``wl_extra``: graphs, labels, groups, e.g. response fields) limited to the
+    scenarios of this training part, so a held-out or outer-test scenario never enters."""
+    if extra is None:
+        return None
+    allowed = set(groups)
+    keep = [i for i, k in enumerate(extra[2]) if k in allowed]
+    return ([extra[0][i] for i in keep], [extra[1][i] for i in keep], [extra[2][i] for i in keep])
+
+
+def _with_extra(graphs: Any, labels: Any, groups: Any, extra: Any) -> tuple[list, list, list]:
+    if extra is None:
+        return list(graphs), list(labels), list(groups)
+    return list(graphs) + list(extra[0]), list(labels) + list(extra[1]), list(groups) + list(extra[2])
 
 
 def score_rows(fitted: Any, rows: Sequence[Row]) -> list[float]:

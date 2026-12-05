@@ -33,10 +33,6 @@ def main() -> int:
                         help="SHA-256 of a promoted FlowLR model the team approved (repeatable)")
     parser.add_argument("--expected-code",
                         help="code_sha256 the team approved (see pipeline.code_version)")
-    parser.add_argument("--rescore", metavar="MODEL",
-                        help="stage 2 model name (e.g. v03-xgb-v3graphs-b10): score a sample of its "
-                             "audit records again and compare P")
-    parser.add_argument("--rescore-sample", type=int, default=50, help="calls to re-score (0: all)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--json", type=Path, help="write the full report here")
     args = parser.parse_args()
@@ -44,18 +40,12 @@ def main() -> int:
     try:
         ledger = InterceptionLedger.import_ledger(args.ledger)
         anchor = load_anchor(args.anchor) if args.anchor else None
-        rescore_model = None
-        if args.rescore:
-            from stage2.shadow import gate_factory
-            make, _ = gate_factory(args.rescore)
-            rescore_model = make().model
     except (OSError, ValueError, TypeError) as error:
         logger.error("could not run the audit: %s", error)
         return 2
     report = verify_audit(args.audit, ledger, anchor=anchor, expected_runs=args.expected_run,
                           allow_growth=args.allow_growth, seed=args.seed,
-                          approved_models=args.approved_model, expected_code=args.expected_code,
-                          rescore_model=rescore_model, rescore_sample=args.rescore_sample or None)
+                          approved_models=args.approved_model, expected_code=args.expected_code)
     if args.json:
         args.json.write_text(json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("AUDIT PASSED" if report.passed else "AUDIT FAILED")

@@ -1,7 +1,7 @@
 # NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
 # of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
 # old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
-# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
+# (the policy-7 WL labels live in src/wl_stage/labels.py). Do not change it without retraining.
 """The four fixed yes/no features of FlowLR.
 
 They describe where a call's *target* arguments came from. They use no parser flag,
@@ -34,7 +34,7 @@ TARGET_ARGUMENTS = frozenset({
 # NOTE (gate-policy-7 refactor, 2026-12): this module still uses the gate-policy-6 view
 # of lineage (grounded = USER_MATCH | SYSTEM_LINK; RUN_LINK read as EXTERNAL_LINK) and the
 # old feature set. It is intentionally unchanged until the Stage 2 / WL retrain
-# (docs/STAGE2_RETRAIN_PLAN.md). Do not align it with policy 7 without retraining.
+# (the policy-7 WL labels live in src/wl_stage/labels.py). Do not change it without retraining.
 _GROUNDED = frozenset({"USER_MATCH", "SYSTEM_LINK"})
 _TYPES = (
     # Bounded repeats: attacker text must not be able to slow the detector down.

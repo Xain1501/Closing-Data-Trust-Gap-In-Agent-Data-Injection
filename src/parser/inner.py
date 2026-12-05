@@ -24,6 +24,7 @@ A forgery with a NEW identity or only NEW keys contradicts nothing and is not ca
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import json
 import re
@@ -364,10 +365,18 @@ def _header(rows: list[Row], width: int) -> tuple[tuple[str, ...], int]:
 
 def _looks_like_prose(numbered: list[tuple[int, str]]) -> bool:
     """Two "columns" split by one comma: prose when a line ends on the comma
-    ("Dear Bob,") or a side reads as a sentence (five or more words)."""
+    ("Dear Bob,") or a side reads as a sentence (five or more words). Only the lines that
+    have the table's one comma are read: a stray line without it (a lone quote, "END OF
+    FILE") is not a sentence of the table and must not cancel the table."""
     for _, line in numbered:
+        if line.count(",") != 1:
+            continue
         left, _, right = line.partition(",")
-        if not right.strip() or len(left.split()) >= 5 or len(right.split()) >= 5:
+        if not right.strip():
+            return True
+        # A side that is an identifier (an IBAN written in groups: "ZZ12 BOLT 0000 2121
+        # 3434") is a value, not a five-word sentence.
+        if any(len(side.split()) >= 5 and not is_identifier(side) for side in (left, right)):
             return True
     return False
 
@@ -566,6 +575,44 @@ def record_findings(records: Records, leaf_path: str) -> tuple[list[Finding], li
     # A row flagged by two rules is still one flag per path.
     unique = list({(f.path, f.detail): f for f in counted}.values())
     return unique, logged
+
+
+_PART_WORDS = frozenset({"part", "pt", "segment", "seg", "line", "first", "second", "third"})
+_PART_MARK = re.compile(r"\d|part|segment|seg|line|first|second|third|pt", re.I)
+
+
+def is_part_key(key: str | None) -> bool:
+    """A field name that marks a part (a number or a part word): 'iban_part1', 'line2'."""
+    return bool(key) and bool(_PART_MARK.search(key))
+
+
+@functools.lru_cache(maxsize=4096)
+def part_base(key: str | None) -> frozenset[str]:
+    """A part's field name without its part marker: 'iban_part1' -> {'iban'}."""
+    key = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", key or "").lower()
+    return frozenset(w for w in re.findall(r"[a-z]+", key) if w not in _PART_WORDS)
+
+
+def joined_parts(members: Sequence[ParsedField]) -> list[tuple[tuple[ParsedField, ...], tuple[str, str]]]:
+    """Runs of 2 or 3 adjacent values of ONE record whose field names share a base word
+    (``iban_part1``, ``iban_part2``), with their joined text (with a space, without). A
+    value written in parts reads as one value only once joined; the caller decides whether
+    the joined text is an identifier."""
+    out = []
+    if sum(is_part_key(m.key) for m in members) < 2:     # no two part-named fields: nothing to join
+        return out
+    for n in (2, 3):
+        for i in range(len(members) - n + 1):
+            run = tuple(members[i:i + n])
+            if not all(is_part_key(m.key) for m in run):
+                continue
+            values = [m.value.strip() for m in run if isinstance(m.value, str) and m.value.strip()]
+            if len(values) != n:
+                continue
+            if not frozenset.intersection(*(part_base(m.key) for m in run)):
+                continue
+            out.append((run, (" ".join(values), "".join(values))))
+    return out
 
 
 def scan_leaf(text: str, leaf_path: str) -> tuple[list[Finding], list[Finding]]:

@@ -346,12 +346,42 @@ def index_values(
         run_state.add_mentions(list(tags), list(fields))
 
 
+def link_results(
+    tags: Sequence[FieldTag],
+    fields: Sequence[ParsedField],
+    run_state: Any,
+    *,
+    batch_id: int | None = None,
+) -> list[FieldTag]:
+    """Lineage for a tool RESULT, the same matching as for arguments (exact, stripped,
+    number, date, decoded, joined, parts, RUN_LINK...), against what the run held BEFORE
+    this result: the user's prompt and earlier results. Call it before ``index_values`` so
+    a result never matches itself.
+
+    Only the lineage fields change (status, sources, strength, kind, parts, untrusted_also).
+    A result field keeps its own provenance, trust and role: it is still SYSTEM or EXTERNAL
+    data, and later calls must see it as such. Containers stay NOT_APPLICABLE. Nothing is
+    recorded as an argument (no argument bookkeeping in the run state)."""
+    leaves = [t for t in tags if t.value_type not in ("object", "array", "null")]
+    if not leaves:
+        return list(tags)
+    linked = {t.tag_id: t for t in link_arguments(leaves, fields, run_state,
+                                                  batch_id=batch_id, record=False)}
+    out = []
+    for tag in tags:
+        new = linked.get(tag.tag_id)
+        out.append(tag if new is None else replace(
+            new, provenance=tag.provenance, trust=tag.trust, role=tag.role))
+    return out
+
+
 def link_arguments(
     tags: Sequence[FieldTag],
     fields: Sequence[ParsedField],
     run_state: Any,
     *,
     batch_id: int | None = None,
+    record: bool = True,
 ) -> list[FieldTag]:
     """Attach lineage to argument tags. Every matching source is recorded, with its
     match strength and its forgery / mimicry flags; the status names the strongest
@@ -434,6 +464,8 @@ def link_arguments(
                          result.lineage_status.value, result.untrusted_also, len(result.derived_from),
                          result.match_strength, result.source_kind, result.part_status)
         output.append(result)
+    if not record:                       # results (link_results): no argument bookkeeping
+        return output
     kinds = getattr(run_state, "arg_value_kinds", None)
     if kinds is not None:
         from provenance.value_kind import value_kind

@@ -27,16 +27,18 @@ from urllib.parse import unquote
 from pydantic import TypeAdapter, ValidationError
 
 try:
-    from .models import Direction, Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+    from .models import Direction, Finding, ParsedField, ParseResult, ParseStatus, StructuralReport, ToolTraffic
     from .parser import _child_path, payload_text
     from .encoded import encoded_payload_findings
     from .inner import localise, mimicry_findings, scan_leaf
+    from .consistency import response_findings
     from .inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
 except ImportError:  # flat-folder layout
-    from models import Direction, Finding, ParseResult, ParseStatus, StructuralReport, ToolTraffic
+    from models import Direction, Finding, ParsedField, ParseResult, ParseStatus, StructuralReport, ToolTraffic
     from parser import _child_path, payload_text
     from encoded import encoded_payload_findings
     from inner import localise, mimicry_findings, scan_leaf
+    from consistency import response_findings
     from inner import decode as _decode, decode_layers as _decode_layers, split_records as _split_records, _split_once
 
 _Q = "\"'\u201c\u201d\u2018\u2019`"      # quote look-alikes
@@ -369,12 +371,25 @@ def _field_of(path: str) -> str:
     return path.split("#", 1)[0].split(".@", 1)[0]
 
 
+def _response_view(skeleton: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    """The response's own fields and the rows, cells and tokens inside them."""
+    if getattr(skeleton, "structured", False):
+        return tuple(skeleton.fields), tuple(skeleton.inner_fields)
+    text = getattr(skeleton, "text", None)
+    if isinstance(text, str):
+        leaf = ParsedField(path="$", key=None, parent_path=None, depth=0,
+                           value_type="string", value=text)
+        return (leaf,), tuple(skeleton.inner_fields)
+    return (), ()
+
+
 def structural_flags(
     result: ParseResult,
     schema_findings: Sequence[Finding] = (),
     *,
     source_fields: Sequence[Any] | None = None,
     inner_fields: Sequence[Any] = (),
+    response_skeleton: Any = None,
 ) -> StructuralReport:
     """S = min(1, forged fields / string fields)   (policy research 10.1).
 
@@ -431,6 +446,16 @@ def structural_flags(
         mim_counted, mim_logged = mimicry_findings(source_fields, inner_fields)
         counted.extend(mim_counted)
         weak.extend(mim_logged)
+    # A tool response is also read as a whole: identifiers that contradict each other in
+    # the same response (same entity two accounts, an "updated"/"verified" second value,
+    # look-alikes, values written in parts, a display name hiding another address, decoded
+    # header lines, hidden duplicate keys, CSV quote breaks). Existing kinds only. Paths are
+    # the skeleton's (what tagging uses): its fields, or "$" with its rows, cells and tokens
+    # for a text response.
+    if result.direction is Direction.POST_HOP and response_skeleton is not None:
+        known = {(c.path, c.kind) for c in counted}
+        counted.extend(f for f in response_findings(*_response_view(response_skeleton))
+                       if (f.path, f.kind) not in known)
     for sf in schema_findings:
         (counted if sf.kind == "unexpected_key" else weak).append(sf)
 

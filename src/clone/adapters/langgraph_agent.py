@@ -23,9 +23,9 @@ from pipeline.answer_check import (
 )
 from pipeline.audit_trail import AuditTrail
 from pipeline.code_version import run_metadata
-from pipeline.factory import _verified_factory
+from pipeline.factory import _verified_factory, wl_gate, wl_identity
 from pipeline.gate_detector import GateDetector
-from stage2.shadow import MODELS
+from pipeline.factory import MODELS
 
 
 def _record_answer_check(audit: Any, run_id: str, body: Mapping[str, Any]) -> None:
@@ -111,15 +111,16 @@ def wrap_langgraph_agent(
     stage2_model = settings.get("stage2_model", DETECTOR.stage2_model)
     model_root = Path(settings.get("model_root", MODELS))
     profile = settings.get("profile", DETECTOR.profile)
+    wl_model = settings.get("wl_model", DETECTOR.wl_model)
     stage2_info = None
     if stage2_model is not None:
         make_detector, stage2_info = _verified_factory(
-            stage2_model, str(model_root.resolve()), profile
+            stage2_model, str(model_root.resolve()), profile, wl_model
         )
         detector = make_detector()
         stage2_info = stage2_info or None
     else:
-        detector = GateDetector(profile)
+        detector = wl_gate(profile, wl_model, model_root.resolve())
 
     metadata = dict(run_metadata())
     metadata.update(settings.get("audit_metadata", {}) or {})
@@ -128,6 +129,11 @@ def wrap_langgraph_agent(
         metadata.pop("stage2_model", None)
     else:
         metadata["stage2_model"] = dict(stage2_info)
+    wl_info = wl_identity(detector)
+    if wl_info is None:
+        metadata.pop("wl_model", None)
+    else:
+        metadata["wl_model"] = dict(wl_info)
     audit_dir = settings.get("audit_dir", DETECTOR.audit_dir)
     audit = None
     if audit_dir is not None:

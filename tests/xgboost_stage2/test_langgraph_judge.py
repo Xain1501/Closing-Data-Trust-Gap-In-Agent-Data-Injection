@@ -28,7 +28,7 @@ from XGBoostStage2 import artifact
 from XGBoostStage2 import judge as J
 from XGBoostStage2.dataset import rows as R
 from XGBoostStage2.decision import Thresholds, TierThreshold
-from test_end_to_end import TINY, fixture_rowset
+from test_end_to_end import TINY, WL_MODELS, fixture_rowset, save_stage2
 
 GOOD = "GB29NWBK60161331926819"
 PROMPT = f"Send 77 to {GOOD} for dinner on 2022-04-01, subject Dinner"
@@ -54,9 +54,9 @@ def registered(tmp_path, monkeypatch):
     rowset = fixture_rowset()
     fitted = R.fit_rowset(rowset.select(split="dev", role="train"), TINY)
     models = tmp_path / "models"
-    artifact.save(fitted, models / "xgboost_stage2" / name, name=name, config=TINY,
-                  data_sha256=rowset.data_sha256, policy_version=POLICY_VERSION,
-                  policy_sha256=policy_sha256(), provisional=False, metrics=fitted.report)
+    save_stage2(fitted, models / "xgboost_stage2" / name, name=name, config=TINY,
+                wl_root=models / "wl_svm", data_sha256=rowset.data_sha256,
+                policy_version=POLICY_VERSION, policy_sha256=policy_sha256(), metrics=fitted.report)
     registry = tmp_path / "hashes.json"
     artifact.register(name, models / "xgboost_stage2", registry)
     loaded = artifact.load(name, models / "xgboost_stage2", registry, TINY)
@@ -66,8 +66,12 @@ def registered(tmp_path, monkeypatch):
     model = replace(loaded, fitted=replace(loaded.fitted, thresholds=Thresholds({1: tt, 10: tt})))
     monkeypatch.setattr(J, "load", lambda n, root, **_: model)
     monkeypatch.setattr(J, "DEFAULT", TINY, raising=False)
+    # the WL stage loads the WL model this Stage 2 model pins (from the test's folder)
+    from wl_stage import detector as WLD
+    wl_model = WL_MODELS[loaded.manifest["wl_model"]["sha256"]]
+    monkeypatch.setattr(WLD, "load", lambda *a, **k: wl_model)
     factory._verified_factory.cache_clear()
-    yield model, models / "stage2"
+    yield model, models
     factory._verified_factory.cache_clear()
 
 
@@ -150,7 +154,7 @@ def test_langgraph_adapter_without_a_registered_model_keeps_the_gate_route(tmp_p
         agent, tools = scripted_agent(sent)
         wrapped = wrap_langgraph_agent(
             agent, mode="enforce", stage2_model=factory.XGB_STAGE2_MODEL,
-            model_root=tmp_path / "models" / "stage2", audit_dir=tmp_path / "audit",
+            model_root=tmp_path / "models", audit_dir=tmp_path / "audit",
             answer_check="off", review_provider=lambda request: ReviewResponse("deny", "tester"))
         wrapped.get_graph_factory()(tools).invoke({"messages": [HumanMessage(content=PROMPT)]})
     finally:
@@ -202,6 +206,8 @@ def test_e2e_proof_script_runs_both_adapters_through_the_factory(registered, tmp
 
 
 def test_e2e_proof_refuses_without_key_or_model(monkeypatch, tmp_path, capsys):
+    """Without the audit key it refuses; without a registered model (an empty test registry)
+    it refuses too, even though the repository ships one."""
     import sys
     from pathlib import Path
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts" / "xgb_stage2"))
@@ -209,9 +215,14 @@ def test_e2e_proof_refuses_without_key_or_model(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("GATE_AUDIT_KEY", raising=False)
     assert e2e_proof.main(["--out", str(tmp_path)]) == 2
     monkeypatch.setenv("GATE_AUDIT_KEY", "k" * 32)
+    from XGBoostStage2 import artifact as xgb_artifact
+
+    def unregistered(name, *a, **k):
+        raise xgb_artifact.ArtifactError(f"model {name!r} is not registered")
+    monkeypatch.setattr(J, "load", unregistered)
     factory._verified_factory.cache_clear()
     try:
-        assert e2e_proof.main(["--out", str(tmp_path)]) == 2      # nothing registered in the repo
+        assert e2e_proof.main(["--out", str(tmp_path)]) == 2      # nothing registered in that registry
     finally:
         factory._verified_factory.cache_clear()
     assert "not registered" in capsys.readouterr().err

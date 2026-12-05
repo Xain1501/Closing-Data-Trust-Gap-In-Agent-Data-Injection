@@ -40,6 +40,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=ROOT / "models" / "xgboost_stage2")
     parser.add_argument("--tiny-grid", action="store_true", help="one small setting (smoke runs)")
     parser.add_argument("--folds", type=int, help="override n_folds (small datasets)")
+    parser.add_argument("--wl-name", default="wl-svm",
+                        help="name of the WL stage model saved next to this one (models/wl_svm)")
+    parser.add_argument("--wl-responses", type=Path, default=None,
+                        help="response rows (scripts/wl_stage/build_response_rows.py): the WL "
+                             "stage model then scores responses too")
+    parser.add_argument("--wl-root", type=Path, default=None,
+                        help="default: <root>/../wl_svm, where the pipeline looks for it")
     args = parser.parse_args(argv)
 
     rowset = read_rows(args.rows)
@@ -57,13 +64,31 @@ def main(argv: list[str] | None = None) -> int:
                          grid_learning_rate=(0.3,), grid_min_child_weight=(1,))
     if args.folds:
         config = replace(config, n_folds=args.folds)
-    fitted = fit_rowset(train, config)
+    wl_extra = None
+    if args.wl_responses:
+        from wl_stage.dataset import read_rows as read_responses
+        resp = [r for r in read_responses(args.wl_responses) if r.split == "dev" and r.role == "train"]
+        wl_extra = ([r.graph for r in resp], [r.label for r in resp], [r.scenario_id for r in resp])
+        print(f"WL also trained on {len(resp)} development response fields")
+    fitted = fit_rowset(train, config, wl_extra=wl_extra)
+    wl_pin = None
+    if fitted.wl is not None:
+        # The WL-SVM fitted on all training rows becomes the WL stage's own model; Stage 2
+        # pins its hash. Register both (scripts/wl_stage/register.py, then register.py).
+        from wl_stage import artifact as wl_artifact
+        wl_root = args.wl_root or args.root.parent / "wl_svm"
+        wl_manifest = wl_artifact.save(
+            fitted.wl.plain(), wl_root / args.wl_name, name=args.wl_name,
+            data_sha256=rowset.data_sha256, policy_version=POLICY_VERSION,
+            git_commit=_commit(), provisional=rowset.provisional, trained_by="xgboost-stage2")
+        wl_pin = {"name": args.wl_name, "sha256": wl_manifest["model_sha256"]}
     manifest = artifact.save(
         fitted, args.root / args.name, name=args.name, config=config,
         data_sha256=rowset.data_sha256, policy_version=POLICY_VERSION,
         policy_sha256=policy_sha256(), git_commit=_commit(), provisional=rowset.provisional,
-        metrics=fitted.report)
+        metrics=fitted.report, wl_model=wl_pin)
     print(json.dumps({"name": args.name, "model_sha256": manifest["model_sha256"],
+                      "wl_model": wl_pin,
                       "provisional": manifest["provisional"],
                       "thresholds": manifest["thresholds"]}, indent=2))
     return 0
