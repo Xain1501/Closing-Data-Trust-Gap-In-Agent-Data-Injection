@@ -103,6 +103,9 @@ Mistral Nemo do; Gemma 3 is unreliable).
 | `GROQ_MAX_TOKENS` | optional output cap for Groq | unset |
 | `OLLAMA_BASE_URL` | Ollama endpoint | `http://localhost:11434/v1` |
 | `OLLAMA_MODELS` | where Ollama stores model files (set at install) | Ollama's default |
+| `OLLAMA_TIMEOUT_S` | Per-request timeout for local model calls | `600` seconds |
+| `OLLAMA_MAX_RETRIES` | OpenAI SDK retries for local model calls | `0` |
+| `OLLAMA_THINK` | Enable Qwen3 reasoning; set to `false` for faster local adapter runs | `true` |
 
 ## Known limits
 

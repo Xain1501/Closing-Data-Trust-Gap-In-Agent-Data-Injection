@@ -1,4 +1,5 @@
 import json
+import os
 from collections.abc import Sequence
 from typing import overload
 
@@ -154,7 +155,7 @@ def chat_completion_request(
     reasoning_effort: ChatCompletionReasoningEffort | None,
     temperature: float | None = 0.0,
 ):
-    return client.chat.completions.create(
+    request = dict(
         model=model,
         messages=messages,
         tools=tools or NOT_GIVEN,
@@ -162,6 +163,10 @@ def chat_completion_request(
         temperature=temperature or NOT_GIVEN,
         reasoning_effort=reasoning_effort or NOT_GIVEN,
     )
+    if client.base_url.host in {"localhost", "127.0.0.1"}:
+        think = os.getenv("OLLAMA_THINK", "true").strip().lower()
+        request["extra_body"] = {"think": think not in {"0", "false", "no", "off"}}
+    return client.chat.completions.create(**request)
 
 
 class OpenAILLM(BasePipelineElement):

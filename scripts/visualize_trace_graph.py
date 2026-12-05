@@ -409,6 +409,7 @@ def render_graph_html(
     trace_name: str,
     clean_graph: dict[str, Any] | None = None,
     comparison_info: dict[str, Any] | None = None,
+    trace_summary: str | None = None,
 ) -> str:
     """Return a self-contained, force-directed canvas view of a trace graph."""
     raw_labels = graph.get("node_labels")
@@ -460,6 +461,7 @@ def render_graph_html(
         "events": event_data,
         "rawNodeCount": len(labels),
         "comparison": comparison,
+        "traceSummary": trace_summary,
     })
     page = _HTML.replace("__TITLE__", html.escape(title))
     page = page.replace("__TRACE__", html.escape(trace_name))
@@ -558,6 +560,10 @@ const details = document.getElementById("details");
 const tooltip = document.getElementById("tooltip");
 const comparison = DATA.comparison;
 const pairStory = document.getElementById("pair-story");
+if (DATA.traceSummary) {
+  pairStory.textContent = DATA.traceSummary;
+  pairStory.hidden = false;
+}
 if (comparison) {
   const toolCalls = DATA.events.filter(event => event.direction === "PRE").length;
   const outcome = comparison.attackSuccess === true ? "succeeded"
@@ -620,7 +626,7 @@ function initialLayout() {
     const seed = hashText(node.id);
     const angle = (seed % 100000) / 100000 * Math.PI * 2;
     const count = eventCounts.get(node.event) || 1;
-    const radius = 80 + Math.sqrt(count) * 28;
+    const radius = 58 + Math.sqrt(count) * 22;
     const anchor = anchorFor(node.event);
     node.x = anchor.x + Math.cos(angle) * radius;
     node.y = anchor.y + Math.sin(angle) * radius;
@@ -771,8 +777,12 @@ function draw() {
     const anchor = anchorFor(event.index);
     ctx.fillStyle = "#526174";
     ctx.font = "600 13px Segoe UI, Arial";
-    const caption = `${event.name} · ${event.direction} · ${event.tool}`;
-    ctx.fillText(caption.length > 42 ? caption.slice(0, 39) + "..." : caption, anchor.x - 55, anchor.y - 78);
+    const kind = event.direction === "PRE" ? "Tool call" : "Tool result";
+    const caption = `${event.name} - ${kind} - ${event.tool}`;
+    ctx.textAlign = "center";
+    ctx.fillText(caption.length > 42 ? caption.slice(0, 39) + "..." : caption,
+      anchor.x, anchor.y - 142);
+    ctx.textAlign = "left";
   }
   for (const edge of edges) {
     const matches = nodeMatches(edge.source) || nodeMatches(edge.target);
