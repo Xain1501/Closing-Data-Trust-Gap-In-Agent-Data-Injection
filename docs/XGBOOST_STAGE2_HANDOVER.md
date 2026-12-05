@@ -13,6 +13,7 @@ what runs; report the difference.
 | Finishing work (this update) | branch `zain/xgb-stage2-finish`: auditor fix, converter, decisions, LangGraph tests, proof script |
 | Trained model | none. `src/XGBoostStage2/models/hashes.json` is `{}`. Training waits for the team's dataset |
 | Live effect today | every call keeps the gate's route; Stage 2 records `stage2_unavailable`, status `error` |
+| Before training | **team sign-off needed** on `docs/XGBOOST_STAGE2_TEAM_DECISIONS.md` (data fixes, tier 5, dropped families, gate freeze). Not applied yet |
 
 Rules: ask the owner before any commit, merge or push. Never use bare `git stash`.
 
