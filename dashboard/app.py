@@ -512,6 +512,65 @@ with explorer:
         st.info("No benchmark records match these filters.")
 
 with audit_tab:
+    live_runs = st.session_state.get("live_pipeline_runs", {})
+    if live_runs:
+        st.markdown("#### Live prompt audit")
+        st.caption(
+            "This is the audit for the prompt selected in Run history. Events appear here as the run progresses. "
+            "The audit contains decisions, findings, and hashes; it does not expose raw tool values."
+        )
+        run_ids = list(live_runs)
+        current_id = st.session_state.get("live_pipeline_selected")
+        live_id = current_id if current_id in live_runs else run_ids[-1]
+        live_run = live_runs[live_id]
+        live_snapshot = live_run.snapshot()
+        st.caption(
+            f"Prompt run · {live_run.model_name} · {live_run.suite_name} · "
+            f"{live_snapshot['status']} · Run ID {live_id[:8]}"
+        )
+        with st.expander("Prompt being audited", expanded=False):
+            st.text(live_snapshot["prompt_text"])
+        live_events = live_snapshot["events"]
+        if live_events:
+            tool_by_interception = {}
+            for event in live_events:
+                assessment = ((event.get("body") or {}).get("assessment") or {})
+                tool = assessment.get("tool_name")
+                if event.get("interception_id") and tool:
+                    tool_by_interception[event["interception_id"]] = tool
+            live_rows = []
+            for event in live_events:
+                item = describe_event(event)
+                kind = item["kind"]
+                title = item["title"]
+                tool = tool_by_interception.get(item["id"], "")
+                if kind == "review_requested":
+                    title = f"{tool or 'Tool call'} held for human review"
+                elif kind == "review_resolved":
+                    title = f"Human review: {item.get('review_action') or 'resolved'}"
+                live_rows.append({
+                    "Time": item["time"],
+                    "Event": title,
+                    "Tool": tool,
+                    "Gate decision": item["route"] if item["route"] != "—" else "",
+                    "Parser findings": (
+                        f"{item['findings']} finding(s)"
+                        if isinstance(item["findings"], (int, float)) else ""
+                    ),
+                    "Human review": (
+                        "Waiting" if kind == "review_requested" else item.get("review_action", "")
+                    ) if kind in {"review_requested", "review_resolved"} else "",
+                })
+            live_frame = pd.DataFrame(live_rows)
+            columns = ["Time", "Event"]
+            for column in ("Tool", "Gate decision", "Parser findings", "Human review"):
+                if live_frame[column].map(lambda value: value is not None and str(value).strip() != "").any():
+                    columns.append(column)
+            st.dataframe(live_frame[columns], use_container_width=True, hide_index=True)
+        else:
+            st.info("Waiting for the first audit event from this live run.")
+        st.caption(f"Live audit file: {live_run.audit_path}")
+        st.divider()
     render_audit()
 
 with graph_tab:
