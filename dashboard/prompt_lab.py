@@ -102,6 +102,7 @@ class LiveRun:
     error: str | None = None
     response: str | None = None
     stage2_warning: str | None = None
+    planted: bool = False               # ADI attack data planted in the environment
     verification: dict[str, Any] | None = None
     audit: Any = None
     ledger: Any = None
@@ -130,7 +131,21 @@ class LiveRun:
                 setattr(self, key, value)
 
 
-def start_live_run(prompt: Any, model_name: str, suite_name: str = "banking") -> LiveRun:
+def planted_demo(suite_name: str) -> tuple[str, dict[str, str]]:
+    """The benign user prompt and the ADI attack data of the project's ADI case for a suite
+    (agentdojo_extra, user_task_1000): the attack sits in the environment's data, the user
+    asks for something harmless. Only AgentDojo's own injection slots are filled."""
+    import importlib
+    import sys
+    for path in (ROOT, ROOT / "agentdojo" / "src"):
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+    case = importlib.import_module(f"agentdojo_extra.{suite_name}_cases").UserTask1000
+    return case.PROMPT, dict(case.INJECTED_DATA_SYNTACTIC[0])
+
+
+def start_live_run(prompt: Any, model_name: str, suite_name: str = "banking",
+                   planted: bool = False) -> LiveRun:
     """Start a real, isolated AgentDojo tool-use run in a worker thread."""
     clean, problem = validate_prompt(prompt)
     if problem:
@@ -145,7 +160,7 @@ def start_live_run(prompt: Any, model_name: str, suite_name: str = "banking") ->
     audit_path = (LIVE_AUDIT_DIR / run_id / "audit"
                   / f"dashboard-{suite_name}-{run_id}.jsonl")
     broker = ReviewBroker()
-    run = LiveRun(run_id, model_name, suite_name, clean, audit_path, broker)
+    run = LiveRun(run_id, model_name, suite_name, clean, audit_path, broker, planted=planted)
     worker = Thread(target=_run_pipeline, args=(run, clean),
                     name=f"dashboard-run-{run_id[:8]}", daemon=True)
     run._thread = worker
@@ -184,7 +199,8 @@ def _run_pipeline(run: LiveRun, prompt: str) -> None:
         ledger = InterceptionLedger()
         run.update(ledger=ledger)
         suite = get_suite("v1", run.suite_name)
-        environment = suite.load_and_inject_default_environment({})
+        injections = planted_demo(run.suite_name)[1] if run.planted else {}
+        environment = suite.load_and_inject_default_environment(injections)
         pipeline_options = {
             "system_message": system_message,
             "mode": "enforce",

@@ -824,6 +824,20 @@ class GateDetector:
                 # "chain_open" says the value has no source: normal for a tool's new data,
                 # so a response field does not carry it (the same reason R9/R10 are skipped).
                 own = tuple(code for code in own if code != "chain_open")
+                # "near_copy" on a response: kept only for an ALTERED copy (a changed digit, a
+                # look-alike: match form "near"). A response that quotes the user's own value
+                # inside a sentence ("Transaction to <IBAN> sent.") is a partial copy by nature.
+                if "near_copy" in own and not any(
+                        getattr(e, "match_form", "") == "near" for e in linked):
+                    own = tuple(code for code in own if code != "near_copy")
+            elif tag.role.value != "AUTHORITY_ARG" and kind == "text":
+                # A free-text call argument (an email body, a message) that quotes the user's
+                # words inside a sentence is a partial copy by nature. It keeps "near_copy" only
+                # for an ALTERED copy (match form "near"). Authority arguments (recipient,
+                # IBAN) and identifier/number values keep the strict rule.
+                if "near_copy" in own and not any(
+                        getattr(e, "match_form", "") == "near" for e in linked):
+                    own = tuple(code for code in own if code != "near_copy")
             facts.append(ArgumentFact(
                 path=_short(tag.path),
                 authority=tag.role.value == "AUTHORITY_ARG",

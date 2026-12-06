@@ -330,7 +330,9 @@ def call_rules(facts: EvidenceFacts, highest_argument: int) -> tuple[tuple[str, 
     if call_conditions(facts):
         fired.append(("C1", CALL_RULES["C1"]))
     parts = {a.status for a in facts.arguments if a.value_kind in _PARTS_OF_A_VALUE}
-    if {"USER_MATCH", "UNLINKED"} <= parts:
+    # C2 (mixed grounding) is a grounding rule like R9/R10: a tool response mixes values the
+    # user gave with new data by nature, so it does not apply to responses.
+    if {"USER_MATCH", "UNLINKED"} <= parts and facts.direction != "post":
         fired.append(("C2", CALL_RULES["C2"]))
     if "call_finding" in facts.call_signals:
         fired.append(("call_finding", CALL_RULES["call_finding"]))

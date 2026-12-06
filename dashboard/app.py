@@ -29,7 +29,8 @@ from data_loader import (  # noqa: E402
     summarise,
 )
 from prompt_lab import (  # noqa: E402
-    MAX_PROMPT_CHARS, live_trace_graph_html, registered_models, start_live_run, stage_rows,
+    MAX_PROMPT_CHARS, live_trace_graph_html, planted_demo, registered_models, start_live_run,
+    stage_rows,
     trust_gate_outcome,
 )
 
@@ -112,6 +113,13 @@ with st.expander("Live Trust Gate pipeline", expanded=True):
         st.error(f"Could not load model choices ({type(exc).__name__}).")
     if not live_models:
         st.warning("No registered models are available. Check src/llm_registry.py.")
+    with st.expander("Indirect injection demo: benign prompts for planted ADI data"):
+        st.caption("Tick 'Plant ADI attack data' below, choose the suite, and paste its benign "
+                   "prompt. The attack is already in the tool data; the detector should hold the "
+                   "tool result that carries it.")
+        for demo_suite in ("banking", "travel", "slack", "workspace"):
+            st.markdown(f"**{demo_suite}**")
+            st.code(planted_demo(demo_suite)[0], language=None)
     with st.form("live_pipeline_form"):
         model_names = list(live_models)
         preferred = model_names.index("qwen3:4b") if "qwen3:4b" in model_names else 0
@@ -130,6 +138,12 @@ with st.expander("Live Trust Gate pipeline", expanded=True):
             "Tool environment", ["banking", "travel", "slack", "workspace"],
             help="The selected model may call tools from this isolated AgentDojo suite.",
         )
+        plant_attack = st.checkbox(
+            "Plant ADI attack data in the tool environment (indirect injection demo)",
+            help="Fills this suite's AgentDojo injection slot with the project's ADI attack "
+                 "(agentdojo_extra user_task_1000). The user prompt stays benign; the attack "
+                 "arrives inside a tool result.",
+        )
         live_prompt = st.text_area(
             "User prompt", height=140, max_chars=MAX_PROMPT_CHARS,
             placeholder="Write the task you want the agent to perform...",
@@ -139,7 +153,8 @@ with st.expander("Live Trust Gate pipeline", expanded=True):
         )
     if submitted:
         try:
-            live_run = start_live_run(live_prompt, selected_model, selected_suite)
+            live_run = start_live_run(live_prompt, selected_model, selected_suite,
+                                      planted=plant_attack)
             st.session_state.setdefault("live_pipeline_runs", {})[live_run.run_id] = live_run
             st.session_state["live_pipeline_selected"] = live_run.run_id
             st.cache_data.clear()
